@@ -3,6 +3,9 @@ import './App.css'
 
 function App() {
   const [message, setMessage] = useState('กำลังโหลด...')
+  const [inputText, setInputText] = useState('')
+  const [translation, setTranslation] = useState('')
+  const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     fetch('http://localhost:5000/api/hello')
@@ -14,9 +17,45 @@ function App() {
       })
   }, [])
 
+  const handleTranslate = async () => {
+    setLoading(true)
+
+    try {
+      const response = await fetch('http://localhost:5000/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: inputText }),
+      })
+      const data = await response.json()
+
+      if (!response.ok) {
+        setTranslation(data.error || 'เกิดข้อผิดพลาดในการแปล')
+        return
+      }
+
+      setTranslation(data.translation)
+    } catch (error) {
+      console.error('แปลไม่สำเร็จ:', error)
+      setTranslation('เกิดข้อผิดพลาดในการแปล')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
     <div>
       <h1>{message}</h1>
+
+      <textarea
+        value={inputText}
+        onChange={(e) => setInputText(e.target.value)}
+        placeholder="พิมพ์ข้อความที่จะแปล..."
+      />
+      <button onClick={handleTranslate} disabled={loading || !inputText.trim()}>
+        {loading ? 'กำลังแปล...' : 'แปล'}
+      </button>
+
+      {translation && <p>{translation}</p>}
     </div>
   )
 }

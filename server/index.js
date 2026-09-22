@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const { translateText } = require('./src/services/geminiTranslate');
+const { getCached, saveTranslation } = require('./src/db/translationMemory');
 
 const app = express();
 
@@ -12,12 +13,22 @@ app.get('/api/hello', (req, res) => {
 });
 
 app.post('/api/translate', async (req, res) => {
-  const { text } = req.body;
-  if (!text || !text.trim()) {
+  const text = req.body?.text;
+
+  if (typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ error: 'กรุณาส่งข้อความที่จะแปล' });
   }
+
   try {
+    const cachedTranslation = getCached(text);
+
+    if (cachedTranslation !== null) {
+      return res.json({ translation: cachedTranslation });
+    }
+
     const translation = await translateText(text);
+    saveTranslation(text, translation);
+
     res.json({ translation });
   } catch (error) {
     console.error(error);

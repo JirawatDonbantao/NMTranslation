@@ -38,12 +38,20 @@ npm run dev
   - [x] ต่อ Gemini API สำเร็จ (`@google/genai`)
   - [x] เขียน `systemInstruction` ให้ Gemini ตอบแค่คำแปลดิบ ไม่มีคำอธิบาย/Markdown/ตัวเลือก
   - [x] สร้าง Endpoint `POST /api/translate` พร้อม Input validation (กัน Empty/Whitespace)
-  - [ ] ต่อฝั่ง Client (Textarea + ปุ่ม + fetch POST) — **ค้างอยู่ ยังไม่ทำ**
+  - [x] ต่อฝั่ง Client (Textarea + ปุ่ม + fetch POST + แสดงผลคำแปล)
+  - [x] จัดการสถานะกำลังแปลและ Error จาก Server ฝั่ง Client
+  - [x] ป้องกัน Input ที่ไม่ใช่ข้อความไม่ให้ Server ล้ม
   - [ ] Translation Memory (SQLite) — ยังไม่เริ่ม
 - [ ] **M2 — Novel:** จัดหน้า + รองรับไฟล์ .txt + Export
 - [ ] **M3 — Manga:** OCR ดึงข้อความจากภาพ (manga-ocr)
 - [ ] **M4 — Manga:** แปล + Box-fill วางคำแปลกลับ
 - [ ] **M5 — Polish + Deploy**
+
+## สถานะล่าสุด (22 กันยายน 2026)
+- **ส่วนที่ใช้งานได้แล้ว:** พิมพ์ข้อความในหน้าเว็บ กดแปล ส่งไปที่ Server และรับคำแปลภาษาไทยจาก Gemini กลับมาแสดงผล
+- **การตรวจสอบล่าสุด:** Client ผ่าน ESLint และ Production build, Server ผ่าน Syntax check และ Endpoint รองรับทั้งข้อความปกติ ข้อความว่าง และ Input ที่ไม่ใช่ข้อความ
+- **คำสั่งทดสอบ Gemini:** รัน `npm test` ในโฟลเดอร์ `server` (ต้องมี `GEMINI_API_KEY` และใช้อินเทอร์เน็ต เพราะเป็น Smoke test ที่เรียก Gemini จริง)
+- **Milestone ปัจจุบัน:** M1 ส่วนแปลข้อความพื้นฐานใช้งานได้แล้ว เหลือ Translation Memory ก่อนเดินหน้าส่วนจัดการไฟล์นิยาย
 
 ## Decision Log
 | เรื่อง | ตัดสินใจ | เหตุผล |
@@ -71,6 +79,7 @@ npm run dev
 - **Input Validation:** อย่าไว้ใจว่า Input จะถูกต้องเสมอ ต้องเช็คก่อนส่งต่อ Service ภายนอก (เจอเองจาก Edge case ที่ Gemini Hallucinate ตอน Input ว่าง)
 
 ## สิ่งที่ต้องทำต่อ (Next actions)
-1. เขียนฝั่ง Client: Textarea + ปุ่ม + fetch POST ไปที่ `/api/translate` แสดงผลคำแปล
-2. เริ่ม Translation Memory (SQLite) — เก็บคำแปลที่เคยแปลแล้ว กันแปลซ้ำ/ศัพท์ไม่ตรงกัน
-3. Deploy repo เป็น Public ก่อนใช้โชว์พอร์ต
+1. เริ่ม Translation Memory (SQLite) — เก็บคำแปลที่เคยแปลแล้ว กันแปลซ้ำ/ศัพท์ไม่ตรงกัน
+2. เริ่ม M2 — รองรับไฟล์ `.txt`, จัดหน้าข้อความ และ Export คำแปล
+3. เพิ่ม Automated test ที่ไม่เรียก Gemini จริง เพื่อทดสอบได้โดยไม่เสียโควตา API
+4. Deploy repo เป็น Public ก่อนใช้โชว์พอร์ต
