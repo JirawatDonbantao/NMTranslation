@@ -23,16 +23,18 @@ app.post('/api/translate', async (req, res) => {
     const cachedTranslation = getCached(text);
 
     if (cachedTranslation !== null) {
+      console.log('✅ ดึงจาก Cache');
       return res.json({ translation: cachedTranslation });
     }
 
+    console.log('🔄 ยิง Gemini ใหม่');
     const translation = await translateText(text);
     saveTranslation(text, translation);
 
-    res.json({ translation });
+    return res.json({ translation });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ error: 'แปลไม่สำเร็จ' });
+    return res.status(500).json({ error: 'แปลไม่สำเร็จ' });
   }
 });
 

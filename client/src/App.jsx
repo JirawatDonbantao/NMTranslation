@@ -55,7 +55,7 @@ function App() {
         {loading ? 'กำลังแปล...' : 'แปล'}
       </button>
 
-      {translation && <p>{translation}</p>}
+     {translation && <p style={{ whiteSpace: 'pre-line' }}>{translation}</p>}
     </div>
   )
 }
