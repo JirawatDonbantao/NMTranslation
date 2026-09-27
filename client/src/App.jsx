@@ -40,11 +40,24 @@ function App() {
     } finally {
       setLoading(false)
     }
+    
   }
+    const handleFileUpload = (e) => {
+    const file = e.target.files[0]
+          if (!file) return
 
-  return (
+    const reader = new FileReader()
+  reader.onload = (event) => {
+    setInputText(event.target.result)
+  }
+  reader.readAsText(file)
+}
+
+    return (
     <div>
       <h1>{message}</h1>
+
+      <input type="file" accept=".txt" onChange={handleFileUpload} />
 
       <textarea
         value={inputText}
@@ -55,9 +68,10 @@ function App() {
         {loading ? 'กำลังแปล...' : 'แปล'}
       </button>
 
-     {translation && <p style={{ whiteSpace: 'pre-line' }}>{translation}</p>}
+      {translation && <p style={{ whiteSpace: 'pre-line' }}>{translation}</p>}
     </div>
   )
 }
 
+  
 export default App

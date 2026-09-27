@@ -14,6 +14,7 @@ app.get('/api/hello', (req, res) => {
 
 app.post('/api/translate', async (req, res) => {
   const text = req.body?.text;
+  const profile = req.body?.profile;
 
   if (typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ error: 'กรุณาส่งข้อความที่จะแปล' });
@@ -28,7 +29,7 @@ app.post('/api/translate', async (req, res) => {
     }
 
     console.log('🔄 ยิง Gemini ใหม่');
-    const translation = await translateText(text);
+    const translation = await translateText(text, profile);
     saveTranslation(text, translation);
 
     return res.json({ translation });
