@@ -6,6 +6,8 @@ function App() {
   const [inputText, setInputText] = useState('')
   const [translation, setTranslation] = useState('')
   const [loading, setLoading] = useState(false)
+  const [profile, setProfile] = useState('novel')
+
 
   useEffect(() => {
     fetch('http://localhost:5000/api/hello')
@@ -24,7 +26,8 @@ function App() {
       const response = await fetch('http://localhost:5000/api/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: inputText }),
+        body: JSON.stringify({ text: inputText, profile }),
+        
       })
       const data = await response.json()
 
@@ -52,13 +55,18 @@ function App() {
   }
   reader.readAsText(file)
 }
-
     return (
+      
     <div>
       <h1>{message}</h1>
 
       <input type="file" accept=".txt" onChange={handleFileUpload} />
 
+          <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+          <option value="novel">นิยาย</option>
+          <option value="manga">มังงะ</option>
+          <option value="manhwa">มังฮวา</option>
+</select>
       <textarea
         value={inputText}
         onChange={(e) => setInputText(e.target.value)}
