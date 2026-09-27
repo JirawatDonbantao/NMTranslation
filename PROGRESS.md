@@ -10,7 +10,7 @@
 - **Frontend:** React + Vite, Linter = ESLint
 - **Backend:** Node.js + Express
 - **Translation AI:** Gemini API ผ่าน `@google/genai` SDK (ตัวเก่า `@google/generative-ai` เลิกใช้แล้วตั้งแต่ พ.ย. 2025 ห้ามใช้)
-- **Model:** `gemini-3.6-flash` (⚠️ ดูหัวข้อ "Next actions" — Free tier ของโมเดลนี้ RPD ต่ำ)
+- **Model:** `gemini-3.6-flash` (⚠️ Free tier RPD แค่ 20 — ตัดสินใจแล้วว่าจะแปลก้อนใหญ่ทีละครั้งแทนที่จะยิงทีละประโยค เพื่อประหยัดโควต้า ยังไม่เปลี่ยนโมเดล)
 - **Database:** SQLite ผ่าน `better-sqlite3` — ใช้ทำ Translation Memory (Cache คำแปล)
 - **OCR (แผน Manga module):** manga-ocr รันบนเครื่อง (Local, ฟรี) — เครื่องไม่มีการ์ดจอแยก ต้องใช้โมเดลเบา รันบน CPU
 
@@ -41,20 +41,18 @@ npm test
 ## ความคืบหน้า (Milestone Status)
 - [x] **M0 — Project Scaffold:** Client (React+Vite) เชื่อม Server (Express) ได้จริง ผ่าน `/api/hello`
 - [x] **M1 — Novel: แปลข้อความพื้นฐาน (เสร็จสมบูรณ์)**
-  - [x] ต่อ Gemini API สำเร็จ (`@google/genai`)
-  - [x] เขียน `systemInstruction` ให้ Gemini ตอบแค่คำแปลดิบ ไม่มีคำอธิบาย/Markdown/ตัวเลือก
-  - [x] สร้าง Endpoint `POST /api/translate` พร้อม Input validation (กัน Empty/Whitespace/ชนิดข้อมูลผิด)
-  - [x] ต่อฝั่ง Client (Textarea + ปุ่ม + fetch POST + แสดงผลคำแปล + จัดการ Error/Loading state)
-  - [x] Translation Memory (SQLite ผ่าน better-sqlite3) — Cache-first lookup ก่อนเรียก Gemini ทุกครั้ง ทดสอบยืนยันแล้วว่าข้อความซ้ำดึงจาก Cache จริง ไม่ยิง API ซ้ำ
-- [ ] **M2 — Novel:** จัดหน้า + รองรับไฟล์ .txt + Export
+- [~] **M2 — Novel: จัดหน้า + ไฟล์ + Translation Profile** (กำลังทำ)
+  - [x] จัดรูปแบบการแสดงผล (`white-space: pre-line`) — ทดสอบผ่านทั้งอังกฤษและญี่ปุ่น ย่อหน้ายังแยกกันถูกต้อง
+  - [x] รองรับอัปโหลดไฟล์ `.txt` (FileReader API) — เนื้อหาไปโผล่ใน Textarea แก้ไขได้ก่อนแปล
+  - [x] Translation Profile system — แยก Novel/Manga/Manhwa preset (Base rules ร่วมกัน + เพิ่มกติกาเฉพาะ), เพศ/อารมณ์ให้ Gemini อนุมานจากบริบทเอง ไม่ใช่ Profile แยก, มี Dropdown เลือกฝั่ง Client แล้ว ส่ง `profile` ไปกับ Request ถูกต้อง
+  - [ ] Export คำแปลเป็นไฟล์ดาวน์โหลด — **ยังไม่เริ่ม (งานถัดไป)**
 - [ ] **M3 — Manga:** OCR ดึงข้อความจากภาพ (manga-ocr)
 - [ ] **M4 — Manga:** แปล + Box-fill วางคำแปลกลับ
 - [ ] **M5 — Polish + Deploy**
 
-## สถานะล่าสุด (24 กันยายน 2026)
-- **M1 ปิดสมบูรณ์ 100%** — พิมพ์ข้อความ → แปล → แสดงผล → Cache ทำงานถูกต้อง (ยืนยันด้วย Log จริง: ข้อความใหม่ยิง Gemini, ข้อความซ้ำดึงจาก Cache)
-- **ก่อน Commit ตรวจครบชุด:** `npm run lint` (Client) ผ่าน, `npm run build` (Client) ผ่าน, `node --check` ทุกไฟล์ Server ผ่าน, `npm test` (Server) เรียก Gemini จริงผ่าน
-- **`translation_memory.db` ไม่ขึ้น Git** ตรวจสอบแล้วว่า `.gitignore` (`*.db` ที่ตั้งไว้ตั้งแต่ M0) ยังทำงานถูกต้อง
+## สถานะล่าสุด (27 กันยายน 2026)
+- Translation Profile system ทำงานครบวงจรแล้ว ทั้ง Backend (3 Preset) และ Client (Dropdown)
+- เจอและแก้ Bug จริง 2 ตัวระหว่างทาง: (1) ลืม `return` ก่อน `res.json()` ทำให้ส่ง Response ซ้ำ เกิด `ERR_HTTP_HEADERS_SENT` (2) Service Worker จากโปรเจกต์เก่า ("Fitness AI") ค้างอยู่ที่ port 5173 ทำให้แก้ไฟล์แล้วเบราว์เซอร์ไม่อัปเดต ต้อง Unregister + Clear site data ผ่าน DevTools
 
 ## Decision Log
 | เรื่อง | ตัดสินใจ | เหตุผล |
@@ -65,28 +63,34 @@ npm test
 | Gemini SDK | `@google/genai` | ตัวเก่า `@google/generative-ai` เลิกใช้แล้ว |
 | Gemini Account | ต้องใช้ Gmail ส่วนตัว | บัญชีโรงเรียนบล็อก Gemini API (403) |
 | SQLite Driver | `better-sqlite3` | Synchronous API เข้ากับธรรมชาติ SQLite, เร็วสุด, มาตรฐานของปี 2026 |
+| แปลก้อนใหญ่ vs ก้อนเล็ก | ยิงทีละก้อนใหญ่ (ทั้งบท/ไฟล์) ยอมรอนานขึ้น | RPD ของ Free tier แค่ 20/วัน เป็นทรัพยากรจำกัดสุด สำคัญกว่าความเร็ว สำหรับ Personal use |
+| Translation Profile design | แยก Preset ตามประเภทเนื้อหา (Novel/Manga/Manhwa) แต่เพศ/อารมณ์ให้ Gemini อนุมานจากบริบททุกประโยค ไม่ทำเป็น Profile แยก | เพศ/อารมณ์เปลี่ยนทุกประโยคในชิ้นงานเดียวกัน ตั้งเป็น Mode ตายตัวใช้ไม่ได้จริง |
 | Manga OCR | Local model (manga-ocr) ไม่ใช้ Cloud OCR | ฟรี 100% ไม่ต้องผูกบัตร แม่นกับข้อความมังงะกว่า |
 | Manga Image cleaning | Box-fill แบบง่าย ไม่ใช้ Neural inpainting | เครื่องไม่มีการ์ดจอแยก inpainting ต้องใช้ GPU |
 | Monetization | ตัดออกจาก V1 ทั้งหมด | ทำเป็นผลงานส่วนตัวก่อน ธุรกิจจริงเป็นเรื่องทีหลัง |
-| แปลจากเว็บอื่นอัตโนมัติ | ไม่ทำใน V1 (ตัดเป็น Backlog/โปรเจกต์ถัดไป) | ต้องทำ Browser extension แยก + ติดปัญหา CORS + ความเสี่ยงลิขสิทธิ์ |
+| แปลจากเว็บอื่นอัตโนมัติ/มอดเกม | ไม่ทำใน V1 (ตัดเป็น Backlog/โปรเจกต์ถัดไป) | มอดเกม (เช่น Hello Charlotte) ต้องแกะไฟล์ RPG Maker + คงรหัสควบคุมพิเศษ คนละสเกลกับงานปัจจุบัน |
 
-## ความรู้ที่ได้จาก M0-M1 (เก็บไว้ทบทวน/ตอบสัมภาษณ์)
-- **Git/GitHub พื้นฐาน:** init, add, commit, push, remote, branch -M main
+## รู้ไว้ก่อนรอบหน้า (Known limitation)
+- **Translation Memory ยังไม่แยกตาม Profile** — ถ้าแปลข้อความเดียวกันด้วยคนละ Profile (เช่น novel แล้วค่อย manga) จะได้คำแปลที่ Cache ไว้จาก Profile แรกกลับมาผิดๆ เพราะ Cache Key เช็คแค่ตัวข้อความ ยังไม่รวม Profile เข้าไปด้วย — ต้องแก้ทีหลัง (ปรับ Database ให้ Unique Key เป็นคู่ `text+profile`)
+
+## ความรู้ที่ได้จาก M0-M2 (เก็บไว้ทบทวน/ตอบสัมภาษณ์)
+- **Git/GitHub พื้นฐาน:** init, add, commit, push, remote, branch -M main, `git log -p`/`git blame` สืบประวัติไฟล์
 - **Vite:** เครื่องมือ Scaffold Frontend สมัยใหม่ เร็วกว่า create-react-app
 - **React useState/useEffect:** เก็บค่าที่ Component "จำ" ได้, รัน Side effect ครั้งเดียวตอนโหลดด้วย `[]`
-- **fetch() + async/await:** ยิง POST พร้อม Body เป็น JSON, เช็ค `response.ok` แยกจาก `try/catch` (fetch ไม่ throw error ตอน Server ตอบ 400/500)
+- **Controlled component pattern:** `<select>`/`<textarea>`/`<input>` ผูกกับ State ผ่าน `value` + `onChange` แบบเดียวกันหมด
+- **FileReader API:** อ่านไฟล์ที่ผู้ใช้เลือกฝั่ง Browser แบบ Event-based (`onload` + `readAsText`) ไม่ต้องส่งขึ้น Server ก่อน
+- **fetch() + async/await:** ยิง POST พร้อม Body เป็น JSON, เช็ค `response.ok` แยกจาก `try/catch`
 - **Express Middleware:** `express.json()`, `cors()`
-- **Environment variable (.env):** เก็บ Secret แยกจากโค้ด
-- **Gemini systemInstruction:** กำหนดกติกาให้ AI แยกจากเนื้อหาที่ส่งไปประมวลผล
-- **SQLite ผ่าน better-sqlite3:** `.prepare(sql).get()` ดึงแถวเดียว, `.run()` สำหรับ Insert/Update, `UNIQUE` + `INSERT OR IGNORE` กันข้อมูลซ้ำที่ระดับ Database
+- **Gemini systemInstruction + Profile pattern:** Base rules ร่วม + Preset เฉพาะทาง ต่อกันเป็น String เดียว
+- **SQLite ผ่าน better-sqlite3:** `.prepare(sql).get()`/`.run()`, `UNIQUE` + `INSERT OR IGNORE`
 - **Cache-first pattern:** เช็ค Cache ก่อนเรียก External API เสมอ ประหยัดทั้งเวลาและ Quota
-- **Debug Protocol:** อ่าน Error เต็มๆ ก่อนเดา, แยกทดสอบทีละไฟล์เพื่อ Isolate ปัญหา, **ต้อง Verify ด้วยหลักฐานจริงก่อนเชื่อว่าโค้ดถูก** (ไม่ใช่แค่ไม่มี Error)
-- **Input Validation:** เช็คชนิดข้อมูล (`typeof`) ก่อนเรียก Method เฉพาะของ Type นั้น (เช่น `.trim()` ใช้กับ String เท่านั้น)
-- **นิสัยก่อน Commit:** รัน Lint + Build + Syntax check + Test ให้ผ่านหมดก่อน Push ทุกครั้ง
-- **ความสอดคล้องของเอกสาร:** Commit message และไฟล์ Progress ต้องตรงกับสิ่งที่ทำจริงเสมอ ไม่ใช่แค่โค้ด
+- **Debug Protocol:** อ่าน Error เต็มๆ ก่อนเดา, แยกทดสอบทีละไฟล์เพื่อ Isolate ปัญหา, Verify ด้วยหลักฐานจริงก่อนเชื่อว่าโค้ดถูก
+- **ทุก Express Route ต้องมี `return` หน้า `res.json()`/`res.status()` เสมอ** — ลืมแล้วโค้ดไหลต่อจะเกิด `ERR_HTTP_HEADERS_SENT` (ส่ง Response ซ้ำ)
+- **Service Worker/PWA cache:** ผูกกับ Origin (โดเมน+พอร์ต) ไม่ใช่โปรเจกต์ — โปรเจกต์เก่าที่เคยรัน Port เดียวกันอาจค้าง Service Worker ไว้ดักคำตอบ ต้องเข้า DevTools → Application → Unregister/Clear site data
+- **นิสัยก่อน Commit:** เช็ค `git status` ทุกครั้งก่อน `git add .` ว่ามีไฟล์ที่ไม่ได้ตั้งใจแก้ปนมาไหม, รัน Lint/Build/Test ให้ผ่านก่อน Push
 
 ## สิ่งที่ต้องทำต่อ (Next actions)
-1. เริ่ม M2 — รองรับไฟล์ `.txt`, จัดหน้าข้อความ (ย่อหน้า/บทสนทนา), Export คำแปล
-2. **พิจารณาเปลี่ยนโมเดลเป็น `gemini-3.5-flash-lite`** ถ้าเริ่มชน Rate limit บ่อย — `gemini-3.6-flash` ปัจจุบันมี RPD แค่ 20 ส่วน Flash Lite มี RPD ถึง 500 (แลกกับความสามารถที่ลดลงเล็กน้อย ซึ่งไม่น่ากระทบงานแปล)
+1. **Export คำแปลเป็นไฟล์ดาวน์โหลด** (Blob API) — งานสุดท้ายของ M2
+2. แก้ Translation Memory ให้แยก Cache ตาม Profile (ดู "Known limitation" ด้านบน)
 3. เพิ่ม Automated test ที่ไม่เรียก Gemini จริง เพื่อทดสอบได้โดยไม่เสียโควตา API
 4. Deploy repo เป็น Public ก่อนใช้โชว์พอร์ต
