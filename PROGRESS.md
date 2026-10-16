@@ -4,7 +4,7 @@
 - **ชื่อ:** NMT — ย่อจาก นิยาย มังงะ แปลภาษา
 - **เป้าหมาย:** เครื่องมือแปลนิยาย/มังงะ/มังฮวา จาก JP/KR/EN → ไทย ใช้เอง (Personal use) เป็นโปรเจกต์แรกในพอร์ต เป้าหมาย 2 เดือน
 - **Repo:** github.com/JirawatDonbantao/NMTranslation (⚠️ ตอนนี้ยัง Private — ต้องเปลี่ยนเป็น Public ก่อนใช้โชว์พอร์ต: Settings → Danger Zone → Change visibility)
-- **Local:** `D:\L\NMTranslation`
+- **Local:** `D:\Jirawat\Project\L\NMTranslation`
 
 ## Tech Stack
 - **Frontend:** React + Vite, Linter = ESLint
@@ -41,16 +41,16 @@ npm test
 ## ความคืบหน้า (Milestone Status)
 - [x] **M0 — Project Scaffold:** Client (React+Vite) เชื่อม Server (Express) ได้จริง ผ่าน `/api/hello`
 - [x] **M1 — Novel: แปลข้อความพื้นฐาน (เสร็จสมบูรณ์)**
-- [~] **M2 — Novel: จัดหน้า + ไฟล์ + Translation Profile** (กำลังทำ)
+- [x] **M2 — Novel: จัดหน้า + ไฟล์ + Translation Profile + Export** (โค้ดครบแล้ว; ดูผลตรวจและจุดพักใน CLAUDE.md)
   - [x] จัดรูปแบบการแสดงผล (`white-space: pre-line`) — ทดสอบผ่านทั้งอังกฤษและญี่ปุ่น ย่อหน้ายังแยกกันถูกต้อง
   - [x] รองรับอัปโหลดไฟล์ `.txt` (FileReader API) — เนื้อหาไปโผล่ใน Textarea แก้ไขได้ก่อนแปล
   - [x] Translation Profile system — แยก Novel/Manga/Manhwa preset (Base rules ร่วมกัน + เพิ่มกติกาเฉพาะ), เพศ/อารมณ์ให้ Gemini อนุมานจากบริบทเอง ไม่ใช่ Profile แยก, มี Dropdown เลือกฝั่ง Client แล้ว ส่ง `profile` ไปกับ Request ถูกต้อง
-  - [ ] Export คำแปลเป็นไฟล์ดาวน์โหลด — **ยังไม่เริ่ม (งานถัดไป)**
+  - [x] Export คำแปลเป็นไฟล์ `.txt` ด้วย Blob API — commit `ba849c7`
 - [ ] **M3 — Manga:** OCR ดึงข้อความจากภาพ (manga-ocr)
 - [ ] **M4 — Manga:** แปล + Box-fill วางคำแปลกลับ
 - [ ] **M5 — Polish + Deploy**
 
-## สถานะล่าสุด (27 กันยายน 2026)
+## สถานะก่อนหน้า (27 กันยายน 2026)
 - Translation Profile system ทำงานครบวงจรแล้ว ทั้ง Backend (3 Preset) และ Client (Dropdown)
 - เจอและแก้ Bug จริง 2 ตัวระหว่างทาง: (1) ลืม `return` ก่อน `res.json()` ทำให้ส่ง Response ซ้ำ เกิด `ERR_HTTP_HEADERS_SENT` (2) Service Worker จากโปรเจกต์เก่า ("Fitness AI") ค้างอยู่ที่ port 5173 ทำให้แก้ไฟล์แล้วเบราว์เซอร์ไม่อัปเดต ต้อง Unregister + Clear site data ผ่าน DevTools
 
@@ -90,7 +90,7 @@ npm test
 - **นิสัยก่อน Commit:** เช็ค `git status` ทุกครั้งก่อน `git add .` ว่ามีไฟล์ที่ไม่ได้ตั้งใจแก้ปนมาไหม, รัน Lint/Build/Test ให้ผ่านก่อน Push
 
 ## สิ่งที่ต้องทำต่อ (Next actions)
-1. **Export คำแปลเป็นไฟล์ดาวน์โหลด** (Blob API) — งานสุดท้ายของ M2
+1. อ่าน `CLAUDE.md` ก่อนเริ่ม: จุดพักล่าสุด 4 ตุลาคม 2026, Export เสร็จแล้ว และมี Tailwind changes ที่ยังไม่ commit
 2. แก้ Translation Memory ให้แยก Cache ตาม Profile (ดู "Known limitation" ด้านบน)
 3. เพิ่ม Automated test ที่ไม่เรียก Gemini จริง เพื่อทดสอบได้โดยไม่เสียโควตา API
 4. Deploy repo เป็น Public ก่อนใช้โชว์พอร์ต

@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import './App.css'
 
 function App() {
   const [message, setMessage] = useState('กำลังโหลด...')
@@ -71,33 +70,63 @@ function App() {
   }
 
   return (
-    <div>
-      <h1>{message}</h1>
+    <div className="mx-auto max-w-3xl px-4 py-10">
+      <header className="mb-8">
+        <h1 className="text-3xl font-bold text-indigo-400">NMT</h1>
+        <p className="text-neutral-400">นิยาย มังงะ แปลภาษา</p>
+        <p className="mt-1 text-xs text-neutral-500">{message}</p>
+      </header>
 
-      <input type="file" accept=".txt" onChange={handleFileUpload} />
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <input
+          type="file"
+          accept=".txt"
+          onChange={handleFileUpload}
+          className="text-sm text-neutral-400 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-neutral-700 file:px-3 file:py-1.5 file:text-neutral-200 hover:file:bg-neutral-600"
+        />
 
-      <select value={profile} onChange={(e) => setProfile(e.target.value)}>
-        <option value="novel">นิยาย</option>
-        <option value="manga">มังงะ</option>
-        <option value="manhwa">มังฮวา</option>
-      </select>
+        <select
+          value={profile}
+          onChange={(e) => setProfile(e.target.value)}
+          className="rounded-md border border-neutral-700 bg-[#1e1e26] px-3 py-1.5 text-neutral-200"
+        >
+          <option value="novel">นิยาย</option>
+          <option value="manga">มังงะ</option>
+          <option value="manhwa">มังฮวา</option>
+        </select>
+      </div>
 
       <textarea
         value={inputText}
         onChange={(e) => setInputText(e.target.value)}
         placeholder="พิมพ์ข้อความที่จะแปล..."
+        className="h-56 w-full rounded-lg border border-neutral-700 bg-[#1e1e26] p-3 text-neutral-200 placeholder:text-neutral-500 focus:border-indigo-400 focus:outline-none"
       />
-      <button onClick={handleTranslate} disabled={loading || !inputText.trim()}>
-        {loading ? 'กำลังแปล...' : 'แปล'}
-      </button>
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+      <div className="mt-4">
+        <button
+          onClick={handleTranslate}
+          disabled={loading || !inputText.trim()}
+          className="cursor-pointer rounded-md bg-indigo-500 px-5 py-2 font-medium text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {loading ? 'กำลังแปล...' : 'แปล'}
+        </button>
+      </div>
+
+      {error && <p className="mt-4 text-red-400">{error}</p>}
 
       {translation && (
-        <>
-          <p style={{ whiteSpace: 'pre-line' }}>{translation}</p>
-          <button onClick={handleExport}>ดาวน์โหลดคำแปล (.txt)</button>
-        </>
+        <section className="mt-6">
+          <p className="whitespace-pre-line rounded-lg border border-neutral-700 bg-[#1e1e26] p-4 leading-relaxed">
+            {translation}
+          </p>
+          <button
+            onClick={handleExport}
+            className="mt-3 cursor-pointer rounded-md border border-indigo-400 px-4 py-2 text-indigo-300 hover:bg-indigo-500/10"
+          >
+            ดาวน์โหลดคำแปล (.txt)
+          </button>
+        </section>
       )}
     </div>
   )
