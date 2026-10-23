@@ -1,5 +1,6 @@
 require('dotenv').config();
 const { GoogleGenAI } = require('@google/genai');
+const { withRetry } = require('../utils/retry');
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
@@ -14,12 +15,16 @@ const PROFILES = {
 async function translateText(text, profile = 'novel') {
   const systemInstruction = PROFILES[profile] || PROFILES.novel;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.6-flash',
-    contents: text,
-    config: { systemInstruction },
-  });
+  const response = await withRetry(
+    () =>
+      ai.models.generateContent({
+        model: 'gemini-3.6-flash',
+        contents: text,
+        config: { systemInstruction },
+      }),
+    { shouldRetry: (error) => error.status === 503 }
+  );
   return response.text;
 }
 
-module.exports = { translateText };
+module.exports = { translateText, PROFILE_NAMES: Object.keys(PROFILES) };
