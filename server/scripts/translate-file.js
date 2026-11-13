@@ -3,6 +3,7 @@
 // วิธีใช้ (รันจากโฟลเดอร์ server):  node scripts/translate-file.js <input.txt> <output.txt> [profile]
 const fs = require('fs');
 const { translateText, PROFILE_NAMES } = require('../src/services/geminiTranslate');
+const { postprocessTranslation } = require('../src/utils/postprocess');
 
 async function main() {
   const [input, output, profile = 'novel'] = process.argv.slice(2);
@@ -17,8 +18,12 @@ async function main() {
 
   const text = fs.readFileSync(input, 'utf8');
   const start = Date.now();
-  const translation = await translateText(text, profile);
+  // ผ่าน postprocess เหมือนในเว็บ (เครื่องหมายคำพูด + ตัวตรวจคำหลุด)
+  const { text: translation, leftovers } = postprocessTranslation(await translateText(text, profile));
   fs.writeFileSync(output, translation, 'utf8');
+  if (leftovers.length) {
+    console.log('คำที่อาจยังไม่ได้แปล:', leftovers.map((l) => `${l.text} (บรรทัด ${l.line})`).join(', '));
+  }
 
   const lines = (s) => s.split(/\r?\n/).filter((l) => l.trim()).length;
   console.log(`เสร็จใน ${((Date.now() - start) / 1000).toFixed(1)} วินาที`);

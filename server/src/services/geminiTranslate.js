@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { GoogleGenAI } = require('@google/genai');
+const { GoogleGenAI, ThinkingLevel } = require('@google/genai');
 const { withRetry } = require('../utils/retry');
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
@@ -32,6 +32,13 @@ const PROFILES = {
   manhwa: `${BASE_RULES} Translate as short spoken dialogue, and reflect Korean speech-level conventions (반말/존댓말) using an appropriate level of Thai politeness.`,
 };
 
+// ระดับการ "คิดก่อนตอบ" ของ Gemini 3.x (MINIMAL / LOW / MEDIUM / HIGH) ค่าเริ่มต้นของโมเดลคือ MEDIUM
+// งานแปลไม่ต้องคิดเยอะ ตั้ง LOW เพื่อลดเวลารอ เปลี่ยนได้ด้วย env GEMINI_THINKING_LEVEL โดยไม่ต้องแก้โค้ด
+const THINKING_LEVEL = (process.env.GEMINI_THINKING_LEVEL || 'LOW').toUpperCase();
+if (!Object.values(ThinkingLevel).includes(THINKING_LEVEL)) {
+  throw new Error(`GEMINI_THINKING_LEVEL ไม่ถูกต้อง: ${THINKING_LEVEL} (ใช้ MINIMAL, LOW, MEDIUM, HIGH)`);
+}
+
 async function translateText(text, profile = 'novel') {
   const systemInstruction = PROFILES[profile] || PROFILES.novel;
 
@@ -40,9 +47,14 @@ async function translateText(text, profile = 'novel') {
       ai.models.generateContent({
         model: 'gemini-3.6-flash',
         contents: text,
-        config: { systemInstruction },
+        config: { systemInstruction, thinkingConfig: { thinkingLevel: THINKING_LEVEL } },
       }),
     { shouldRetry: (error) => error.status === 503 }
+  );
+
+  const usage = response.usageMetadata;
+  console.log(
+    `🧠 thinking=${THINKING_LEVEL} โทเคนคิด=${usage?.thoughtsTokenCount ?? 0} โทเคนคำแปล=${usage?.candidatesTokenCount ?? '?'}`
   );
 
   // Gemini อาจตอบกลับโดยไม่มีข้อความ (เช่น ถูกบล็อก) หรือถูกตัดกลางคันเพราะยาวเกิน
