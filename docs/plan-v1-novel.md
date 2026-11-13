@@ -64,10 +64,16 @@
 - ที่อยู่ API อ่านจาก env (`VITE_API_BASE`) แทนการเขียนตายตัว
 - เก็บกวาด: ไฟล์ตัวอย่างของ Vite, `server/note`
 - README ใหม่ (ไม่มี path ในเครื่อง, ไม่ลิงก์ไฟล์ที่ไม่ได้ track) + `server/.env.example`
-- **deploy: วัฒน์ตรวจงานและ deploy เอง** (เลือก Cloudflare หรือ Vercel ภายหลัง)
+- **deploy: วัฒน์ตรวจงานและ deploy เอง**
   - ข้อจำกัด: backend เป็น Express + SQLite ที่ต้องมีดิสก์ถาวร → Vercel serverless / Cloudflare Workers รันตรงๆ ไม่ได้
-  - ทางเลือก: (ก) frontend บน Vercel/Cloudflare Pages + backend ที่มีดิสก์หรือ DB ภายนอก (Turso แก้โค้ดน้อยสุด), (ข) รันในเครื่องอย่างเดียวสำหรับใช้เอง
-  - ถ้าเปิดให้คนอื่นใช้: ต้องให้ผู้ใช้ใส่ Gemini key ของตัวเอง (โควตาฟรี ~20 ครั้ง/วัน ไม่พอแบ่ง)
+  - **แนะนำ: Vercel (frontend) + Render (Express) + Neon (PostgreSQL)** เพราะวัฒน์เคยขึ้นจริงครบทั้งสามตัวแล้ว
+    (frontend Vite บน Vercel เคยทำกับ FocusBoard, Express บน Render + Neon เคยทำกับ MyFirstAPI)
+    Cloudflare ที่เคยใช้เป็นแค่หน้า static ส่วน Workers + D1 แบบมี backend ยังไม่เคยขึ้นจริง และต้องรื้อ Express
+  - งานที่ต้องทำก่อน: ย้ายชั้นฐานข้อมูลจาก better-sqlite3 (ทำงานแบบ sync) ไปเป็นแบบ async ที่สลับ SQLite ในเครื่อง ↔ Postgres ได้
+    ด้วย env · คีย์แคชใน Postgres ต้องเก็บ hash ของข้อความต้นฉบับแทนข้อความเต็ม (ดัชนีมีขีดจำกัดขนาดต่อแถว)
+  - ❓ ต้องเช็กเอกสาร Render ปัจจุบัน: แพ็กเกจฟรีไม่มีดิสก์ถาวร (ถ้าจริง SQLite บน Render จะหายทุกครั้งที่ restart) และหลับเมื่อไม่มีคนใช้ (ตื่นช้า ~20 วินาที)
+  - **กันคนอื่นใช้โควตา/key:** V1 ใช้รหัสผ่านเดียวจาก env (`APP_PASSWORD`) ก่อนเรียก API ที่เสียโควตา · V2 ให้ผู้ใช้ใส่ Gemini key ของตัวเอง
+  - `vercel.json` แบบ SPA rewrite + `VITE_API_BASE` ชี้ไป Render (แบบเดียวกับ Weather App ที่ย้าย backend ได้โดยแก้แค่ URL)
 
 ## ย้ายไป V2 (ไม่ทำใน V1)
 
