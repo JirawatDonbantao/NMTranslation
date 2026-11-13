@@ -7,6 +7,18 @@ function App() {
   const [translation, setTranslation] = useState('')
   const [loading, setLoading] = useState(false)
   const [profile, setProfile] = useState('novel')
+  const [elapsedMs, setElapsedMs] = useState(null)
+  const [fromCache, setFromCache] = useState(false)
+  // เวลาเริ่มแปล (null = ไม่ได้แปลอยู่) กับเวลาปัจจุบัน ใช้ทำนาฬิกานับขึ้นระหว่างรอ
+  const [startedAt, setStartedAt] = useState(null)
+  const [now, setNow] = useState(0)
+
+  // ระหว่างแปล อัปเดต now ทุก 0.1 วินาที แล้วหยุดเมื่อแปลเสร็จ (cleanup)
+  useEffect(() => {
+    if (startedAt === null) return
+    const timerId = setInterval(() => setNow(performance.now()), 100)
+    return () => clearInterval(timerId)
+  }, [startedAt])
 
   useEffect(() => {
     fetch('http://localhost:5000/api/hello')
@@ -19,8 +31,15 @@ function App() {
   }, [])
 
   const handleTranslate = async () => {
+    const start = performance.now()
     setLoading(true)
     setError('')
+    // ล้างผลรอบก่อนทันที ไม่ให้คำแปลเก่าและปุ่ม Export ค้างระหว่างรอ
+    setTranslation('')
+    setElapsedMs(null)
+    setFromCache(false)
+    setStartedAt(start)
+    setNow(start)
 
     try {
       const response = await fetch('http://localhost:5000/api/translate', {
@@ -37,12 +56,15 @@ function App() {
       }
 
       setTranslation(data.translation)
+      setFromCache(data.fromCache === true)
+      setElapsedMs(performance.now() - start)
     } catch (error) {
       console.error('แปลไม่สำเร็จ:', error)
       setError('เกิดข้อผิดพลาดในการแปล')
       setTranslation('')
     } finally {
       setLoading(false)
+      setStartedAt(null)
     }
   }
 
@@ -111,12 +133,23 @@ function App() {
         >
           {loading ? 'กำลังแปล...' : 'แปล'}
         </button>
+        {startedAt !== null && (
+          <span className="ml-3 text-sm text-neutral-400">
+            ผ่านไป {((now - startedAt) / 1000).toFixed(1)} วินาที
+          </span>
+        )}
       </div>
 
       {error && <p className="mt-4 text-red-400">{error}</p>}
 
       {translation && (
         <section className="mt-6">
+          {elapsedMs !== null && (
+            <p className="mb-2 text-sm text-neutral-400">
+              แปลเสร็จใน {(elapsedMs / 1000).toFixed(1)} วินาที
+              {fromCache && <span className="ml-1 text-emerald-400">(จากแคช)</span>}
+            </p>
+          )}
           <p className="whitespace-pre-line rounded-lg border border-neutral-700 bg-[#1e1e26] p-4 leading-relaxed">
             {translation}
           </p>

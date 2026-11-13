@@ -31,14 +31,14 @@ app.post('/api/translate', async (req, res) => {
 
     if (cachedTranslation !== null) {
       console.log('✅ ดึงจาก Cache');
-      return res.json({ translation: cachedTranslation });
+      return res.json({ translation: cachedTranslation, fromCache: true });
     }
 
     console.log('🔄 ยิง Gemini ใหม่');
     const translation = await translateText(text, profile);
     saveTranslation(text, profile, translation);
 
-    return res.json({ translation });
+    return res.json({ translation, fromCache: false });
   }  catch (error) {
   console.error(error);
 
