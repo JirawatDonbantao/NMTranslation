@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
+import { API_BASE, apiRequest } from './api'
+import GlossaryPanel from './GlossaryPanel'
 
 function App() {
   const [message, setMessage] = useState('กำลังโหลด...')
@@ -11,6 +13,12 @@ function App() {
   const [fromCache, setFromCache] = useState(false)
   // คำ/อักษรต้นฉบับที่หลุดมาในคำแปล (server ตรวจให้) [{ type, text, line, count }]
   const [leftovers, setLeftovers] = useState([])
+  // Glossary: รายชื่อเรื่อง, เรื่องที่เลือก (null = ไม่ใช้ Glossary), ผลการใช้ศัพท์ของรอบล่าสุด
+  const [seriesList, setSeriesList] = useState([])
+  const [seriesId, setSeriesId] = useState(null)
+  const [showGlossary, setShowGlossary] = useState(false)
+  const [glossaryUsed, setGlossaryUsed] = useState(0)
+  const [glossaryMissing, setGlossaryMissing] = useState([])
   // เวลาเริ่มแปล (null = ไม่ได้แปลอยู่) กับเวลาปัจจุบัน ใช้ทำนาฬิกานับขึ้นระหว่างรอ
   const [startedAt, setStartedAt] = useState(null)
   const [now, setNow] = useState(0)
@@ -22,15 +30,24 @@ function App() {
     return () => clearInterval(timerId)
   }, [startedAt])
 
+  const loadSeries = useCallback(async () => {
+    setSeriesList(await apiRequest('/series'))
+  }, [])
+
+  // ตอนเปิดหน้า: เช็ก server และโหลดรายชื่อเรื่อง
   useEffect(() => {
-    fetch('http://localhost:5000/api/hello')
-      .then((response) => response.json())
-      .then((data) => setMessage(data.message))
+    apiRequest('/hello')
+      .then((data) => {
+        setMessage(data.message)
+        return loadSeries()
+      })
       .catch((error) => {
         console.error('เชื่อมต่อ server ไม่ได้:', error)
-        setMessage('เชื่อมต่อ server ไม่ได้')
+        setMessage('เชื่อมต่อ server ไม่ได้ (เปิด server แล้วกด refresh)')
       })
-  }, [])
+  }, [loadSeries])
+
+  const selectedSeries = seriesList.find((s) => s.id === seriesId) ?? null
 
   const handleTranslate = async () => {
     const start = performance.now()
@@ -41,14 +58,16 @@ function App() {
     setElapsedMs(null)
     setFromCache(false)
     setLeftovers([])
+    setGlossaryUsed(0)
+    setGlossaryMissing([])
     setStartedAt(start)
     setNow(start)
 
     try {
-      const response = await fetch('http://localhost:5000/api/translate', {
+      const response = await fetch(`${API_BASE}/translate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: inputText, profile }),
+        body: JSON.stringify({ text: inputText, profile, seriesId }),
       })
       const data = await response.json()
 
@@ -61,6 +80,8 @@ function App() {
       setTranslation(data.translation)
       setFromCache(data.fromCache === true)
       setLeftovers(Array.isArray(data.leftovers) ? data.leftovers : [])
+      setGlossaryUsed(data.glossaryUsed ?? 0)
+      setGlossaryMissing(Array.isArray(data.glossaryMissing) ? data.glossaryMissing : [])
       setElapsedMs(performance.now() - start)
     } catch (error) {
       console.error('แปลไม่สำเร็จ:', error)
@@ -120,7 +141,32 @@ function App() {
           <option value="manga">มังงะ</option>
           <option value="manhwa">มังฮวา</option>
         </select>
+
+        <select
+          value={seriesId ?? ''}
+          onChange={(e) => setSeriesId(e.target.value ? Number(e.target.value) : null)}
+          className="rounded-md border border-neutral-700 bg-[#1e1e26] px-3 py-1.5 text-neutral-200"
+        >
+          <option value="">ไม่ใช้ Glossary</option>
+          {seriesList.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name} ({s.entryCount} คำ)
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="button"
+          onClick={() => setShowGlossary(!showGlossary)}
+          className="cursor-pointer rounded-md border border-neutral-600 px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-700/40"
+        >
+          {showGlossary ? 'ซ่อน Glossary' : 'จัดการ Glossary'}
+        </button>
       </div>
+
+      {showGlossary && (
+        <GlossaryPanel series={selectedSeries} onChanged={loadSeries} onSelectSeries={setSeriesId} />
+      )}
 
       <textarea
         value={inputText}
@@ -152,7 +198,25 @@ function App() {
             <p className="mb-2 text-sm text-neutral-400">
               แปลเสร็จใน {(elapsedMs / 1000).toFixed(1)} วินาที
               {fromCache && <span className="ml-1 text-emerald-400">(จากแคช)</span>}
+              {glossaryUsed > 0 && (
+                <span className="ml-2 text-indigo-300">
+                  · ใช้ Glossary {glossaryUsed} คำ
+                  {glossaryMissing.length === 0 && ' ครบทุกคำ'}
+                </span>
+              )}
             </p>
+          )}
+          {glossaryMissing.length > 0 && (
+            <div className="mb-3 rounded-lg border border-orange-500/40 bg-orange-500/10 p-3 text-sm text-orange-200">
+              <p className="font-medium">Gemini ไม่ได้ใช้ศัพท์ตาม Glossary {glossaryMissing.length} คำ</p>
+              <ul className="mt-1 list-inside list-disc text-orange-100/90">
+                {glossaryMissing.map((item) => (
+                  <li key={item.source}>
+                    <span className="font-mono">{item.source}</span> → ควรเป็น “{item.target}”
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {leftovers.length > 0 && (
             <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">

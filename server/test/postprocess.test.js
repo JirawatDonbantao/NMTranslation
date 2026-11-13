@@ -43,3 +43,16 @@ test('postprocessTranslation ทำทั้งสองอย่าง', () => 
   assert.equal(text, '“สวัสดี” (End)');
   assert.equal(leftovers.length, 1);
 });
+
+test('แปลง \' เป็น ‘ ’ เฉพาะบรรทัดที่มีจำนวนคู่', () => {
+  const { normalizeSingleQuotes } = require('../src/utils/postprocess');
+  assert.equal(normalizeSingleQuotes("'อะไรนะ?'"), '‘อะไรนะ?’');
+  assert.equal(normalizeSingleQuotes("he don't"), "he don't");
+});
+
+test('ลบ : ท้ายบรรทัดบรรยายที่ตามด้วยบทพูด แต่ไม่แตะข้อความระบบ', () => {
+  const { removeColonBeforeDialogue } = require('../src/utils/postprocess');
+  assert.equal(removeColonBeforeDialogue('เขาพูดต่อ:\n\n“ฟังนะ”'), 'เขาพูดต่อ\n\n“ฟังนะ”');
+  assert.equal(removeColonBeforeDialogue('รายการ:\n- หนึ่ง'), 'รายการ:\n- หนึ่ง');
+  assert.equal(removeColonBeforeDialogue('[เป้าหมาย:\n“x”'), '[เป้าหมาย:\n“x”');
+});

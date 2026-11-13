@@ -1,6 +1,8 @@
 require('dotenv').config();
 const { GoogleGenAI, ThinkingLevel } = require('@google/genai');
+const crypto = require('crypto');
 const { withRetry } = require('../utils/retry');
+const { buildGlossaryBlock } = require('./glossary');
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
@@ -21,7 +23,9 @@ const NOVEL_RULES = [
   'Punctuation: put dialogue in Thai curly quotation marks “ ” (convert straight quotes). Keep question marks, exclamation marks, ellipses (...), and em dashes (—) where the source has them, as Thai web novels do.',
   'Narration: write fluid Thai literary prose, linking clauses with connectors such as พลาง, ก่อนจะ, ทว่า, ทั้งยัง instead of repeating และ. If the narrator is wry or sarcastic, keep that voice, using narrative particles like ล่ะนะ or เสียหน่อย sparingly. Omit subjects where Thai naturally would.',
   'Generic "you" (meaning people in general) must NOT become คุณ; rephrase it impersonally in Thai.',
-  'Dialogue register: polite speech to elders, officials, or strangers uses ผม/ครับ or ดิฉัน/ค่ะ; friends of the same age use ฉัน/นาย/เธอ with casual particles; rude or domineering characters use แก or ไอ้...; use กู/มึง only when the source is genuinely crude. Translate swearing and insults with Thai words of matching strength — do not soften or censor them.',
+  'Dialogue register: polite speech to elders, officials, or strangers uses ผม/ครับ or ดิฉัน/ค่ะ; friends of the same age use ฉัน/นาย/เธอ with casual particles; rude, gruff, or domineering characters use ฉัน + แก or ไอ้หนู/ไอ้.... Use กู/มึง only when the source line itself contains explicit profanity (e.g. "fuck"); a rude tone alone is not enough. Translate swearing and insults with Thai words of matching strength — do not soften or censor them, and do not make them stronger than the source.',
+  'Unnamed characters (e.g. "the old policeman", "the officer"): pick one Thai way of referring to each and keep it consistent; keep age and role accurate (old = เฒ่า/แก่, not วัยกลางคน).',
+  'Do not put a colon (:) at the end of a narration line that introduces dialogue; Thai prose does not use it.',
   'Special terms: translate core in-world concepts (curses, power ranks, monster types, abilities) into evocative Thai; terms that work like proper nouns or familiar game jargon may be transliterated. Transliterate personal names even when they have an English meaning, and make nicknames match the transliteration of the full name.',
   'Do not leave English (or other source-language) words untranslated in the output unless they are numbers, units, or symbols. Translate onomatopoeia into Thai sound words.',
 ].join(' ');
@@ -39,13 +43,34 @@ if (!Object.values(ThinkingLevel).includes(THINKING_LEVEL)) {
   throw new Error(`GEMINI_THINKING_LEVEL ไม่ถูกต้อง: ${THINKING_LEVEL} (ใช้ MINIMAL, LOW, MEDIUM, HIGH)`);
 }
 
-async function translateText(text, profile = 'novel') {
-  const systemInstruction = PROFILES[profile] || PROFILES.novel;
+const MODEL = 'gemini-3.6-flash';
+
+// ประกอบ systemInstruction = กฎของ profile + โน้ตสไตล์ประจำเรื่อง + Glossary เฉพาะศัพท์ที่อยู่ในบทนี้
+function buildSystemInstruction(profile = 'novel', { glossaryEntries = [], styleNote = '' } = {}) {
+  const base = PROFILES[profile] || PROFILES.novel;
+  const block = buildGlossaryBlock(glossaryEntries, styleNote);
+  return block ? `${base}\n\n${block}` : base;
+}
+
+// คีย์แคช: อะไรก็ตามที่ทำให้คำแปลเปลี่ยน (โมเดล ระดับการคิด กฎ Glossary) ต้องอยู่ใน hash นี้
+function contextHashFor(systemInstruction) {
+  return crypto.createHash('sha256').update(`${MODEL}|${THINKING_LEVEL}|${systemInstruction}`).digest('hex');
+}
+
+// options.systemInstruction: ส่งมาเมื่อสร้างไว้แล้ว (เช่น index.js สร้างเพื่อคำนวณคีย์แคชก่อน) ไม่งั้นสร้างจาก options
+async function translateText(text, profile = 'novel', options = {}) {
+  const systemInstruction = options.systemInstruction || buildSystemInstruction(profile, options);
+  // unit test ตั้งค่านี้ไว้ เพื่อให้แน่ใจว่าไม่มีทางยิงออกไปหา Gemini จริง
+  if (process.env.NMT_DISABLE_GEMINI === '1') {
+    const error = new Error('Gemini ถูกปิดไว้ (NMT_DISABLE_GEMINI=1)');
+    error.code = 'GEMINI_DISABLED';
+    throw error;
+  }
 
   const response = await withRetry(
     () =>
       ai.models.generateContent({
-        model: 'gemini-3.6-flash',
+        model: MODEL,
         contents: text,
         config: { systemInstruction, thinkingConfig: { thinkingLevel: THINKING_LEVEL } },
       }),
@@ -74,4 +99,9 @@ async function translateText(text, profile = 'novel') {
   return response.text;
 }
 
-module.exports = { translateText, PROFILE_NAMES: Object.keys(PROFILES) };
+module.exports = {
+  translateText,
+  buildSystemInstruction,
+  contextHashFor,
+  PROFILE_NAMES: Object.keys(PROFILES),
+};
