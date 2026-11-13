@@ -68,7 +68,8 @@
   - ข้อจำกัด: backend เป็น Express + SQLite ที่ต้องมีดิสก์ถาวร → Vercel serverless / Cloudflare Workers รันตรงๆ ไม่ได้
   - **แนะนำ: Vercel (frontend) + Render (Express) + Neon (PostgreSQL)** เพราะวัฒน์เคยขึ้นจริงครบทั้งสามตัวแล้ว
     (frontend Vite บน Vercel เคยทำกับ FocusBoard, Express บน Render + Neon เคยทำกับ MyFirstAPI)
-    Cloudflare ที่เคยใช้เป็นแค่หน้า static ส่วน Workers + D1 แบบมี backend ยังไม่เคยขึ้นจริง และต้องรื้อ Express
+    ฝั่ง frontend ใช้ **Cloudflare Workers Static Assets แบบต่อ GitHub ให้ build อัตโนมัติ** แทน Vercel ก็ได้ (วัฒน์เคยทำกับเว็บ landing page แล้ว)
+    แต่ฝั่ง backend ยังควรเป็น Render เพราะ Workers + D1 แบบมี backend ยังไม่เคยขึ้นจริง และต้องรื้อ Express
   - งานที่ต้องทำก่อน: ย้ายชั้นฐานข้อมูลจาก better-sqlite3 (ทำงานแบบ sync) ไปเป็นแบบ async ที่สลับ SQLite ในเครื่อง ↔ Postgres ได้
     ด้วย env · คีย์แคชใน Postgres ต้องเก็บ hash ของข้อความต้นฉบับแทนข้อความเต็ม (ดัชนีมีขีดจำกัดขนาดต่อแถว)
   - ❓ ต้องเช็กเอกสาร Render ปัจจุบัน: แพ็กเกจฟรีไม่มีดิสก์ถาวร (ถ้าจริง SQLite บน Render จะหายทุกครั้งที่ restart) และหลับเมื่อไม่มีคนใช้ (ตื่นช้า ~20 วินาที)
