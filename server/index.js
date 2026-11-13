@@ -1,11 +1,7 @@
 const express = require('express');
 const cors = require('cors');
-const { translateText, buildSystemInstruction, contextHashFor, PROFILE_NAMES } = require('./src/services/geminiTranslate');
-const { getCached, saveTranslation } = require('./src/db/translationMemory');
-const { getSeries, listEntries } = require('./src/db/glossaryRepo');
-const { matchEntries, findMissingTerms } = require('./src/services/glossary');
-const { postprocessTranslation } = require('./src/utils/postprocess');
 const glossaryRoutes = require('./src/routes/glossaryRoutes');
+const { validateTranslateRequest, translateChapter, toErrorResponse } = require('./src/services/translationService');
 
 const app = express();
 
@@ -19,67 +15,42 @@ app.get('/api/hello', (req, res) => {
 
 app.use('/api', glossaryRoutes);
 
+// แปลแล้วตอบทีเดียว (ใช้กับสคริปต์/เครื่องมืออื่น)
 app.post('/api/translate', async (req, res) => {
-  const text = req.body?.text;
-  const profile = req.body?.profile ?? 'novel';
-  const seriesId = req.body?.seriesId ?? null;
-
-  if (typeof text !== 'string' || !text.trim()) {
-    return res.status(400).json({ error: 'กรุณาส่งข้อความที่จะแปล' });
-  }
-  if (!PROFILE_NAMES.includes(profile)) {
-    return res.status(400).json({ error: 'profile ไม่ถูกต้อง' });
-  }
-
-  // ถ้าเลือกเรื่อง ดึงเฉพาะศัพท์ที่อยู่ในบทนี้ + โน้ตสไตล์ประจำเรื่อง
-  let series = null;
-  if (seriesId !== null) {
-    series = Number.isInteger(seriesId) ? getSeries(seriesId) : null;
-    if (!series) return res.status(400).json({ error: 'ไม่พบเรื่องที่เลือก' });
-  }
-  const glossaryEntries = series ? matchEntries(text, listEntries(series.id)) : [];
-  const systemInstruction = buildSystemInstruction(profile, {
-    glossaryEntries,
-    styleNote: series?.styleNote ?? '',
-  });
-  const contextHash = contextHashFor(systemInstruction);
-
-  // ผลลัพธ์ที่ส่งกลับเหมือนกันทั้งทางแคชและทางแปลใหม่
-  const respond = (rawTranslation, fromCache) => {
-    const { text: translation, leftovers } = postprocessTranslation(rawTranslation);
-    return {
-      translation,
-      fromCache,
-      leftovers,
-      glossaryUsed: glossaryEntries.length,
-      glossaryMissing: findMissingTerms(translation, glossaryEntries),
-    };
-  };
+  const { input, error } = validateTranslateRequest(req.body);
+  if (error) return res.status(400).json({ error });
 
   try {
-    const cachedTranslation = getCached(text, profile, contextHash);
-    if (cachedTranslation !== null) {
-      console.log('✅ ดึงจาก Cache');
-      return res.json(respond(cachedTranslation, true));
-    }
-
-    console.log(`🔄 ยิง Gemini ใหม่ (Glossary ${glossaryEntries.length} คำ)`);
-    const rawTranslation = await translateText(text, profile, { systemInstruction });
-    const result = respond(rawTranslation, false);
-    saveTranslation(text, profile, contextHash, result.translation);
-    return res.json(result);
-  } catch (error) {
-    console.error(error);
-
-    if (error.status === 503) {
-      return res.status(503).json({ error: 'Gemini คนใช้เยอะ ให้ลองใหม่ในสักครู่' });
-    }
-    if (error.code === 'EMPTY_RESPONSE' || error.code === 'INCOMPLETE_RESPONSE') {
-      return res.status(502).json({ error: 'Gemini ส่งคำแปลกลับมาไม่ครบ ลองกดแปลใหม่อีกครั้ง' });
-    }
-
-    return res.status(500).json({ error: 'แปลไม่สำเร็จ' });
+    return res.json(await translateChapter(input));
+  } catch (err) {
+    console.error(err);
+    const { status, error: message } = toErrorResponse(err);
+    return res.status(status).json({ error: message });
   }
+});
+
+// แปลแบบทยอยส่ง: ตอบเป็น NDJSON (หนึ่งบรรทัด = หนึ่ง JSON)
+//   {"type":"chunk","text":"..."}  คำแปลที่มาเพิ่ม (ยังไม่ผ่าน postprocess)
+//   {"type":"done", ...ผลลัพธ์เต็ม}  จบ ใช้คำแปลในนี้แทนที่ข้อความที่ทยอยมา
+//   {"type":"error","status":502,"error":"..."}  ล้มกลางทาง
+app.post('/api/translate/stream', async (req, res) => {
+  const { input, error } = validateTranslateRequest(req.body);
+  if (error) return res.status(400).json({ error });
+
+  res.status(200);
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.flushHeaders();
+  const send = (event) => res.write(`${JSON.stringify(event)}\n`);
+
+  try {
+    const result = await translateChapter(input, (text) => send({ type: 'chunk', text }));
+    send({ type: 'done', ...result });
+  } catch (err) {
+    console.error(err);
+    send({ type: 'error', ...toErrorResponse(err) });
+  }
+  return res.end();
 });
 
 // error ที่ไม่ได้ดักไว้ในแต่ละ route ให้ตอบเป็น JSON แทนหน้า HTML ของ Express

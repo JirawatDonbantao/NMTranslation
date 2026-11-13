@@ -3,6 +3,7 @@ const { GoogleGenAI, ThinkingLevel } = require('@google/genai');
 const crypto = require('crypto');
 const { withRetry } = require('../utils/retry');
 const { buildGlossaryBlock } = require('./glossary');
+const { TERMS_INSTRUCTION } = require('./termExtraction');
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
@@ -46,10 +47,13 @@ if (!Object.values(ThinkingLevel).includes(THINKING_LEVEL)) {
 const MODEL = 'gemini-3.6-flash';
 
 // ประกอบ systemInstruction = กฎของ profile + โน้ตสไตล์ประจำเรื่อง + Glossary เฉพาะศัพท์ที่อยู่ในบทนี้
-function buildSystemInstruction(profile = 'novel', { glossaryEntries = [], styleNote = '' } = {}) {
-  const base = PROFILES[profile] || PROFILES.novel;
+// collectTerms = ขอให้ Gemini ต่อท้ายคำแปลด้วยรายการศัพท์ใหม่ (Glossary อัตโนมัติ ใช้เมื่อเลือกเรื่องไว้)
+function buildSystemInstruction(profile = 'novel', { glossaryEntries = [], styleNote = '', collectTerms = false } = {}) {
+  const parts = [PROFILES[profile] || PROFILES.novel];
   const block = buildGlossaryBlock(glossaryEntries, styleNote);
-  return block ? `${base}\n\n${block}` : base;
+  if (block) parts.push(block);
+  if (collectTerms) parts.push(TERMS_INSTRUCTION);
+  return parts.join('\n\n');
 }
 
 // คีย์แคช: อะไรก็ตามที่ทำให้คำแปลเปลี่ยน (โมเดล ระดับการคิด กฎ Glossary) ต้องอยู่ใน hash นี้
@@ -57,7 +61,9 @@ function contextHashFor(systemInstruction) {
   return crypto.createHash('sha256').update(`${MODEL}|${THINKING_LEVEL}|${systemInstruction}`).digest('hex');
 }
 
+// เรียก Gemini แล้วคืนข้อความดิบทั้งหมด (คำแปล + ส่วนศัพท์ ถ้าขอไว้)
 // options.systemInstruction: ส่งมาเมื่อสร้างไว้แล้ว (เช่น index.js สร้างเพื่อคำนวณคีย์แคชก่อน) ไม่งั้นสร้างจาก options
+// options.onChunk: ถ้าส่งมา จะใช้แบบ stream แล้วเรียก onChunk(ข้อความก้อนใหม่) ทุกครั้งที่ Gemini ส่งมา
 async function translateText(text, profile = 'novel', options = {}) {
   const systemInstruction = options.systemInstruction || buildSystemInstruction(profile, options);
   // unit test ตั้งค่านี้ไว้ เพื่อให้แน่ใจว่าไม่มีทางยิงออกไปหา Gemini จริง
@@ -67,36 +73,58 @@ async function translateText(text, profile = 'novel', options = {}) {
     throw error;
   }
 
-  const response = await withRetry(
-    () =>
-      ai.models.generateContent({
-        model: MODEL,
-        contents: text,
-        config: { systemInstruction, thinkingConfig: { thinkingLevel: THINKING_LEVEL } },
-      }),
-    { shouldRetry: (error) => error.status === 503 }
-  );
+  const request = {
+    model: MODEL,
+    contents: text,
+    config: { systemInstruction, thinkingConfig: { thinkingLevel: THINKING_LEVEL } },
+  };
+  // retry เฉพาะตอนเริ่มคำขอ (ยังไม่มีข้อความออกไปถึงผู้ใช้) เมื่อ Gemini ตอบ 503
+  const retryOptions = { shouldRetry: (error) => error.status === 503 };
 
-  const usage = response.usageMetadata;
+  let fullText = '';
+  let finishReason;
+  let blockReason;
+  let usage;
+
+  if (options.onChunk) {
+    const stream = await withRetry(() => ai.models.generateContentStream(request), retryOptions);
+    for await (const chunk of stream) {
+      const piece = chunk.text;
+      if (piece) {
+        fullText += piece;
+        options.onChunk(piece);
+      }
+      finishReason = chunk.candidates?.[0]?.finishReason ?? finishReason;
+      blockReason = chunk.promptFeedback?.blockReason ?? blockReason;
+      usage = chunk.usageMetadata ?? usage;
+    }
+  } else {
+    const response = await withRetry(() => ai.models.generateContent(request), retryOptions);
+    fullText = response.text ?? '';
+    finishReason = response.candidates?.[0]?.finishReason;
+    blockReason = response.promptFeedback?.blockReason;
+    usage = response.usageMetadata;
+  }
+
   console.log(
     `🧠 thinking=${THINKING_LEVEL} โทเคนคิด=${usage?.thoughtsTokenCount ?? 0} โทเคนคำแปล=${usage?.candidatesTokenCount ?? '?'}`
   );
 
   // Gemini อาจตอบกลับโดยไม่มีข้อความ (เช่น ถูกบล็อก) หรือถูกตัดกลางคันเพราะยาวเกิน
-  // ต้องโยน error ไม่งั้นจะได้ undefined หรือคำแปลครึ่งบทไปบันทึกลงแคช
-  const finishReason = response.candidates?.[0]?.finishReason;
-  if (!response.text) {
-    const blockReason = response.promptFeedback?.blockReason;
+  // ต้องโยน error ไม่งั้นจะได้ข้อความว่างหรือคำแปลครึ่งบทไปบันทึกลงแคช
+  if (!fullText) {
     const error = new Error(`Gemini ไม่ส่งคำแปลกลับมา (finishReason=${finishReason}, blockReason=${blockReason})`);
     error.code = 'EMPTY_RESPONSE';
+    error.finishReason = finishReason;
     throw error;
   }
   if (finishReason && finishReason !== 'STOP') {
     const error = new Error(`คำแปลไม่สมบูรณ์ (finishReason=${finishReason})`);
     error.code = 'INCOMPLETE_RESPONSE';
+    error.finishReason = finishReason;
     throw error;
   }
-  return response.text;
+  return fullText;
 }
 
 module.exports = {

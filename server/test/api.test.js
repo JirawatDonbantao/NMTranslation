@@ -90,7 +90,7 @@ test('แปล: แคชแยกตาม Glossary และรายงา�
 
   // ใส่คำแปลลงแคชด้วยคีย์เดียวกับที่ server จะคำนวณ (จำลองว่าเคยแปลแล้ว ไม่ต้องเรียก Gemini)
   const glossaryEntries = matchEntries(text, repo.listEntries(series.id));
-  const hash = contextHashFor(buildSystemInstruction('novel', { glossaryEntries, styleNote: '' }));
+  const hash = contextHashFor(buildSystemInstruction('novel', { glossaryEntries, styleNote: '', collectTerms: true }));
   saveTranslation(text, 'novel', hash, '"ตรวจแง่มุมของแกก่อน"');
 
   const hit = await call('POST', '/translate', { text, profile: 'novel', seriesId: series.id });
@@ -104,4 +104,115 @@ test('แปล: แคชแยกตาม Glossary และรายงา�
   await call('POST', `/series/${series.id}/glossary`, { source: 'Aspect', target: 'ภาคลักษณ์' });
   const miss = await call('POST', '/translate', { text, profile: 'novel', seriesId: series.id });
   assert.equal(miss.status, 500);
+});
+
+// ---------- Glossary อัตโนมัติ + stream (ใช้ Gemini ปลอม ไม่ออกเน็ต) ----------
+const gemini = require('../src/services/geminiTranslate');
+const { TERMS_MARKER } = require('../src/services/termExtraction');
+
+// แทนที่ gemini.translateText ชั่วคราว: ส่งคำตอบที่กำหนดทีละก้อน แล้วนับจำนวนครั้งที่ถูกเรียก
+async function withFakeGemini(fullReply, run) {
+  const original = gemini.translateText;
+  const calls = { count: 0 };
+  gemini.translateText = async (text, profile, options = {}) => {
+    calls.count += 1;
+    if (options.onChunk) {
+      for (let i = 0; i < fullReply.length; i += 7) options.onChunk(fullReply.slice(i, i + 7));
+    }
+    return fullReply;
+  };
+  try {
+    await run(calls);
+  } finally {
+    gemini.translateText = original;
+  }
+}
+
+const readNdjson = async (path, body) => {
+  const response = await fetch(base + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const lines = (await response.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  return { status: response.status, events: lines };
+};
+
+test('stream + จดศัพท์อัตโนมัติ: ไม่ส่งรายการศัพท์ให้ผู้ใช้, บันทึกเฉพาะคำที่ผ่านการตรวจ, ไม่ทับคำของผู้ใช้', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Auto Series' });
+  await call('POST', `/series/${series.id}/glossary`, { source: 'Rin', target: 'ริน', kind: 'character' });
+  const text = 'Teo waved at Rin near the Lantern Ward.';
+  const reply =
+    '"เทโอโบกมือให้รินใกล้เขตโคมไฟ"\n' +
+    `${TERMS_MARKER}\n` +
+    '[{"source":"Teo","target":"เทโอ","kind":"character","note":"ผู้ชาย"},' +
+    '{"source":"Lantern Ward","target":"เขตโคมไฟ","kind":"place"},' +
+    '{"source":"Rin","target":"รินนี่","kind":"character"},' +
+    '{"source":"near","target":"ใกล้"}]';
+
+  await withFakeGemini(reply, async (calls) => {
+    const { status, events } = await readNdjson('/translate/stream', { text, seriesId: series.id });
+    assert.equal(status, 200);
+    const chunks = events.filter((e) => e.type === 'chunk').map((e) => e.text).join('');
+    assert.equal(chunks.includes('<<<') || chunks.includes('source'), false);
+    const done = events.at(-1);
+    assert.equal(done.type, 'done');
+    assert.equal(done.translation, '“เทโอโบกมือให้รินใกล้เขตโคมไฟ”');
+    assert.deepEqual(done.newTerms.map((t) => [t.source, t.target, t.origin]), [
+      ['Teo', 'เทโอ', 'auto'],
+      ['Lantern Ward', 'เขตโคมไฟ', 'auto'],
+    ]);
+    // คำของผู้ใช้ไม่ถูกเขียนทับ
+    const rin = repo.listEntries(series.id).find((e) => e.source === 'Rin');
+    assert.deepEqual([rin.target, rin.origin], ['ริน', 'manual']);
+
+    // แปลบทเดิมอีกรอบ: Glossary เปลี่ยนแล้ว แต่ต้องได้จากแคช ไม่เรียก Gemini ซ้ำ
+    const again = await call('POST', '/translate', { text, seriesId: series.id });
+    assert.equal(again.data.fromCache, true);
+    assert.equal(again.data.glossaryUsed, 3);
+    assert.equal(calls.count, 1);
+  });
+});
+
+test('ไม่เลือกเรื่อง = ไม่ขอและไม่จดศัพท์', async () => {
+  await withFakeGemini('คำแปลธรรมดา', async () => {
+    const { events } = await readNdjson('/translate/stream', { text: 'Plain text without series.' });
+    const done = events.at(-1);
+    assert.equal(done.type, 'done');
+    assert.deepEqual(done.newTerms, []);
+  });
+});
+
+test('stream: Gemini ล้มกลางทาง → event error พร้อมข้อความไทย', async () => {
+  const original = gemini.translateText;
+  gemini.translateText = async () => {
+    const error = new Error('blocked');
+    error.code = 'EMPTY_RESPONSE';
+    error.finishReason = 'PROHIBITED_CONTENT';
+    throw error;
+  };
+  try {
+    const { events } = await readNdjson('/translate/stream', { text: 'Something new to translate.' });
+    assert.equal(events.at(-1).type, 'error');
+    assert.equal(events.at(-1).status, 502);
+    assert.match(events.at(-1).error, /ปฏิเสธ/);
+  } finally {
+    gemini.translateText = original;
+  }
+});
+
+test('stream ขาดกลางทาง → ข้อความไทยที่บอกสาเหตุ', async () => {
+  const original = gemini.translateText;
+  gemini.translateText = async (text, profile, options) => {
+    options.onChunk('ครึ่งแรกของคำแปล');
+    throw new Error('Incomplete JSON segment at the end');
+  };
+  try {
+    const { events } = await readNdjson('/translate/stream', { text: 'Another new text.' });
+    assert.equal(events[0].type, 'chunk');
+    assert.equal(events.at(-1).type, 'error');
+    assert.match(events.at(-1).error, /ขาดกลางทาง/);
+  } finally {
+    gemini.translateText = original;
+  }
 });

@@ -51,4 +51,11 @@ db.exec(`
   );
 `);
 
+// migration แบบเพิ่มคอลัมน์ (ไม่ลบ/ไม่แก้ข้อมูลเดิม): origin = 'manual' (ผู้ใช้ใส่เอง) | 'auto' (ระบบจดจากการแปล)
+// ศัพท์ที่มีอยู่ก่อนหน้านี้ถือว่าเป็น manual ทั้งหมด
+const glossaryColumns = db.prepare('PRAGMA table_info(glossary_entries)').all().map((c) => c.name);
+if (!glossaryColumns.includes('origin')) {
+  db.exec("ALTER TABLE glossary_entries ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'");
+}
+
 module.exports = db;

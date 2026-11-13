@@ -35,7 +35,7 @@ function deleteSeries(id) {
 }
 
 // ---------- ศัพท์ (glossary entries) ----------
-const ENTRY_COLUMNS = 'id, series_id AS seriesId, source, target, kind, note';
+const ENTRY_COLUMNS = 'id, series_id AS seriesId, source, target, kind, note, origin';
 
 function listEntries(seriesId) {
   return db
@@ -47,11 +47,33 @@ function getEntry(id) {
   return db.prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE id = ?`).get(id) || null;
 }
 
-// เพิ่มศัพท์ ถ้าคำต้นฉบับนี้มีอยู่แล้วในเรื่องเดียวกัน ให้แทนที่คำแปล/ประเภท/โน้ต (upsert)
+// เพิ่มศัพท์ที่ผู้ใช้ใส่เอง ถ้าคำต้นฉบับนี้มีอยู่แล้วในเรื่องเดียวกัน ให้แทนที่คำแปล/ประเภท/โน้ต (upsert)
+// และนับเป็น manual (ถ้าผู้ใช้แก้คำที่ระบบจดไว้ คำนั้นจะกลายเป็นของผู้ใช้)
 const upsertStatement = db.prepare(
-  `INSERT INTO glossary_entries (series_id, source, target, kind, note) VALUES (@seriesId, @source, @target, @kind, @note)
-   ON CONFLICT (series_id, source) DO UPDATE SET target = excluded.target, kind = excluded.kind, note = excluded.note`
+  `INSERT INTO glossary_entries (series_id, source, target, kind, note, origin)
+   VALUES (@seriesId, @source, @target, @kind, @note, 'manual')
+   ON CONFLICT (series_id, source) DO UPDATE SET
+     target = excluded.target, kind = excluded.kind, note = excluded.note, origin = 'manual'`
 );
+
+// ศัพท์ที่ระบบจดจากการแปล: เพิ่มเฉพาะคำใหม่ ไม่เขียนทับคำที่มีอยู่แล้วเด็ดขาด
+const insertAutoStatement = db.prepare(
+  `INSERT OR IGNORE INTO glossary_entries (series_id, source, target, kind, note, origin)
+   VALUES (@seriesId, @source, @target, @kind, @note, 'auto')`
+);
+const insertAutoMany = db.transaction((seriesId, entries) => {
+  const saved = [];
+  for (const entry of entries) {
+    const info = insertAutoStatement.run({ seriesId, ...entry });
+    if (info.changes > 0) saved.push(getEntry(info.lastInsertRowid));
+  }
+  return saved;
+});
+
+// คืนรายการที่บันทึกจริง (คำที่ซ้ำของเดิมถูกข้าม)
+function addAutoEntries(seriesId, entries) {
+  return insertAutoMany(seriesId, entries);
+}
 
 function upsertEntry(seriesId, { source, target, kind = 'term', note = '' }) {
   upsertStatement.run({ seriesId, source, target, kind, note });
@@ -73,7 +95,7 @@ function importEntries(seriesId, entries) {
 function updateEntry(id, { source, target, kind, note }) {
   db.prepare(
     `UPDATE glossary_entries SET source = COALESCE(?, source), target = COALESCE(?, target),
-     kind = COALESCE(?, kind), note = COALESCE(?, note) WHERE id = ?`
+     kind = COALESCE(?, kind), note = COALESCE(?, note), origin = 'manual' WHERE id = ?`
   ).run(source ?? null, target ?? null, kind ?? null, note ?? null, id);
   return getEntry(id);
 }
@@ -92,6 +114,7 @@ module.exports = {
   getEntry,
   upsertEntry,
   importEntries,
+  addAutoEntries,
   updateEntry,
   deleteEntry,
 };

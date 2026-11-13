@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { API_BASE, apiRequest } from './api'
+import { apiRequest, streamTranslate } from './api'
 import GlossaryPanel from './GlossaryPanel'
 
 function App() {
@@ -19,6 +19,8 @@ function App() {
   const [showGlossary, setShowGlossary] = useState(false)
   const [glossaryUsed, setGlossaryUsed] = useState(0)
   const [glossaryMissing, setGlossaryMissing] = useState([])
+  // ศัพท์ที่ระบบจดให้อัตโนมัติจากการแปลรอบล่าสุด
+  const [newTerms, setNewTerms] = useState([])
   // เวลาเริ่มแปล (null = ไม่ได้แปลอยู่) กับเวลาปัจจุบัน ใช้ทำนาฬิกานับขึ้นระหว่างรอ
   const [startedAt, setStartedAt] = useState(null)
   const [now, setNow] = useState(0)
@@ -60,36 +62,42 @@ function App() {
     setLeftovers([])
     setGlossaryUsed(0)
     setGlossaryMissing([])
+    setNewTerms([])
     setStartedAt(start)
     setNow(start)
 
     try {
-      const response = await fetch(`${API_BASE}/translate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: inputText, profile, seriesId }),
-      })
-      const data = await response.json()
-
-      if (!response.ok) {
-        setError(data.error || 'เกิดข้อผิดพลาดในการแปล')
-        setTranslation('')
-        return
-      }
+      // คำแปลทยอยขึ้นจอระหว่างรอ แล้วแทนด้วยฉบับสุดท้าย (ผ่านการจัดเครื่องหมายแล้ว) ตอนจบ
+      const data = await streamTranslate({ text: inputText, profile, seriesId }, (piece) =>
+        setTranslation((previous) => previous + piece)
+      )
 
       setTranslation(data.translation)
       setFromCache(data.fromCache === true)
       setLeftovers(Array.isArray(data.leftovers) ? data.leftovers : [])
       setGlossaryUsed(data.glossaryUsed ?? 0)
       setGlossaryMissing(Array.isArray(data.glossaryMissing) ? data.glossaryMissing : [])
+      setNewTerms(Array.isArray(data.newTerms) ? data.newTerms : [])
       setElapsedMs(performance.now() - start)
+      if (data.newTerms?.length) loadSeries() // จำนวนคำในเมนูเรื่องเปลี่ยน
     } catch (error) {
       console.error('แปลไม่สำเร็จ:', error)
-      setError('เกิดข้อผิดพลาดในการแปล')
+      setError(error.message || 'เกิดข้อผิดพลาดในการแปล')
       setTranslation('')
     } finally {
       setLoading(false)
       setStartedAt(null)
+    }
+  }
+
+  // ไม่เอาศัพท์ที่ระบบจดให้ → ลบออกจาก Glossary ของเรื่อง
+  const handleRemoveNewTerm = async (term) => {
+    try {
+      await apiRequest(`/glossary/${term.id}`, { method: 'DELETE' })
+      setNewTerms((terms) => terms.filter((t) => t.id !== term.id))
+      loadSeries()
+    } catch (error) {
+      setError(error.message)
     }
   }
 
@@ -242,15 +250,46 @@ function App() {
               </ul>
             </div>
           )}
+          {newTerms.length > 0 && (
+            <div className="mb-3 rounded-lg border border-indigo-500/40 bg-indigo-500/10 p-3 text-sm text-indigo-100">
+              <p className="font-medium">
+                จดศัพท์ใหม่ให้ {newTerms.length} คำ ตอนต่อไปของเรื่องนี้จะใช้คำเหล่านี้เสมอ
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {newTerms.map((term) => (
+                  <li key={term.id} className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-mono text-indigo-200">{term.source}</span>→
+                    <span className="text-white">{term.target}</span>
+                    {term.note && <span className="text-xs text-indigo-200/70">({term.note})</span>}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveNewTerm(term)}
+                      className="cursor-pointer text-xs text-red-300 hover:underline"
+                    >
+                      ไม่เอาคำนี้
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs text-indigo-200/70">อยากเปลี่ยนคำแปล แก้ได้ที่ "จัดการ Glossary"</p>
+            </div>
+          )}
+          {!loading && seriesId === null && (
+            <p className="mb-3 text-xs text-neutral-500">
+              เคล็ดลับ: เลือกหรือสร้าง "เรื่อง" ก่อนแปล ระบบจะจำชื่อตัวละครและศัพท์ให้ตรงกันทุกตอนโดยอัตโนมัติ
+            </p>
+          )}
           <p className="whitespace-pre-line rounded-lg border border-neutral-700 bg-[#1e1e26] p-4 leading-relaxed">
             {translation}
           </p>
-          <button
-            onClick={handleExport}
-            className="mt-3 cursor-pointer rounded-md border border-indigo-400 px-4 py-2 text-indigo-300 hover:bg-indigo-500/10"
-          >
-            ดาวน์โหลดคำแปล (.txt)
-          </button>
+          {!loading && (
+            <button
+              onClick={handleExport}
+              className="mt-3 cursor-pointer rounded-md border border-indigo-400 px-4 py-2 text-indigo-300 hover:bg-indigo-500/10"
+            >
+              ดาวน์โหลดคำแปล (.txt)
+            </button>
+          )}
         </section>
       )}
     </div>

@@ -1,0 +1,72 @@
+// Unit test ของ Glossary อัตโนมัติ: แยกคำแปล/ศัพท์ระหว่าง stream และตรวจศัพท์ก่อนบันทึก (offline)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  TERMS_MARKER,
+  createTermsSplitter,
+  splitTranslationAndTerms,
+  parseTermsJson,
+  validateNewTerms,
+} = require('../src/services/termExtraction');
+
+const runSplitter = (chunks) => {
+  const splitter = createTermsSplitter();
+  let shown = '';
+  for (const chunk of chunks) shown += splitter.push(chunk);
+  const end = splitter.finish();
+  return { shown: shown + end.rest, ...end };
+};
+
+test('stream: ไม่ส่งเส้นแบ่งและรายการศัพท์ให้ผู้ใช้เห็น แม้เส้นแบ่งถูกตัดคร่อมก้อน', () => {
+  const full = `ย่อหน้าหนึ่ง\n\nย่อหน้าสอง\n${TERMS_MARKER}\n[{"source":"Teo","target":"เทโอ"}]`;
+  // ลองตัดทุกตำแหน่งเป็นสองก้อน
+  for (let cut = 1; cut < full.length; cut++) {
+    const { shown, translation, termsRaw } = runSplitter([full.slice(0, cut), full.slice(cut)]);
+    assert.equal(shown.includes('<<<'), false, `cut=${cut}`);
+    assert.equal(translation, 'ย่อหน้าหนึ่ง\n\nย่อหน้าสอง');
+    assert.match(termsRaw, /"Teo"/);
+  }
+});
+
+test('stream: ไม่มีเส้นแบ่ง = ข้อความทั้งหมดคือคำแปล', () => {
+  const { shown, translation, termsRaw } = runSplitter(['คำแปล', 'ทั้งหมด <<< ไม่ใช่เส้นแบ่ง']);
+  assert.equal(shown, 'คำแปลทั้งหมด <<< ไม่ใช่เส้นแบ่ง');
+  assert.equal(translation, shown);
+  assert.equal(termsRaw, null);
+});
+
+test('stream: ข้อความส่วนใหญ่ถูกส่งออกระหว่างทาง ไม่ได้รอจนจบ', () => {
+  const splitter = createTermsSplitter();
+  const first = splitter.push('ก'.repeat(100));
+  assert.ok(first.length >= 100 - TERMS_MARKER.length);
+});
+
+test('อ่าน JSON ศัพท์ได้แม้มี code fence หรือข้อความเกิน และคืน [] เมื่อพัง', () => {
+  assert.equal(parseTermsJson('\n```json\n[{"source":"A","target":"เอ"}]\n```').length, 1);
+  assert.deepEqual(parseTermsJson('[{"source":"A"'), []);
+  assert.deepEqual(parseTermsJson('ไม่มีอะไร'), []);
+  assert.deepEqual(parseTermsJson(null), []);
+  assert.equal(splitTranslationAndTerms(`x\n${TERMS_MARKER}\n[]`).translation, 'x');
+});
+
+test('ตรวจศัพท์: ต้องอยู่ทั้งในต้นฉบับและคำแปล, ตัดคำธรรมดา, ไม่ซ้ำของเดิม', () => {
+  const sourceText = 'Teo met Rin at the Lantern Ward. The monster roared. Hollow Sight awoke.';
+  const translation = 'เทโอพบรินที่เขตโคมไฟ สัตว์ประหลาดคำราม เนตรกลวงตื่นขึ้น';
+  const result = validateNewTerms(
+    [
+      { source: 'Teo', target: 'เทโอ', kind: 'character', note: 'ผู้ชาย' },
+      { source: 'Rin', target: 'ริน', kind: 'character' }, // มีอยู่แล้ว → ตัด
+      { source: 'Lantern Ward', target: 'เขตโคมไฟ', kind: 'place' },
+      { source: 'monster', target: 'สัตว์ประหลาด' }, // คำธรรมดา (ตัวเล็กหมด) → ตัด
+      { source: 'Ghost King', target: 'ราชาผี' }, // ไม่มีในต้นฉบับ → ตัด
+      { source: 'Hollow Sight', target: 'ดวงตาว่างเปล่า' }, // คำแปลไม่ตรงกับที่ใช้จริง → ตัด
+      { source: 'teo', target: 'เทโอ' }, // ซ้ำในรายการเดียวกัน → ตัด
+      { source: 'Lantern Ward', target: 'เขตโคมไฟ', kind: 'weird' }, // ซ้ำ → ตัด
+    ],
+    { sourceText, translation, existingSources: ['rin'] }
+  );
+  assert.deepEqual(result, [
+    { source: 'Teo', target: 'เทโอ', kind: 'character', note: 'ผู้ชาย' },
+    { source: 'Lantern Ward', target: 'เขตโคมไฟ', kind: 'place', note: '' },
+  ]);
+});

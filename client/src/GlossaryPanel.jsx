@@ -301,7 +301,17 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
                       <tr key={entry.id} className="border-t border-neutral-800">
                         <td className="px-3 py-1.5 font-mono text-neutral-300">{entry.source}</td>
                         <td className="px-3 py-1.5 text-neutral-100">{entry.target}</td>
-                        <td className="px-3 py-1.5 text-neutral-400">{KIND_LABEL[entry.kind] ?? entry.kind}</td>
+                        <td className="px-3 py-1.5 text-neutral-400">
+                          {KIND_LABEL[entry.kind] ?? entry.kind}
+                          {entry.origin === 'auto' && (
+                            <span
+                              title="ระบบจดให้จากการแปล ถ้าแก้คำนี้ จะกลายเป็นคำที่คุณกำหนดเอง"
+                              className="ml-1 rounded bg-indigo-500/20 px-1 text-xs text-indigo-200"
+                            >
+                              อัตโนมัติ
+                            </span>
+                          )}
+                        </td>
                         <td className="px-3 py-1.5 text-neutral-400">{entry.note}</td>
                         <td className="px-3 py-1.5 text-right">
                           <button
