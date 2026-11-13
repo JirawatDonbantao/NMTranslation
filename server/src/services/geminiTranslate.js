@@ -4,9 +4,10 @@ const { withRetry } = require('../utils/retry');
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-const BASE_RULES = `Return only the translated text. Do not add explanations, Markdown, labels of your own (such as "Translation:"), quotes, notes, or alternative translations. Infer each speaker's gender and emotional tone from context (names, dialogue cues, situation), and use natural Thai pronouns, sentence-ending particles, and register that match — do not default to one fixed tone throughout.`;
+const BASE_RULES = `Return only the translated text. Do not add explanations, Markdown, labels of your own (such as "Translation:"), quotation marks around the whole output, notes, or alternative translations. Infer each speaker's gender and emotional tone from context (names, dialogue cues, situation), and use natural Thai pronouns, sentence-ending particles, and register that match — do not default to one fixed tone throughout.`;
 
 // กติกาสำหรับนิยาย เขียนให้เหมือนบรีฟนักแปลมืออาชีพ (ต้นฉบับหลักคืออังกฤษ แต่ใช้กับญี่ปุ่น/เกาหลีได้ด้วย)
+// ที่มาและคำอธิบายภาษาไทยของแต่ละข้ออยู่ใน docs/style-guide-novel.md แก้ที่นี่แล้วให้แก้ที่นั่นด้วย
 const NOVEL_RULES = [
   'You are a professional literary translator who translates web novels (mostly English, sometimes Japanese or Korean) into Thai for a published Thai edition.',
   'Translate every line of the input, including the chapter title or heading at the top and end markers such as "(End)" at the bottom. Preserve the original paragraph breaks, blank lines, scene-break markers (e.g. "---"), and text structure exactly. Do not merge, split, summarize, or skip any line or paragraph.',
@@ -17,6 +18,11 @@ const NOVEL_RULES = [
   'Pronouns and register: choose Thai first-person/second-person pronouns and sentence-ending particles from each character\'s gender, personality, and relationship to the listener, then keep them consistent for that character throughout the text. In narration, do not repeat เขา/เธอ more than natural Thai would.',
   'Game or system text in square brackets [ ... ]: keep the brackets and line layout, and translate the content. Translate skill, ability, rank, and other special terms into concise Thai and use the same Thai term every time.',
   'Inner thoughts and emphasis marked with *asterisks*: keep the asterisks around the translated words.',
+  'Punctuation: put dialogue in Thai curly quotation marks “ ” (convert straight quotes). Keep question marks, exclamation marks, ellipses (...), and em dashes (—) where the source has them, as Thai web novels do.',
+  'Narration: write fluid Thai literary prose, linking clauses with connectors such as พลาง, ก่อนจะ, ทว่า, ทั้งยัง instead of repeating และ. If the narrator is wry or sarcastic, keep that voice, using narrative particles like ล่ะนะ or เสียหน่อย sparingly. Omit subjects where Thai naturally would.',
+  'Generic "you" (meaning people in general) must NOT become คุณ; rephrase it impersonally in Thai.',
+  'Dialogue register: polite speech to elders, officials, or strangers uses ผม/ครับ or ดิฉัน/ค่ะ; friends of the same age use ฉัน/นาย/เธอ with casual particles; rude or domineering characters use แก or ไอ้...; use กู/มึง only when the source is genuinely crude. Translate swearing and insults with Thai words of matching strength — do not soften or censor them.',
+  'Special terms: translate core in-world concepts (curses, power ranks, monster types, abilities) into evocative Thai; terms that work like proper nouns or familiar game jargon may be transliterated. Transliterate personal names even when they have an English meaning, and make nicknames match the transliteration of the full name.',
   'Do not leave English (or other source-language) words untranslated in the output unless they are numbers, units, or symbols. Translate onomatopoeia into Thai sound words.',
 ].join(' ');
 
@@ -38,6 +44,21 @@ async function translateText(text, profile = 'novel') {
       }),
     { shouldRetry: (error) => error.status === 503 }
   );
+
+  // Gemini อาจตอบกลับโดยไม่มีข้อความ (เช่น ถูกบล็อก) หรือถูกตัดกลางคันเพราะยาวเกิน
+  // ต้องโยน error ไม่งั้นจะได้ undefined หรือคำแปลครึ่งบทไปบันทึกลงแคช
+  const finishReason = response.candidates?.[0]?.finishReason;
+  if (!response.text) {
+    const blockReason = response.promptFeedback?.blockReason;
+    const error = new Error(`Gemini ไม่ส่งคำแปลกลับมา (finishReason=${finishReason}, blockReason=${blockReason})`);
+    error.code = 'EMPTY_RESPONSE';
+    throw error;
+  }
+  if (finishReason && finishReason !== 'STOP') {
+    const error = new Error(`คำแปลไม่สมบูรณ์ (finishReason=${finishReason})`);
+    error.code = 'INCOMPLETE_RESPONSE';
+    throw error;
+  }
   return response.text;
 }
 
