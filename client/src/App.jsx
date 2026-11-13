@@ -142,18 +142,21 @@ function App() {
           <option value="manhwa">มังฮวา</option>
         </select>
 
-        <select
-          value={seriesId ?? ''}
-          onChange={(e) => setSeriesId(e.target.value ? Number(e.target.value) : null)}
-          className="rounded-md border border-neutral-700 bg-[#1e1e26] px-3 py-1.5 text-neutral-200"
-        >
-          <option value="">ไม่ใช้ Glossary</option>
-          {seriesList.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.entryCount} คำ)
-            </option>
-          ))}
-        </select>
+        <label className="flex items-center gap-2 text-sm text-neutral-400">
+          เรื่อง
+          <select
+            value={seriesId ?? ''}
+            onChange={(e) => setSeriesId(e.target.value ? Number(e.target.value) : null)}
+            className="rounded-md border border-neutral-700 bg-[#1e1e26] px-3 py-1.5 text-base text-neutral-200"
+          >
+            <option value="">ไม่ระบุ (ไม่ใช้ Glossary)</option>
+            {seriesList.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.entryCount} คำ)
+              </option>
+            ))}
+          </select>
+        </label>
 
         <button
           type="button"
@@ -165,7 +168,12 @@ function App() {
       </div>
 
       {showGlossary && (
-        <GlossaryPanel series={selectedSeries} onChanged={loadSeries} onSelectSeries={setSeriesId} />
+        <GlossaryPanel
+          seriesList={seriesList}
+          series={selectedSeries}
+          onChanged={loadSeries}
+          onSelectSeries={setSeriesId}
+        />
       )}
 
       <textarea
