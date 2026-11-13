@@ -9,6 +9,8 @@ function App() {
   const [profile, setProfile] = useState('novel')
   const [elapsedMs, setElapsedMs] = useState(null)
   const [fromCache, setFromCache] = useState(false)
+  // คำ/อักษรต้นฉบับที่หลุดมาในคำแปล (server ตรวจให้) [{ type, text, line, count }]
+  const [leftovers, setLeftovers] = useState([])
   // เวลาเริ่มแปล (null = ไม่ได้แปลอยู่) กับเวลาปัจจุบัน ใช้ทำนาฬิกานับขึ้นระหว่างรอ
   const [startedAt, setStartedAt] = useState(null)
   const [now, setNow] = useState(0)
@@ -38,6 +40,7 @@ function App() {
     setTranslation('')
     setElapsedMs(null)
     setFromCache(false)
+    setLeftovers([])
     setStartedAt(start)
     setNow(start)
 
@@ -57,6 +60,7 @@ function App() {
 
       setTranslation(data.translation)
       setFromCache(data.fromCache === true)
+      setLeftovers(Array.isArray(data.leftovers) ? data.leftovers : [])
       setElapsedMs(performance.now() - start)
     } catch (error) {
       console.error('แปลไม่สำเร็จ:', error)
@@ -149,6 +153,22 @@ function App() {
               แปลเสร็จใน {(elapsedMs / 1000).toFixed(1)} วินาที
               {fromCache && <span className="ml-1 text-emerald-400">(จากแคช)</span>}
             </p>
+          )}
+          {leftovers.length > 0 && (
+            <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
+              <p className="font-medium">พบคำที่อาจยังไม่ได้แปล {leftovers.length} คำ (ตรวจดูก่อนอ่านต่อ)</p>
+              <ul className="mt-1 list-inside list-disc text-amber-100/90">
+                {leftovers.map((item) => (
+                  <li key={`${item.type}-${item.text}`}>
+                    <span className="font-mono">{item.text}</span>
+                    <span className="text-amber-200/70">
+                      {' '}({item.type}, บรรทัด {item.line}
+                      {item.count > 1 && `, ${item.count} ครั้ง`})
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           <p className="whitespace-pre-line rounded-lg border border-neutral-700 bg-[#1e1e26] p-4 leading-relaxed">
             {translation}

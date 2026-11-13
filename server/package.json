@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node test-gemini.js"
+    "test": "node test-gemini.js",
+    "test:unit": "node --test test/*.test.js"
   },
   "keywords": [],
   "author": "",
