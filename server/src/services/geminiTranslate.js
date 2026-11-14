@@ -46,9 +46,12 @@ if (THINKING_OVERRIDE && !Object.values(ThinkingLevel).includes(THINKING_OVERRID
 
 // ประกอบ systemInstruction = กฎของ profile + โน้ตสไตล์ประจำเรื่อง + Glossary เฉพาะศัพท์ที่อยู่ในบทนี้
 // collectTerms = ขอให้ Gemini ต่อท้ายคำแปลด้วยรายการศัพท์ใหม่ (Glossary อัตโนมัติ ใช้เมื่อเลือกเรื่องไว้)
-function buildSystemInstruction(profile = 'novel', { glossaryEntries = [], styleNote = '', collectTerms = false } = {}) {
+function buildSystemInstruction(
+  profile = 'novel',
+  { glossaryEntries = [], styleNote = '', genres = [], collectTerms = false } = {}
+) {
   const parts = [PROFILES[profile] || PROFILES.novel];
-  const block = buildGlossaryBlock(glossaryEntries, styleNote);
+  const block = buildGlossaryBlock(glossaryEntries, styleNote, genres);
   if (block) parts.push(block);
   if (collectTerms) parts.push(TERMS_INSTRUCTION);
   return parts.join('\n\n');

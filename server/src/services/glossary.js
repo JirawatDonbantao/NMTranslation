@@ -60,8 +60,14 @@ function matchEntries(text, entries) {
 }
 
 // สร้างบล็อกข้อความต่อท้าย systemInstruction
-function buildGlossaryBlock(entries, styleNote = '') {
+// genres = แนวเรื่องที่ผู้ใช้เลือก (ไม่มี = ไม่ใส่บรรทัดนี้ → prompt และคีย์แคชเหมือนเดิมทุกตัวอักษร)
+function buildGlossaryBlock(entries, styleNote = '', genres = []) {
   const parts = [];
+  if (genres.length) {
+    parts.push(
+      `SERIES GENRE: ${genres.join(', ')}. Choose vocabulary, tone, and register that Thai readers of this genre expect.`
+    );
+  }
   if (styleNote.trim()) {
     parts.push(`SERIES STYLE NOTE (follow it): ${styleNote.trim()}`);
   }

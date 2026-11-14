@@ -1,0 +1,80 @@
+// แยกข้อความ/ไฟล์ที่ผู้ใช้วาง เป็นตอนๆ (ไม่แตะฐานข้อมูล ทดสอบแบบ offline ได้)
+const crypto = require('crypto');
+
+// บรรทัดหัวตอนที่ใช้ตัดข้อความยาว: Chapter 12 / Ch. 12 / Episode 3 / บทที่ 4 / บท 4 / ตอนที่ 5 / Prologue / Epilogue
+const CHAPTER_HEADING =
+  /^\s*(?:(?:chapter|ch\.?|episode|ep\.?|บทที่|บท|ตอนที่|ตอน)\s*\d+\b.*|(?:prologue|epilogue|บทนำ|ปัจฉิมบท)\b.*)$/i;
+
+const MAX_TITLE = 120;
+
+const normalizeNewlines = (text) => text.replace(/\r\n?/g, '\n');
+const hashSource = (text) => crypto.createHash('sha256').update(normalizeNewlines(text).trim()).digest('hex');
+
+// นับคำแบบคร่าวๆ (อังกฤษ = คำคั่นด้วยช่องว่าง) ใช้แสดงผลเท่านั้น
+const countWords = (text) => (text.trim() ? text.trim().split(/\s+/).length : 0);
+
+// ชื่อตอน: บรรทัดแรกถ้าเป็นหัวตอนหรือสั้นแบบชื่อเรื่อง ไม่งั้นใช้ชื่อไฟล์
+function titleOf(text, fallbackName = '') {
+  const first = normalizeNewlines(text)
+    .split('\n')
+    .find((line) => line.trim());
+  const line = first?.trim() ?? '';
+  const looksLikeTitle = CHAPTER_HEADING.test(line) || (line.length <= 80 && !/[.!?”"]$/.test(line));
+  if (line && looksLikeTitle) return line.slice(0, MAX_TITLE);
+  const name = fallbackName.replace(/\.[^.]+$/, '').trim();
+  return (name || line).slice(0, MAX_TITLE);
+}
+
+// เลขตอนจากชื่อ (ใช้เรียงไฟล์หลายไฟล์) "Chapter1 Nightmare" → 1, "2 Slave Caravan" → 2, "บท 3: ..." → 3
+function chapterNumberOf(...candidates) {
+  for (const value of candidates) {
+    const match = /(?:^|chapter|ch\.?|episode|ep\.?|บทที่|บท|ตอนที่|ตอน)\s*(\d+)/i.exec(value?.trim() ?? '');
+    if (match) return Number(match[1]);
+  }
+  return null;
+}
+
+// ตัดข้อความหนึ่งก้อนตามบรรทัดหัวตอน ถ้าเจอหัวตอนน้อยกว่า 2 ครั้ง = ทั้งก้อนคือหนึ่งตอน
+// ข้อความก่อนหัวตอนแรก (ถ้ามีเนื้อหา) เป็นตอนแยกของมันเอง
+function splitText(text) {
+  const lines = normalizeNewlines(text).split('\n');
+  const headingIndexes = lines.map((l, i) => (CHAPTER_HEADING.test(l) ? i : -1)).filter((i) => i !== -1);
+  if (headingIndexes.length < 2) return [lines.join('\n').trim()].filter(Boolean);
+
+  const starts = headingIndexes[0] > 0 ? [0, ...headingIndexes] : headingIndexes;
+  return starts
+    .map((start, i) => lines.slice(start, starts[i + 1] ?? lines.length).join('\n').trim())
+    .filter(Boolean);
+}
+
+// items = [{ text, name? }] (หนึ่ง item = ไฟล์หนึ่งไฟล์หรือข้อความที่วางหนึ่งครั้ง)
+// คืนรายการตอน [{ title, text, number, words, hash }] เรียงตามเลขตอนถ้าทุกไฟล์มีเลข ไม่งั้นตามลำดับที่ส่งมา
+function splitItems(items) {
+  const files = items.map((item, index) => ({
+    index,
+    name: typeof item?.name === 'string' ? item.name : '',
+    text: typeof item?.text === 'string' ? item.text : '',
+  }));
+  const numbered = files.map((f) => ({ ...f, number: chapterNumberOf(f.name, titleOf(f.text, f.name)) }));
+  if (numbered.length > 1 && numbered.every((f) => f.number !== null)) {
+    numbered.sort((a, b) => a.number - b.number || a.index - b.index);
+  }
+
+  const chapters = [];
+  for (const file of numbered) {
+    const parts = splitText(file.text);
+    for (const part of parts) {
+      const title = titleOf(part, parts.length === 1 ? file.name : '');
+      chapters.push({
+        title,
+        text: part,
+        number: chapterNumberOf(title, parts.length === 1 ? file.name : ''),
+        words: countWords(part),
+        hash: hashSource(part),
+      });
+    }
+  }
+  return chapters;
+}
+
+module.exports = { CHAPTER_HEADING, splitText, splitItems, titleOf, chapterNumberOf, countWords, hashSource };

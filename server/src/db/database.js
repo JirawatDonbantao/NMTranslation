@@ -100,4 +100,44 @@ db.exec(`
   )
 `);
 
+// ---------- เฟส 2: เก็บเป็นตอน + ตำแหน่งที่อ่าน ----------
+// เรื่อง: แนวเรื่อง (JSON array ของข้อความ เช่น ["แฟนตาซี","ระบบ/เกม"]) ส่งเข้า prompt
+// และตำแหน่งที่อ่านล่าสุด เก็บใน DB (ไม่ใช่เบราว์เซอร์) เพราะอ่านสลับมือถือ/คอม
+const seriesColumns = db.prepare('PRAGMA table_info(series)').all().map((c) => c.name);
+if (!seriesColumns.includes('genres')) db.exec("ALTER TABLE series ADD COLUMN genres TEXT NOT NULL DEFAULT '[]'");
+if (!seriesColumns.includes('last_read_chapter_id')) db.exec('ALTER TABLE series ADD COLUMN last_read_chapter_id INTEGER');
+if (!seriesColumns.includes('last_read_percent')) db.exec('ALTER TABLE series ADD COLUMN last_read_percent REAL NOT NULL DEFAULT 0');
+
+// ตอน: เก็บทั้งต้นฉบับ คำแปลของ AI และคำแปลที่ผู้ใช้แก้ (แยกกัน ย้อนกลับได้)
+// status: draft (ยังไม่แปล) | translating | done | failed · เวลาทั้งหมดเป็น ms
+// source_hash = hash ของต้นฉบับ ใช้กันเพิ่มตอนซ้ำในเรื่องเดียวกัน
+// (SQL ในส่วนนี้เขียนให้ใช้ได้ทั้ง SQLite และ Postgres ตามกติกาเฟส 4)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS chapters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    source_text TEXT NOT NULL,
+    source_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    error TEXT,
+    ai_translation TEXT,
+    edited_translation TEXT,
+    summary TEXT,
+    model TEXT,
+    translated_at INTEGER,
+    read_at INTEGER,
+    created_at INTEGER NOT NULL,
+    UNIQUE (series_id, source_hash)
+  );
+  CREATE INDEX IF NOT EXISTS idx_chapters_series_position ON chapters (series_id, position);
+`);
+
+// server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า
+db.exec(`
+  UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END
+  WHERE status = 'translating'
+`);
+
 module.exports = db;

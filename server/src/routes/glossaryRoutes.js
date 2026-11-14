@@ -26,14 +26,31 @@ function validateEntry(body, { partial = false } = {}) {
   return { entry };
 }
 
+// แนวเรื่อง: array ของข้อความสั้นๆ ไม่เกิน 10 แนว · undefined = ไม่ได้ส่งมา
+function validateGenres(value) {
+  if (value === undefined) return { genres: undefined };
+  if (!Array.isArray(value) || value.length > 10) return { error: 'แนวเรื่องต้องเป็นรายการไม่เกิน 10 แนว' };
+  const genres = [...new Set(value.map(cleanText).filter(Boolean))];
+  if (genres.some((g) => g.length > 30)) return { error: 'ชื่อแนวเรื่องยาวเกินไป' };
+  return { genres };
+}
+
 // ---------- เรื่อง ----------
 router.get('/series', (req, res) => res.json(repo.listSeries()));
+
+router.get('/series/:id', (req, res) => {
+  const series = repo.getSeries(toId(req.params.id));
+  if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(series);
+});
 
 router.post('/series', (req, res) => {
   const name = cleanText(req.body?.name);
   if (!name) return res.status(400).json({ error: 'กรุณาใส่ชื่อเรื่อง' });
+  const { genres, error } = validateGenres(req.body?.genres);
+  if (error) return res.status(400).json({ error });
   try {
-    return res.status(201).json(repo.createSeries(name, cleanText(req.body?.styleNote)));
+    return res.status(201).json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? []));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
@@ -45,8 +62,10 @@ router.put('/series/:id', (req, res) => {
   if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const name = req.body?.name !== undefined ? cleanText(req.body.name) : undefined;
   if (name === '') return res.status(400).json({ error: 'ชื่อเรื่องห้ามว่าง' });
+  const { genres, error } = validateGenres(req.body?.genres);
+  if (error) return res.status(400).json({ error });
   try {
-    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote }));
+    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres }));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;

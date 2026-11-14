@@ -32,6 +32,7 @@ function buildContext({ text, profile, series }) {
   const systemInstruction = gemini.buildSystemInstruction(profile, {
     glossaryEntries,
     styleNote: series?.styleNote ?? '',
+    genres: series?.genres ?? [],
     collectTerms: Boolean(series), // จดศัพท์อัตโนมัติเฉพาะตอนเลือกเรื่อง
   });
   return {
@@ -66,7 +67,8 @@ async function translateChapter(input, onChunk, signal) {
   const { text, profile, series } = input;
   const context = buildContext(input);
 
-  const cached = getCached(text, profile, [context.contextHash, context.legacyHash]);
+  // input.force = ผู้ใช้กด "แปลใหม่" → ข้ามแคช
+  const cached = input.force ? null : getCached(text, profile, [context.contextHash, context.legacyHash]);
   if (cached !== null) {
     console.log('✅ ดึงจาก Cache');
     return buildResult(text, cached.text, true, context.glossaryEntries, [], modelInfo(cached.model));

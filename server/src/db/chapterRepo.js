@@ -1,0 +1,154 @@
+// ตอนของแต่ละเรื่อง (ตาราง chapters)
+const db = require('./database');
+
+// คอลัมน์สำหรับรายการตอน (ไม่ดึงข้อความยาว)
+const LIST_COLUMNS = `id, series_id AS seriesId, position, title, status, error, model,
+  translated_at AS translatedAt, read_at AS readAt, created_at AS createdAt,
+  (ai_translation IS NOT NULL) AS hasTranslation, (edited_translation IS NOT NULL) AS hasEdit,
+  LENGTH(source_text) AS sourceLength`;
+
+const toListItem = (row) =>
+  row && { ...row, hasTranslation: Boolean(row.hasTranslation), hasEdit: Boolean(row.hasEdit) };
+
+function listChapters(seriesId) {
+  return db
+    .prepare(`SELECT ${LIST_COLUMNS} FROM chapters WHERE series_id = ? ORDER BY position, id`)
+    .all(seriesId)
+    .map(toListItem);
+}
+
+// ตอนเต็ม (มีข้อความ) + id ตอนก่อน/ถัดไปที่แปลแล้ว (สำหรับปุ่มในห้องอ่าน)
+function getChapter(id) {
+  const row = db
+    .prepare(
+      `SELECT ${LIST_COLUMNS}, source_text AS sourceText, ai_translation AS aiTranslation,
+        edited_translation AS editedTranslation
+       FROM chapters WHERE id = ?`
+    )
+    .get(id);
+  if (!row) return null;
+  const neighbour = (op, order) =>
+    db
+      .prepare(
+        `SELECT id FROM chapters WHERE series_id = ? AND (position ${op} ? OR (position = ? AND id ${op} ?))
+         ORDER BY position ${order}, id ${order} LIMIT 1`
+      )
+      .get(row.seriesId, row.position, row.position, row.id)?.id ?? null;
+  return { ...toListItem(row), prevId: neighbour('<', 'DESC'), nextId: neighbour('>', 'ASC') };
+}
+
+// ตอนเดียวสำหรับใช้ภายใน server (มีต้นฉบับ)
+function getChapterRow(id) {
+  return db.prepare('SELECT id, series_id AS seriesId, source_text AS sourceText, status FROM chapters WHERE id = ?').get(id) || null;
+}
+
+// hash ต้นฉบับของทุกตอนในเรื่อง (ใช้บอกว่าตอนไหนซ้ำก่อนบันทึก)
+function listHashes(seriesId) {
+  return db.prepare('SELECT source_hash AS hash FROM chapters WHERE series_id = ?').all(seriesId).map((r) => r.hash);
+}
+
+const findByHash = (seriesId, hash) =>
+  db.prepare('SELECT id, title FROM chapters WHERE series_id = ? AND source_hash = ?').get(seriesId, hash) || null;
+
+const nextPosition = (seriesId) =>
+  (db.prepare('SELECT MAX(position) AS max FROM chapters WHERE series_id = ?').get(seriesId).max ?? 0) + 1;
+
+const insertStatement = db.prepare(
+  `INSERT INTO chapters (series_id, position, title, source_text, source_hash, status, created_at)
+   VALUES (?, ?, ?, ?, ?, 'draft', ?)`
+);
+
+// เพิ่มหลายตอนต่อท้ายเรื่อง ตอนที่ต้นฉบับซ้ำของเดิมจะถูกข้าม
+// คืน { added: [ตอน], duplicates: [{ title, existingId }] }
+const addChaptersTx = db.transaction((seriesId, chapters) => {
+  const added = [];
+  const duplicates = [];
+  const seen = new Set();
+  let position = nextPosition(seriesId);
+  for (const chapter of chapters) {
+    const existing = findByHash(seriesId, chapter.hash);
+    if (existing || seen.has(chapter.hash)) {
+      duplicates.push({ title: chapter.title, existingId: existing?.id ?? null });
+      continue;
+    }
+    seen.add(chapter.hash);
+    const info = insertStatement.run(seriesId, position, chapter.title, chapter.text, chapter.hash, Date.now());
+    position += 1;
+    added.push(toListItem(db.prepare(`SELECT ${LIST_COLUMNS} FROM chapters WHERE id = ?`).get(info.lastInsertRowid)));
+  }
+  return { added, duplicates };
+});
+
+function addChapters(seriesId, chapters) {
+  return addChaptersTx(seriesId, chapters);
+}
+
+// มีตอนนี้อยู่แล้ว (เช่นแปลจากหน้าแปลด่วนซ้ำ) → คืนตอนเดิม ไม่งั้นเพิ่มใหม่
+function ensureChapter(seriesId, chapter) {
+  const existing = findByHash(seriesId, chapter.hash);
+  if (existing) return existing.id;
+  return addChapters(seriesId, [chapter]).added[0]?.id ?? null;
+}
+
+function updateChapter(id, { title, position }) {
+  db.prepare('UPDATE chapters SET title = COALESCE(?, title), position = COALESCE(?, position) WHERE id = ?').run(
+    title ?? null,
+    position ?? null,
+    id
+  );
+  return getChapter(id);
+}
+
+function setStatus(id, status, error = null) {
+  db.prepare('UPDATE chapters SET status = ?, error = ? WHERE id = ?').run(status, error, id);
+}
+
+// แปลเสร็จ: เก็บคำแปลของ AI (ไม่แตะฉบับที่ผู้ใช้แก้)
+function saveTranslation(id, translation, model) {
+  db.prepare(
+    "UPDATE chapters SET status = 'done', error = NULL, ai_translation = ?, model = ?, translated_at = ? WHERE id = ?"
+  ).run(translation, model ?? null, Date.now(), id);
+}
+
+// ล้ม/ยกเลิก: ถ้าเคยแปลสำเร็จแล้ว ให้กลับเป็น done (คำแปลเดิมยังอยู่) ไม่งั้น failed/draft
+function markFailed(id, error) {
+  db.prepare(
+    "UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'failed' ELSE 'done' END, error = ? WHERE id = ?"
+  ).run(error, id);
+}
+
+function markCancelled(id) {
+  db.prepare(
+    "UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END WHERE id = ?"
+  ).run(id);
+}
+
+function markRead(id) {
+  db.prepare('UPDATE chapters SET read_at = COALESCE(read_at, ?) WHERE id = ?').run(Date.now(), id);
+}
+
+// ลบตอน + ล้างตำแหน่งที่อ่านล่าสุดถ้าชี้มาที่ตอนนี้
+const deleteTx = db.transaction((id) => {
+  db.prepare('UPDATE series SET last_read_chapter_id = NULL, last_read_percent = 0 WHERE last_read_chapter_id = ?').run(id);
+  return db.prepare('DELETE FROM chapters WHERE id = ?').run(id).changes > 0;
+});
+
+function deleteChapter(id) {
+  return deleteTx(id);
+}
+
+module.exports = {
+  listChapters,
+  getChapter,
+  getChapterRow,
+  listHashes,
+  addChapters,
+  ensureChapter,
+  updateChapter,
+  setStatus,
+  saveTranslation,
+  markFailed,
+  markCancelled,
+  markRead,
+  deleteChapter,
+};

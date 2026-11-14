@@ -1,6 +1,7 @@
 // งานหลังแปลที่โค้ดทำได้แน่นอนกว่าการสั่ง Gemini ใน prompt (Gemini ทำตามกฎไม่สม่ำเสมอข้ามรอบ)
 // 1) แปลงเครื่องหมายคำพูดตรง " เป็นแบบโค้ง “ ” และ ' เป็น ‘ ’ ตามที่นิยายไทยใช้ + ลบ : ก่อนบทพูด
 // 2) หาคำหรืออักษรต้นฉบับที่หลุดมาในคำแปล (อังกฤษ / ญี่ปุ่น / จีน / เกาหลี) เพื่อเตือนผู้ใช้ ไม่แปลใหม่อัตโนมัติเพราะเสียโควตา
+const { splitParagraphs } = require('./paragraphs');
 
 // แปลง " ทีละบรรทัด: ตัวที่ 1, 3, 5... เป็นตัวเปิด “ ตัวที่ 2, 4... เป็นตัวปิด ”
 // นับใหม่ทุกบรรทัด เพราะนิยายอังกฤษเวลาบทพูดยาวหลายย่อหน้า ย่อหน้าแรกจะมีแค่ตัวเปิด แล้วย่อหน้าถัดไปเปิดใหม่
@@ -98,9 +99,9 @@ function segmentsOf(line, regex) {
 
 function restoreQuestionMarks(sourceText, translation) {
   if (!sourceText) return { text: translation, restored: 0 };
-  const sourceLines = sourceText.split(/\r?\n/).filter((l) => l.trim());
+  const sourceLines = splitParagraphs(sourceText).map((p) => p.text);
   const lines = translation.split('\n');
-  const contentIndexes = lines.map((l, i) => (l.trim() ? i : -1)).filter((i) => i !== -1);
+  const contentIndexes = splitParagraphs(translation).map((p) => p.index);
   if (sourceLines.length !== contentIndexes.length) return { text: translation, restored: 0 };
 
   let restored = 0;

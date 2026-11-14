@@ -1,0 +1,209 @@
+// ทดสอบ API ของตอน (เฟส 2a) ผ่าน HTTP จริง · DB ในหน่วยความจำ · Gemini ปลอม (ไม่เสียโควตา)
+process.env.NMT_DB_PATH = ':memory:';
+process.env.GEMINI_API_KEY = 'offline-test-key';
+process.env.NMT_DISABLE_GEMINI = '1';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const app = require('../index');
+const gemini = require('../src/services/geminiTranslate');
+
+let server;
+let base;
+
+test.before(async () => {
+  server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = `http://127.0.0.1:${server.address().port}/api`;
+});
+test.after(() => server.close());
+
+const call = async (method, path, body) => {
+  const response = await fetch(base + path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, data: text ? JSON.parse(text) : null };
+};
+
+const readNdjson = async (path, body = {}) => {
+  const response = await fetch(base + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) return { status: response.status, events: [], data: JSON.parse(text) };
+  return { status: response.status, events: text.trim().split('\n').map((l) => JSON.parse(l)) };
+};
+
+// Gemini ปลอม: reply = ข้อความ หรือฟังก์ชัน (text, options) → ข้อความ / โยน error
+async function withFakeGemini(reply, run) {
+  const original = gemini.translateText;
+  const calls = [];
+  gemini.translateText = async (text, profile, options = {}) => {
+    calls.push({ text, systemInstruction: options.systemInstruction });
+    const full = typeof reply === 'function' ? await reply(text, options) : reply;
+    options.onChunk?.(full);
+    return full;
+  };
+  try {
+    await run(calls);
+  } finally {
+    gemini.translateText = original;
+  }
+}
+
+const THREE_CHAPTERS = 'Chapter 1: Start\n\nSunny woke up.\n\n"Who?"\n\nChapter 2: Road\n\nThe road was long.\n\nChapter 3: End\n\nIt ended.';
+
+test('สร้างเรื่องพร้อมแนวเรื่อง · แนวเรื่องผิดรูปแบบได้ 400 · แก้แนวเรื่องได้', async () => {
+  const created = await call('POST', '/series', { name: 'Genre Story', genres: ['แฟนตาซี', ' ระบบ/เกม ', 'แฟนตาซี'] });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.data.genres, ['แฟนตาซี', 'ระบบ/เกม']);
+  assert.equal(created.data.chapterCount, 0);
+  assert.equal(created.data.lastRead, null);
+  assert.equal((await call('POST', '/series', { name: 'Bad', genres: 'แฟนตาซี' })).status, 400);
+  const updated = await call('PUT', `/series/${created.data.id}`, { genres: ['สยองขวัญ'] });
+  assert.deepEqual(updated.data.genres, ['สยองขวัญ']);
+  assert.equal((await call('GET', `/series/${created.data.id}`)).data.name, 'Genre Story');
+});
+
+test('เพิ่มตอน: ดูก่อน (dryRun) → บันทึก → ส่งซ้ำ = ข้ามตอนที่ซ้ำ', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Add Story' });
+  const path = `/series/${series.id}/chapters`;
+
+  const preview = await call('POST', path, { items: [{ text: THREE_CHAPTERS }], dryRun: true });
+  assert.deepEqual(preview.data.chapters.map((c) => [c.title, c.duplicate]), [
+    ['Chapter 1: Start', false],
+    ['Chapter 2: Road', false],
+    ['Chapter 3: End', false],
+  ]);
+  assert.equal((await call('GET', path)).data.length, 0); // dryRun ไม่บันทึก
+
+  const saved = await call('POST', path, { items: [{ text: THREE_CHAPTERS }] });
+  assert.equal(saved.status, 201);
+  assert.deepEqual(saved.data.added.map((c) => [c.position, c.status]), [[1, 'draft'], [2, 'draft'], [3, 'draft']]);
+
+  const again = await call('POST', path, {
+    items: [{ text: 'Chapter 3: End\n\nIt ended.' }, { name: '4 New.txt', text: 'Chapter 4\n\nNew one.' }],
+    dryRun: true,
+  });
+  assert.deepEqual(again.data.chapters.map((c) => c.duplicate), [true, false]);
+  const added = await call('POST', path, { items: [{ text: 'Chapter 3: End\n\nIt ended.' }, { text: 'Chapter 4\n\nNew one.' }] });
+  assert.deepEqual(added.data.added.map((c) => c.position), [4]);
+  assert.equal(added.data.duplicates.length, 1);
+
+  assert.equal((await call('POST', path, { items: [] })).status, 400);
+  assert.equal((await call('POST', path, { items: [{ text: 5 }] })).status, 400);
+  assert.equal((await call('POST', '/series/9999/chapters', { items: [{ text: 'x' }] })).status, 404);
+});
+
+test('แปลตอน: สถานะ draft → done, เก็บคำแปล, แนวเรื่องอยู่ใน prompt, เรื่องนับตอน', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Translate Story', genres: ['แฟนตาซี'] });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: THREE_CHAPTERS }] });
+  const first = saved.added[0];
+
+  await withFakeGemini('บทที่ 1: เริ่ม\n\nซันนี่ตื่นขึ้น\n\n"ใคร"', async (calls) => {
+    const { status, events } = await readNdjson(`/chapters/${first.id}/translate/stream`);
+    assert.equal(status, 200);
+    const done = events.at(-1);
+    assert.equal(done.type, 'done');
+    assert.equal(done.translation, 'บทที่ 1: เริ่ม\n\nซันนี่ตื่นขึ้น\n\n“ใคร?”'); // เติม ? คืนจากต้นฉบับ
+    assert.equal(done.chapter.status, 'done');
+    assert.match(calls[0].systemInstruction, /SERIES GENRE: แฟนตาซี/);
+  });
+
+  const chapter = await call('GET', `/chapters/${first.id}`);
+  assert.equal(chapter.data.status, 'done');
+  assert.equal(chapter.data.text, chapter.data.aiTranslation);
+  assert.equal(chapter.data.paragraphs.aligned, true);
+  assert.deepEqual(chapter.data.paragraphs.pairs[1], { source: 'Sunny woke up.', translation: 'ซันนี่ตื่นขึ้น' });
+  assert.equal(chapter.data.prevId, null);
+  assert.equal(chapter.data.nextId, saved.added[1].id);
+
+  const list = (await call('GET', '/series')).data.find((s) => s.id === series.id);
+  assert.deepEqual([list.chapterCount, list.doneCount, list.unreadCount], [3, 1, 1]);
+});
+
+test('แปลตอนล้ม → failed พร้อมข้อความไทย · แปลซ้ำได้จากแคช · ?force=1 ข้ามแคช', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Fail Story' });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1\n\nHello there.' }] });
+  const id = saved.added[0].id;
+
+  await withFakeGemini(() => {
+    throw Object.assign(new Error('busy'), { status: 503 });
+  }, async () => {
+    const { events } = await readNdjson(`/chapters/${id}/translate/stream`);
+    assert.equal(events.at(-1).type, 'error');
+  });
+  const failed = await call('GET', `/chapters/${id}`);
+  assert.equal(failed.data.status, 'failed');
+  assert.match(failed.data.error, /คนใช้เยอะ/);
+  assert.equal(failed.data.text, null);
+  assert.equal((await call('GET', '/series')).data.find((s) => s.id === series.id).failedCount, 1);
+
+  await withFakeGemini('ตอน 1\n\nสวัสดี', async (calls) => {
+    await readNdjson(`/chapters/${id}/translate/stream`);
+    const cached = await readNdjson(`/chapters/${id}/translate/stream`);
+    assert.equal(cached.events.at(-1).fromCache, true);
+    assert.equal(calls.length, 1);
+    await readNdjson(`/chapters/${id}/translate/stream?force=1`);
+    assert.equal(calls.length, 2);
+  });
+  assert.equal((await call('GET', `/chapters/${id}`)).data.status, 'done');
+});
+
+test('จำตำแหน่งที่อ่าน: เก็บใน DB, อ่านถึง 90% = อ่านแล้ว, ตอนต้องอยู่ในเรื่อง', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Read Story' });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: THREE_CHAPTERS }] });
+  const [c1, c2] = saved.added;
+
+  assert.equal((await call('PUT', `/series/${series.id}/progress`, { chapterId: c2.id, percent: 0.42 })).status, 200);
+  let info = (await call('GET', `/series/${series.id}`)).data;
+  assert.deepEqual(info.lastRead, { chapterId: c2.id, percent: 0.42, title: 'Chapter 2: Road', position: 2 });
+  assert.equal((await call('GET', `/chapters/${c2.id}`)).data.readAt, null);
+
+  await call('PUT', `/series/${series.id}/progress`, { chapterId: c1.id, percent: 5 });
+  assert.notEqual((await call('GET', `/chapters/${c1.id}`)).data.readAt, null);
+  info = (await call('GET', `/series/${series.id}`)).data;
+  assert.equal(info.lastRead.percent, 1);
+
+  const { data: other } = await call('POST', '/series', { name: 'Other Story' });
+  assert.equal((await call('PUT', `/series/${other.id}/progress`, { chapterId: c1.id, percent: 0.1 })).status, 400);
+
+  // ลบตอนที่อ่านค้าง → ตำแหน่งที่อ่านถูกล้าง
+  assert.equal((await call('DELETE', `/chapters/${c1.id}`)).status, 204);
+  assert.equal((await call('GET', `/series/${series.id}`)).data.lastRead, null);
+  assert.equal((await call('DELETE', `/chapters/${c1.id}`)).status, 404);
+});
+
+test('แก้ชื่อ/ลำดับตอน · ลบเรื่อง = ตอนหายด้วย', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Edit Story' });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: THREE_CHAPTERS }] });
+  const id = saved.added[0].id;
+  assert.equal((await call('PUT', `/chapters/${id}`, { title: 'ตอนแรก' })).data.title, 'ตอนแรก');
+  assert.equal((await call('PUT', `/chapters/${id}`, { title: ' ' })).status, 400);
+  assert.equal((await call('PUT', `/chapters/${id}`, { position: 1.5 })).status, 400);
+  assert.equal((await call('DELETE', `/series/${series.id}`)).status, 204);
+  assert.equal((await call('GET', `/chapters/${id}`)).status, 404);
+});
+
+test('แปลด่วนจากหน้าแปลที่เลือกเรื่องไว้ = เก็บเป็นตอนให้ด้วย (ต้นฉบับซ้ำไม่สร้างตอนใหม่)', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Quick Story' });
+  await withFakeGemini('บทที่ 7\n\nสวัสดี', async () => {
+    const text = 'Chapter 7: Quick\n\nHello.';
+    const first = await readNdjson('/translate/stream', { text, seriesId: series.id });
+    assert.ok(first.events.at(-1).chapterId);
+    await readNdjson('/translate/stream', { text, seriesId: series.id });
+  });
+  const chapters = (await call('GET', `/series/${series.id}/chapters`)).data;
+  assert.deepEqual(chapters.map((c) => [c.title, c.status]), [['Chapter 7: Quick', 'done']]);
+
+  // ไม่เลือกเรื่อง = ไม่เก็บ
+  await withFakeGemini('สวัสดี', async () => {
+    const { events } = await readNdjson('/translate/stream', { text: 'Hello alone.' });
+    assert.equal(events.at(-1).chapterId, null);
+  });
+});

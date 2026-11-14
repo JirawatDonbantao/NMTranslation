@@ -1,20 +1,38 @@
 const express = require('express');
 const cors = require('cors');
 const glossaryRoutes = require('./src/routes/glossaryRoutes');
+const chapterRoutes = require('./src/routes/chapterRoutes');
 const { validateTranslateRequest, translateChapter, toErrorResponse } = require('./src/services/translationService');
 const { quotaSnapshot } = require('./src/services/quota');
+const chapterRepo = require('./src/db/chapterRepo');
+const { titleOf, hashSource, countWords } = require('./src/utils/chapters');
+const { streamNdjson } = require('./src/utils/ndjson');
 
 const app = express();
 
 app.use(cors());
-// บทยาวๆ เกินค่าเริ่มต้น 100KB ได้ (ข้อความไทย 1 ตัวอักษร = 3 ไบต์)
-app.use(express.json({ limit: '2mb' }));
+// เพิ่มตอนทีละหลายไฟล์ได้ (ข้อความไทย 1 ตัวอักษร = 3 ไบต์)
+app.use(express.json({ limit: '10mb' }));
 
 app.get('/api/hello', (req, res) => {
   res.json({ message: 'Server ทำงานแล้ว' });
 });
 
 app.use('/api', glossaryRoutes);
+app.use('/api', chapterRoutes);
+
+// แปลด่วนจากหน้า "แปล" ที่เลือกเรื่องไว้ → เก็บเป็นตอนของเรื่องนั้นให้ด้วย (ต้นฉบับซ้ำ = อัปเดตตอนเดิม)
+function saveAsChapter(input, result) {
+  if (!input.series) return null;
+  const chapterId = chapterRepo.ensureChapter(input.series.id, {
+    title: titleOf(input.text),
+    text: input.text.replace(/\r\n?/g, '\n').trim(),
+    hash: hashSource(input.text),
+    words: countWords(input.text),
+  });
+  if (chapterId) chapterRepo.saveTranslation(chapterId, result.translation, result.model?.id);
+  return chapterId;
+}
 
 // แปลแล้วตอบทีเดียว (ใช้กับสคริปต์/เครื่องมืออื่น)
 app.post('/api/translate', async (req, res) => {
@@ -22,7 +40,8 @@ app.post('/api/translate', async (req, res) => {
   if (error) return res.status(400).json({ error });
 
   try {
-    return res.json(await translateChapter(input));
+    const result = await translateChapter(input);
+    return res.json({ ...result, chapterId: saveAsChapter(input, result) });
   } catch (err) {
     console.error(err);
     const { status, error: message } = toErrorResponse(err);
@@ -30,37 +49,15 @@ app.post('/api/translate', async (req, res) => {
   }
 });
 
-// แปลแบบทยอยส่ง: ตอบเป็น NDJSON (หนึ่งบรรทัด = หนึ่ง JSON)
-//   {"type":"chunk","text":"..."}  คำแปลที่มาเพิ่ม (ยังไม่ผ่าน postprocess)
-//   {"type":"done", ...ผลลัพธ์เต็ม}  จบ ใช้คำแปลในนี้แทนที่ข้อความที่ทยอยมา
-//   {"type":"error","status":502,"error":"..."}  ล้มกลางทาง
+// แปลแบบทยอยส่ง (NDJSON ดูรายละเอียดใน src/utils/ndjson.js)
 app.post('/api/translate/stream', async (req, res) => {
   const { input, error } = validateTranslateRequest(req.body);
   if (error) return res.status(400).json({ error });
 
-  res.status(200);
-  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.flushHeaders();
-  const send = (event) => {
-    if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(event)}\n`);
-  };
-
-  // ผู้ใช้กดยกเลิก/ปิดหน้า → การเชื่อมต่อปิดก่อนแปลเสร็จ → หยุดคำขอที่ส่งไป Gemini ด้วย (ไม่ปล่อยให้ทำงานต่อเปล่าๆ)
-  const controller = new AbortController();
-  res.on('close', () => {
-    if (!res.writableFinished) controller.abort();
+  return streamNdjson(res, async (send, signal) => {
+    const result = await translateChapter(input, (text) => send({ type: 'chunk', text }), signal);
+    return { ...result, chapterId: saveAsChapter(input, result) };
   });
-
-  try {
-    const result = await translateChapter(input, (text) => send({ type: 'chunk', text }), controller.signal);
-    send({ type: 'done', ...result });
-  } catch (err) {
-    if (err.code === 'ABORTED') console.log('⏹️ ผู้ใช้ยกเลิกการแปล');
-    else console.error(err);
-    send({ type: 'error', ...toErrorResponse(err) });
-  }
-  return res.end();
 });
 
 // สรุปโควตาของแต่ละโมเดล (ป้ายโควตาในหน้าเว็บ)
@@ -71,12 +68,15 @@ app.use((error, req, res, next) => {
   console.error(error);
   if (res.headersSent) return next(error);
   if (error.type === 'entity.too.large') return res.status(413).json({ error: 'ข้อความยาวเกินไป' });
+  if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'ข้อมูลที่ส่งมาไม่ใช่ JSON ที่ถูกต้อง' });
   return res.status(500).json({ error: 'เกิดข้อผิดพลาดใน server' });
 });
 
 // รันตรงๆ (node index.js) ค่อยเปิดพอร์ต ส่วนตอน test จะ require ไปเปิดพอร์ตเอง
+// เปิดทุกการ์ดเครือข่าย (มือถือในวง Wi-Fi เดียวกันเรียกผ่านหน้าเว็บที่ Vite proxy มาได้)
 if (require.main === module) {
-  app.listen(5000, () => console.log('Server running on port 5000'));
+  const port = Number(process.env.PORT) || 5000;
+  app.listen(port, () => console.log(`Server running on port ${port}`));
 }
 
 module.exports = app;

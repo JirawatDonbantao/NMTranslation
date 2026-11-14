@@ -1,0 +1,65 @@
+// ตัวแยกตอน + จับคู่ย่อหน้า + แนวเรื่องใน prompt (offline ไม่แตะ DB)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { splitText, splitItems, titleOf, chapterNumberOf } = require('../src/utils/chapters');
+const { alignParagraphs, splitParagraphs } = require('../src/utils/paragraphs');
+const { buildGlossaryBlock } = require('../src/services/glossary');
+
+test('ข้อความยาวที่มีหัวตอนหลายหัว ถูกตัดเป็นหลายตอน (อังกฤษ/ไทย ปนกันได้)', () => {
+  const text = 'Chapter 1: Start\n\nHello.\n\nบท 2: Caravan\n\nWorld.\n\nตอนที่ 3\nEnd.';
+  const parts = splitText(text);
+  assert.equal(parts.length, 3);
+  assert.equal(parts[1], 'บท 2: Caravan\n\nWorld.');
+});
+
+test('หัวตอนเดียวหรือไม่มีหัว = ทั้งก้อนคือหนึ่งตอน · ข้อความก่อนหัวแรกเป็นตอนแยก', () => {
+  assert.equal(splitText('Chapter 9\nOnly one.').length, 1);
+  assert.equal(splitText('No heading here.\nStill same.').length, 1);
+  const withIntro = splitText('Author note line.\nChapter 1\nA\nChapter 2\nB');
+  assert.deepEqual(withIntro, ['Author note line.', 'Chapter 1\nA', 'Chapter 2\nB']);
+  // คำว่า chapter กลางประโยคไม่ใช่หัวตอน
+  assert.equal(splitText('He read chapter 3 of the book.\nChapter 1\nA').length, 1);
+});
+
+test('ชื่อตอน: บรรทัดแรกที่เหมือนหัวเรื่อง ไม่งั้นใช้ชื่อไฟล์', () => {
+  assert.equal(titleOf('Chapter 1: Nightmare Begins\n\nA frail-looking young man...'), 'Chapter 1: Nightmare Begins');
+  assert.equal(titleOf('The Nightmare Spell\n\n[This chapter...]'), 'The Nightmare Spell');
+  assert.equal(titleOf('He walked in. It was cold.\nMore.', 'ตอนพิเศษ.txt'), 'ตอนพิเศษ');
+});
+
+test('เลขตอนจากชื่อไฟล์/หัวตอน', () => {
+  assert.equal(chapterNumberOf('Chapter1 Nightmare Begins.txt'), 1);
+  assert.equal(chapterNumberOf('0 The Nightmare Spell En.txt'), 0);
+  assert.equal(chapterNumberOf('บท 3: The Strings of Fate'), 3);
+  assert.equal(chapterNumberOf('The Strings of Fate'), null);
+});
+
+test('หลายไฟล์ที่มีเลขตอนครบ → เรียงตามเลข · มีไฟล์ไม่มีเลข → ตามลำดับที่ส่ง', () => {
+  const sorted = splitItems([
+    { name: '2 Slave Caravan.txt', text: 'บท 2: Slave Caravan\n\nSunny dreamt.' },
+    { name: 'Chapter1 Nightmare Begins.txt', text: 'Chapter 1: Nightmare Begins\n\nA man.' },
+    { name: '0 The Nightmare Spell En.txt', text: 'The Nightmare Spell\n\n[Info]' },
+  ]);
+  assert.deepEqual(sorted.map((c) => c.title), ['The Nightmare Spell', 'Chapter 1: Nightmare Begins', 'บท 2: Slave Caravan']);
+  assert.deepEqual(sorted.map((c) => c.words), [4, 6, 6]);
+  assert.equal(new Set(sorted.map((c) => c.hash)).size, 3);
+
+  const kept = splitItems([{ name: 'b.txt', text: 'B\nbody.' }, { name: '1.txt', text: 'Chapter 1\nA' }]);
+  assert.deepEqual(kept.map((c) => c.title), ['B', 'Chapter 1']);
+});
+
+test('จับคู่ย่อหน้า: เท่ากัน = aligned, ไม่เท่า = ไม่เดา', () => {
+  const ok = alignParagraphs('A.\n\nB?\n', 'เอ\n\nบี?');
+  assert.equal(ok.aligned, true);
+  assert.deepEqual(ok.pairs, [{ source: 'A.', translation: 'เอ' }, { source: 'B?', translation: 'บี?' }]);
+  const bad = alignParagraphs('A.\nB.\nC.', 'เอ\nบี');
+  assert.equal(bad.aligned, false);
+  assert.deepEqual(bad.pairs.map((p) => p.source), [null, null]);
+  assert.deepEqual(splitParagraphs('x\n\n y').map((p) => p.index), [0, 2]);
+});
+
+test('แนวเรื่องเข้า prompt เฉพาะเมื่อมี (ไม่มี = prompt เหมือนเดิมทุกตัวอักษร)', () => {
+  assert.equal(buildGlossaryBlock([], 'note'), buildGlossaryBlock([], 'note', []));
+  const withGenre = buildGlossaryBlock([], '', ['แฟนตาซี', 'ระบบ/เกม']);
+  assert.match(withGenre, /SERIES GENRE: แฟนตาซี, ระบบ\/เกม\./);
+});

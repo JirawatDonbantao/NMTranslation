@@ -1,32 +1,66 @@
 const db = require('./database');
 
 // ---------- เรื่อง (series) ----------
+const parseGenres = (raw) => {
+  try {
+    const value = JSON.parse(raw ?? '[]');
+    return Array.isArray(value) ? value.filter((g) => typeof g === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+// แถวจาก DB → object ที่ส่งให้หน้าเว็บ
+function toSeries(row) {
+  if (!row) return null;
+  const { genresRaw, lastReadChapterId, lastReadPercent, lastReadTitle, lastReadPosition, ...rest } = row;
+  return {
+    ...rest,
+    genres: parseGenres(genresRaw),
+    lastRead: lastReadChapterId
+      ? { chapterId: lastReadChapterId, percent: lastReadPercent, title: lastReadTitle, position: lastReadPosition }
+      : null,
+  };
+}
+
+// ตัวนับต่อเรื่อง: จำนวนศัพท์, ตอนทั้งหมด, แปลแล้ว, แปลแล้วยังไม่อ่าน, ล้ม, ศัพท์ทดลอง
+const SERIES_SELECT = `
+  SELECT s.id, s.name, s.style_note AS styleNote, s.genres AS genresRaw,
+    s.last_read_chapter_id AS lastReadChapterId, s.last_read_percent AS lastReadPercent,
+    lc.title AS lastReadTitle, lc.position AS lastReadPosition,
+    (SELECT COUNT(*) FROM glossary_entries g WHERE g.series_id = s.id) AS entryCount,
+    (SELECT COUNT(*) FROM glossary_entries g WHERE g.series_id = s.id AND g.status = 'trial') AS trialCount,
+    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id) AS chapterCount,
+    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.ai_translation IS NOT NULL) AS doneCount,
+    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.ai_translation IS NOT NULL AND c.read_at IS NULL) AS unreadCount,
+    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.status = 'failed') AS failedCount
+  FROM series s LEFT JOIN chapters lc ON lc.id = s.last_read_chapter_id`;
+
 function listSeries() {
-  return db
-    .prepare(
-      `SELECT s.id, s.name, s.style_note AS styleNote, COUNT(g.id) AS entryCount
-       FROM series s LEFT JOIN glossary_entries g ON g.series_id = s.id
-       GROUP BY s.id ORDER BY s.name COLLATE NOCASE`
-    )
-    .all();
+  return db.prepare(`${SERIES_SELECT} ORDER BY LOWER(s.name)`).all().map(toSeries);
 }
 
 function getSeries(id) {
-  return db.prepare('SELECT id, name, style_note AS styleNote FROM series WHERE id = ?').get(id) || null;
+  return toSeries(db.prepare(`${SERIES_SELECT} WHERE s.id = ?`).get(id));
 }
 
-function createSeries(name, styleNote = '') {
-  const info = db.prepare('INSERT INTO series (name, style_note) VALUES (?, ?)').run(name, styleNote);
+function createSeries(name, styleNote = '', genres = []) {
+  const info = db
+    .prepare('INSERT INTO series (name, style_note, genres) VALUES (?, ?, ?)')
+    .run(name, styleNote, JSON.stringify(genres));
   return getSeries(info.lastInsertRowid);
 }
 
-function updateSeries(id, { name, styleNote }) {
-  db.prepare('UPDATE series SET name = COALESCE(?, name), style_note = COALESCE(?, style_note) WHERE id = ?').run(
-    name ?? null,
-    styleNote ?? null,
-    id
-  );
+function updateSeries(id, { name, styleNote, genres }) {
+  db.prepare(
+    'UPDATE series SET name = COALESCE(?, name), style_note = COALESCE(?, style_note), genres = COALESCE(?, genres) WHERE id = ?'
+  ).run(name ?? null, styleNote ?? null, genres ? JSON.stringify(genres) : null, id);
   return getSeries(id);
+}
+
+// จำตำแหน่งที่อ่านล่าสุดของเรื่อง (percent 0–1)
+function setLastRead(id, chapterId, percent) {
+  db.prepare('UPDATE series SET last_read_chapter_id = ?, last_read_percent = ? WHERE id = ?').run(chapterId, percent, id);
 }
 
 // ลบเรื่อง = ลบศัพท์ทั้งหมดของเรื่องนั้นด้วย (ON DELETE CASCADE)
@@ -144,6 +178,7 @@ module.exports = {
   getSeries,
   createSeries,
   updateSeries,
+  setLastRead,
   deleteSeries,
   listEntries,
   getEntry,
