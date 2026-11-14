@@ -45,7 +45,7 @@ function Library({ mode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-lg font-semibold">{continuing.name}</p>
               <p className="truncate text-sm text-text-muted">
-                ตอนที่ {continuing.lastRead.position} · {continuing.lastRead.title}
+                {continuing.lastRead.title}
               </p>
               <div
                 className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2"

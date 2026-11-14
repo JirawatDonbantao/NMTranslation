@@ -168,7 +168,9 @@ function SeriesPage({ seriesId, mode, route }) {
 
       {resume && (
         <Button variant="brand" size="lg" icon={BookOpen} className="w-full sm:w-auto" onClick={() => navigate(`/read/${resume.id}`)}>
-          {series.lastRead?.chapterId === resume.id ? 'อ่านต่อ' : 'เริ่มอ่าน'} ตอนที่ {resume.position}
+          <span className="truncate">
+            {series.lastRead?.chapterId === resume.id ? 'อ่านต่อ' : 'เริ่มอ่าน'}: {resume.titleTh ?? resume.title}
+          </span>
         </Button>
       )}
 

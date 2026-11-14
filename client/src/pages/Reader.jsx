@@ -148,7 +148,7 @@ function Reader({ chapterId, mode }) {
           <div className="min-w-0 flex-1 px-1">
             <p className="truncate text-xs text-text-muted">{series.name}</p>
             <p className="truncate text-sm font-medium">
-              ตอนที่ {chapter.position} · {chapter.titleTh ?? chapter.title}
+              {chapter.titleTh ?? chapter.title}
             </p>
           </div>
           <button
