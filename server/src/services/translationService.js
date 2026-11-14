@@ -100,6 +100,19 @@ async function translateChapter(input, onChunk) {
 // แปลง error เป็น { status, error } สำหรับตอบผู้ใช้
 function toErrorResponse(error) {
   if (error.status === 503) return { status: 503, error: 'Gemini คนใช้เยอะ ให้ลองใหม่ในสักครู่' };
+  // โควตาหมด: Google บอกเวลาที่ต้องรอใน message เช่น "Please retry in 5h32m16s"
+  // โควตาฟรีรายวันรีเซ็ตตอนเที่ยงคืนเวลาแปซิฟิก (ราว 14:00–15:00 เวลาไทย)
+  if (error.status === 429) {
+    const wait = /retry in ((?:\d+h)?(?:\d+m)?)/i.exec(error.message ?? '')?.[1];
+    const daily = /per day|PerDay/i.test(error.message ?? '');
+    const when = wait ? ` (Google ให้รออีกประมาณ ${wait.replace('h', ' ชม. ').replace('m', ' นาที').trim()})` : '';
+    return {
+      status: 429,
+      error: daily
+        ? `โควตา Gemini ฟรีของวันนี้หมดแล้ว${when}`
+        : `ส่งคำขอถี่เกินไป รอสักครู่แล้วลองใหม่${when}`,
+    };
+  }
   // ถูกบล็อกได้ทั้งก่อนเริ่ม (EMPTY) และกลางทาง (INCOMPLETE) — เจอจริงกลางทางกับข้อความที่เขียนเอง แปลซ้ำแล้วผ่าน
   if (
     (error.code === 'EMPTY_RESPONSE' || error.code === 'INCOMPLETE_RESPONSE') &&

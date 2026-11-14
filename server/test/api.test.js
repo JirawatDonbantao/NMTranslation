@@ -232,3 +232,21 @@ test('ถูกบล็อกกลางทาง (INCOMPLETE + PROHIBITED_CON
     gemini.translateText = original;
   }
 });
+
+test('โควตารายวันหมด (429) → บอกเป็นภาษาไทยพร้อมเวลาที่ต้องรอ', async () => {
+  const original = gemini.translateText;
+  gemini.translateText = async () => {
+    const error = new Error(
+      'Quota exceeded for metric: generate_content_free_tier_requests ... Generate content requests per day limit exceeded on Free Tier. Please retry in 5h32m16.03s.'
+    );
+    error.status = 429;
+    throw error;
+  };
+  try {
+    const result = await call('POST', '/translate', { text: 'Quota test text.' });
+    assert.equal(result.status, 429);
+    assert.equal(result.data.error, 'โควตา Gemini ฟรีของวันนี้หมดแล้ว (Google ให้รออีกประมาณ 5 ชม. 32 นาที)');
+  } finally {
+    gemini.translateText = original;
+  }
+});
