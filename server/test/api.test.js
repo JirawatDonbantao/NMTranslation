@@ -216,3 +216,19 @@ test('stream ขาดกลางทาง → ข้อความไทย�
     gemini.translateText = original;
   }
 });
+
+test('ถูกบล็อกกลางทาง (INCOMPLETE + PROHIBITED_CONTENT) → ข้อความ "ปฏิเสธ"', async () => {
+  const original = gemini.translateText;
+  gemini.translateText = async () => {
+    const error = new Error('incomplete');
+    error.code = 'INCOMPLETE_RESPONSE';
+    error.finishReason = 'PROHIBITED_CONTENT';
+    throw error;
+  };
+  try {
+    const { events } = await readNdjson('/translate/stream', { text: 'Yet another new text.' });
+    assert.match(events.at(-1).error, /ปฏิเสธ/);
+  } finally {
+    gemini.translateText = original;
+  }
+});

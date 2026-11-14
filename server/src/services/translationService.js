@@ -100,7 +100,11 @@ async function translateChapter(input, onChunk) {
 // แปลง error เป็น { status, error } สำหรับตอบผู้ใช้
 function toErrorResponse(error) {
   if (error.status === 503) return { status: 503, error: 'Gemini คนใช้เยอะ ให้ลองใหม่ในสักครู่' };
-  if (error.code === 'EMPTY_RESPONSE' && /PROHIBITED|SAFETY|BLOCK/i.test(error.finishReason ?? error.message)) {
+  // ถูกบล็อกได้ทั้งก่อนเริ่ม (EMPTY) และกลางทาง (INCOMPLETE) — เจอจริงกลางทางกับข้อความที่เขียนเอง แปลซ้ำแล้วผ่าน
+  if (
+    (error.code === 'EMPTY_RESPONSE' || error.code === 'INCOMPLETE_RESPONSE') &&
+    /PROHIBITED|SAFETY|BLOCK/i.test(error.finishReason ?? error.message)
+  ) {
     return { status: 502, error: 'Gemini ปฏิเสธการแปลบทนี้ (ระบบกรองเนื้อหาของ Google) ลองกดแปลใหม่ หรือแบ่งบทเป็นส่วนเล็กลง' };
   }
   if (error.code === 'EMPTY_RESPONSE' || error.code === 'INCOMPLETE_RESPONSE') {

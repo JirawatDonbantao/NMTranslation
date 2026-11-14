@@ -81,7 +81,8 @@ function validateNewTerms(candidates, { sourceText, translation, existingSources
 
   for (const item of candidates) {
     if (result.length >= MAX_NEW_TERMS) break;
-    const source = typeof item?.source === 'string' ? item.source.trim() : '';
+    // ตัด "The " ข้างหน้าทิ้ง (Gemini ชอบส่ง "The Lantern Ward") ให้จับได้ทั้งแบบมีและไม่มี The
+    const source = typeof item?.source === 'string' ? item.source.trim().replace(/^the\s+/i, '') : '';
     const target = typeof item?.target === 'string' ? item.target.trim() : '';
     if (!source || !target || source.length > 60 || target.length > 60) continue;
     if (seen.has(source.toLowerCase())) continue;

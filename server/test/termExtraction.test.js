@@ -70,3 +70,11 @@ test('ตรวจศัพท์: ต้องอยู่ทั้งในต
     { source: 'Lantern Ward', target: 'เขตโคมไฟ', kind: 'place', note: '' },
   ]);
 });
+
+test('ตัด "The " ข้างหน้าศัพท์ทิ้ง', () => {
+  const result = validateNewTerms([{ source: 'The Lantern Ward', target: 'วอร์ดตะเกียง', kind: 'place' }], {
+    sourceText: 'They reached the Lantern Ward.',
+    translation: 'พวกเขามาถึงวอร์ดตะเกียง',
+  });
+  assert.deepEqual(result.map((t) => t.source), ['Lantern Ward']);
+});
