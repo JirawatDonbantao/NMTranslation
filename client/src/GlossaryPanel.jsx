@@ -1,15 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiRequest } from './api'
-
-const KIND_OPTIONS = [
-  ['term', 'ศัพท์'],
-  ['character', 'ตัวละคร'],
-  ['place', 'สถานที่'],
-  ['skill', 'ทักษะ'],
-  ['item', 'ไอเทม'],
-  ['other', 'อื่นๆ'],
-]
-const KIND_LABEL = Object.fromEntries(KIND_OPTIONS)
+import GlossaryTable from './GlossaryTable'
+import { KIND_OPTIONS } from './glossaryKinds'
 
 const inputClass =
   'rounded-md border border-neutral-700 bg-[#121218] px-2 py-1.5 text-sm text-neutral-200 placeholder:text-neutral-500 focus:border-indigo-400 focus:outline-none'
@@ -125,6 +117,17 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
   const handleDeleteEntry = async (entry) => {
     try {
       await apiRequest(`/glossary/${entry.id}`, { method: 'DELETE' })
+      await reloadEntries()
+      showOk(`ลบ "${entry.source}" แล้ว ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก (ถ้าใส่เองภายหลังได้ตามปกติ)`)
+    } catch (error) {
+      showError(error)
+    }
+  }
+
+  // แก้คำในตาราง หรือกด ✓ (changes = {}) → กลายเป็นคำของผู้ใช้ ระบบไม่แตะอีก
+  const handleSaveEntry = async (id, changes) => {
+    try {
+      await apiRequest(`/glossary/${id}`, { method: 'PUT', body: changes })
       await reloadEntries()
     } catch (error) {
       showError(error)
@@ -282,52 +285,13 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
           {/* ③ รายการศัพท์ */}
           <div className="mb-5">
             {stepTitle(3, `ศัพท์ทั้งหมด ${entries.length} คำ`)}
-            {entries.length === 0 ? (
-              <p className="text-sm text-neutral-500">ยังไม่มีศัพท์ วางรายการในขั้นที่ 2 แล้วกด "บันทึกศัพท์"</p>
-            ) : (
-              <div className="max-h-80 overflow-y-auto rounded-md border border-neutral-700">
-                <table className="w-full text-left text-sm">
-                  <thead className="sticky top-0 bg-[#26262f] text-neutral-400">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">ต้นฉบับ</th>
-                      <th className="px-3 py-2 font-medium">คำแปล</th>
-                      <th className="px-3 py-2 font-medium">ประเภท</th>
-                      <th className="px-3 py-2 font-medium">โน้ต</th>
-                      <th className="px-3 py-2" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {entries.map((entry) => (
-                      <tr key={entry.id} className="border-t border-neutral-800">
-                        <td className="px-3 py-1.5 font-mono text-neutral-300">{entry.source}</td>
-                        <td className="px-3 py-1.5 text-neutral-100">{entry.target}</td>
-                        <td className="px-3 py-1.5 text-neutral-400">
-                          {KIND_LABEL[entry.kind] ?? entry.kind}
-                          {entry.origin === 'auto' && (
-                            <span
-                              title="ระบบจดให้จากการแปล ถ้าแก้คำนี้ จะกลายเป็นคำที่คุณกำหนดเอง"
-                              className="ml-1 rounded bg-indigo-500/20 px-1 text-xs text-indigo-200"
-                            >
-                              อัตโนมัติ
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-1.5 text-neutral-400">{entry.note}</td>
-                        <td className="px-3 py-1.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEntry(entry)}
-                            className="cursor-pointer text-xs text-red-300 hover:underline"
-                          >
-                            ลบ
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <GlossaryTable
+              seriesName={series.name}
+              entries={entries}
+              onSave={handleSaveEntry}
+              onConfirm={(entry) => handleSaveEntry(entry.id, {})}
+              onDelete={handleDeleteEntry}
+            />
           </div>
 
           {/* ตั้งค่าเรื่อง (ไม่ได้ใช้บ่อย ซ่อนไว้) */}

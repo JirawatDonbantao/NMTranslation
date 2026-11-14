@@ -75,8 +75,20 @@ const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // - source ต้องอยู่ในต้นฉบับจริง และ target ต้องอยู่ในคำแปลจริง (กัน Gemini แต่งขึ้นมาเอง)
 // - คำละติน (อังกฤษ) ต้องมีตัวพิมพ์ใหญ่ เพราะชื่อเฉพาะ/ศัพท์ในเรื่องขึ้นต้นตัวใหญ่ คำธรรมดาตัวเล็กจะถูกตัดทิ้ง
 // - ไม่ซ้ำกับศัพท์ที่มีอยู่แล้ว (ไม่สนตัวพิมพ์) และไม่ซ้ำกันเอง
-function validateNewTerms(candidates, { sourceText, translation, existingSources = [] }) {
-  const seen = new Set(existingSources.map((s) => s.toLowerCase()));
+// บรรทัดชื่อตอน (Chapter 2: The Gatekeeper) — ศัพท์ที่มีแค่ในชื่อตอนไม่ควรถูกจด
+const HEADING = /^\s*(chapter|ch\.|episode|ep\.|prologue|epilogue|side story|interlude|book|volume|vol\.|part)\b/i;
+
+function splitHeading(sourceText) {
+  const lines = sourceText.split(/\r?\n/);
+  const firstIndex = lines.findIndex((l) => l.trim());
+  if (firstIndex === -1 || !HEADING.test(lines[firstIndex])) return { heading: '', body: sourceText };
+  return { heading: lines[firstIndex], body: lines.slice(firstIndex + 1).join('\n') };
+}
+
+// rejectedSources = คำที่ผู้ใช้เคยลบทิ้ง (ไม่จดซ้ำอีก)
+function validateNewTerms(candidates, { sourceText, translation, existingSources = [], rejectedSources = [] }) {
+  const seen = new Set([...existingSources, ...rejectedSources].map((s) => s.toLowerCase()));
+  const { body } = splitHeading(sourceText);
   const result = [];
 
   for (const item of candidates) {
@@ -89,12 +101,18 @@ function validateNewTerms(candidates, { sourceText, translation, existingSources
 
     const latin = /^[A-Za-z]/.test(source);
     if (latin && !/[A-Z]/.test(source)) continue;
+    // ต้องเจอในเนื้อเรื่อง ไม่ใช่แค่ในชื่อตอน
     const sourceFound = latin
-      ? new RegExp(`\\b${escapeRegex(source)}`, 'i').test(sourceText)
-      : sourceText.includes(source);
+      ? new RegExp(`\\b${escapeRegex(source)}`, 'i').test(body)
+      : body.includes(source);
     if (!sourceFound || !translation.includes(target)) continue;
 
     const kind = KINDS.includes(item.kind) ? item.kind : 'term';
+    // คำเดี่ยวที่โผล่ในต้นฉบับแบบตัวพิมพ์เล็กด้วย = คำธรรมดา (เช่น "Trial" กับ "trial") ไม่ใช่ชื่อเฉพาะ
+    // ยกเว้นชื่อตัวละคร เพราะชื่อคนหลายชื่อเป็นคำธรรมดาด้วย (Rain / rain)
+    if (latin && kind !== 'character' && !/\s/.test(source) && source !== source.toLowerCase()) {
+      if (new RegExp(`\\b${escapeRegex(source.toLowerCase())}(?:s|es)?\\b`).test(body)) continue;
+    }
     const note = typeof item.note === 'string' ? item.note.trim().slice(0, 200) : '';
     seen.add(source.toLowerCase());
     result.push({ source, target, kind, note });
@@ -110,4 +128,5 @@ module.exports = {
   splitTranslationAndTerms,
   parseTermsJson,
   validateNewTerms,
+  splitHeading,
 };

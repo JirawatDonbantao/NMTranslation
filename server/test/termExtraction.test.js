@@ -78,3 +78,18 @@ test('ตัด "The " ข้างหน้าศัพท์ทิ้ง', () 
   });
   assert.deepEqual(result.map((t) => t.source), ['Lantern Ward']);
 });
+
+test('ชั้น 1: ไม่จดศัพท์ที่มีแค่ในชื่อตอน / คำธรรมดาที่โผล่แบบตัวเล็กด้วย / คำที่ผู้ใช้เคยลบ', () => {
+  const sourceText = 'Chapter 2: The Gatekeeper\n\nThe Trial began. Every trial is cruel. Rain fell on Rin. The Lantern Ward glowed.';
+  const translation = 'บททดสอบเริ่มขึ้น ทุกการทดสอบล้วนโหดร้าย ฝนตกใส่ริน เขตโคมไฟเรืองแสง ผู้เฝ้าประตู';
+  const result = validateNewTerms(
+    [
+      { source: 'The Gatekeeper', target: 'ผู้เฝ้าประตู' }, // มีแค่ในชื่อตอน
+      { source: 'Trial', target: 'บททดสอบ' }, // มี "trial" ตัวเล็กในเนื้อเรื่อง = คำธรรมดา
+      { source: 'Rin', target: 'ริน', kind: 'character' },
+      { source: 'Lantern Ward', target: 'เขตโคมไฟ', kind: 'place' }, // ผู้ใช้เคยลบ
+    ],
+    { sourceText, translation, rejectedSources: ['lantern ward'] }
+  );
+  assert.deepEqual(result.map((t) => t.source), ['Rin']);
+});

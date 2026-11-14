@@ -250,3 +250,34 @@ test('โควตารายวันหมด (429) → บอกเป็น
     gemini.translateText = original;
   }
 });
+
+test('ระบบตรวจศัพท์ 3 ชั้น: ทดลอง → ยืนยันอัตโนมัติ, ลบแล้วไม่จดซ้ำ, ใส่เองแล้วยกเลิกการปฏิเสธ', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Three Layers' });
+
+  // ตอนที่ 1: จด Kael (ตัวละคร) กับ Ember Gate (สถานที่) เป็น "ทดลอง"
+  const ch1 = 'Chapter 1: Ember Gate\n\nKael walked to the Ember Gate.';
+  const reply1 = `“เคลเดินไปที่ประตูถ่านเพลิง”\n${TERMS_MARKER}\n[{"source":"Kael","target":"เคล","kind":"character"},{"source":"Ember Gate","target":"ประตูถ่านเพลิง","kind":"place"}]`;
+  await withFakeGemini(`บทที่ 1: ประตูถ่านเพลิง\n\n${reply1}`, async () => {
+    const r = await call('POST', '/translate', { text: ch1, seriesId: series.id });
+    assert.deepEqual(r.data.newTerms.map((t) => [t.source, t.status]), [['Kael', 'trial'], ['Ember Gate', 'trial']]);
+  });
+
+  // ผู้ใช้ลบ Ember Gate → ถูกปฏิเสธ
+  const ember = repo.listEntries(series.id).find((e) => e.source === 'Ember Gate');
+  await call('DELETE', `/glossary/${ember.id}`);
+
+  // ตอนที่ 2: Kael ถูกใช้ตรง → ยืนยันอัตโนมัติ · Gemini เสนอ Ember Gate อีก → ไม่ถูกจด
+  const ch2 = 'Kael returned to the Ember Gate at dawn.';
+  const reply2 = `“เคลกลับไปที่ประตูถ่านเพลิงตอนรุ่งสาง”\n${TERMS_MARKER}\n[{"source":"Ember Gate","target":"ประตูถ่านเพลิง","kind":"place"}]`;
+  await withFakeGemini(reply2, async () => {
+    const r = await call('POST', '/translate', { text: ch2, seriesId: series.id });
+    assert.equal(r.data.termsConfirmed, 1);
+    assert.deepEqual(r.data.newTerms, []);
+  });
+  assert.equal(repo.listEntries(series.id).find((e) => e.source === 'Kael').status, 'confirmed');
+
+  // ผู้ใช้ใส่ Ember Gate เอง → ยกเลิกการปฏิเสธ และเป็นคำของผู้ใช้
+  const added = await call('POST', `/series/${series.id}/glossary`, { source: 'Ember Gate', target: 'ประตูอัคคี' });
+  assert.deepEqual([added.data.origin, added.data.status], ['manual', 'confirmed']);
+  assert.deepEqual(repo.listRejected(series.id), []);
+});

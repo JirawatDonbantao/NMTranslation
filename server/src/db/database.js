@@ -57,5 +57,20 @@ const glossaryColumns = db.prepare('PRAGMA table_info(glossary_entries)').all().
 if (!glossaryColumns.includes('origin')) {
   db.exec("ALTER TABLE glossary_entries ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'");
 }
+// status = 'trial' (ระบบจดแล้วแต่ยังไม่พิสูจน์) | 'confirmed' (เจอซ้ำในตอนอื่นแล้วใช้ตรง หรือผู้ใช้ยืนยัน/ใส่เอง)
+if (!glossaryColumns.includes('status')) {
+  db.exec("ALTER TABLE glossary_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'");
+  db.exec("UPDATE glossary_entries SET status = 'trial' WHERE origin = 'auto'");
+}
+
+// คำที่ผู้ใช้ลบทิ้ง → ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก (เก็บเป็นตัวพิมพ์เล็ก)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS glossary_rejections (
+    series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    source_lower TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (series_id, source_lower)
+  )
+`);
 
 module.exports = db;

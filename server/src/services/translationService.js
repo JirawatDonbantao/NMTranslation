@@ -46,6 +46,7 @@ function buildResult(sourceText, translation, fromCache, glossaryEntries, newTer
     glossaryUsed: glossaryEntries.length,
     glossaryMissing: findMissingTerms(text, glossaryEntries),
     newTerms,
+    termsConfirmed: 0,
   };
 }
 
@@ -77,16 +78,24 @@ async function translateChapter(input, onChunk) {
 
   const result = buildResult(text, rawTranslation, false, context.glossaryEntries, []);
 
-  // Glossary อัตโนมัติ: ตรวจศัพท์ที่ Gemini เสนอ แล้วบันทึกเฉพาะคำใหม่
   if (series) {
+    // ชั้นที่ 2: ศัพท์ "ทดลอง" ที่บทนี้ใช้ตรงตาม Glossary (บทใหม่ ไม่ใช่แคช) → ยืนยันอัตโนมัติ
+    const missing = new Set(result.glossaryMissing.map((m) => m.source));
+    const provenIds = context.glossaryEntries
+      .filter((e) => e.status === 'trial' && !missing.has(e.source))
+      .map((e) => e.id);
+    result.termsConfirmed = glossaryRepo.confirmEntries(provenIds);
+
+    // Glossary อัตโนมัติ: ตรวจศัพท์ที่ Gemini เสนอ (ชั้นที่ 1 + 3) แล้วบันทึกเฉพาะคำใหม่เป็น "ทดลอง"
     const candidates = validateNewTerms(parseTermsJson(termsRaw), {
       sourceText: text,
       translation: result.translation,
       existingSources: context.allEntries.map((e) => e.source),
+      rejectedSources: glossaryRepo.listRejected(series.id),
     });
     result.newTerms = glossaryRepo.addAutoEntries(series.id, candidates);
     if (termsRaw === null) console.log('ℹ️ Gemini ไม่ได้ส่งรายการศัพท์มา');
-    else console.log(`📝 จดศัพท์ใหม่ ${result.newTerms.length} คำ`);
+    else console.log(`📝 จดศัพท์ใหม่ ${result.newTerms.length} คำ · ยืนยันอัตโนมัติ ${result.termsConfirmed} คำ`);
   }
 
   saveTranslation(text, profile, context.contextHash, result.translation);

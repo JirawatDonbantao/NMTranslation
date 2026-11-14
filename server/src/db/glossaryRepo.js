@@ -35,7 +35,7 @@ function deleteSeries(id) {
 }
 
 // ---------- ศัพท์ (glossary entries) ----------
-const ENTRY_COLUMNS = 'id, series_id AS seriesId, source, target, kind, note, origin';
+const ENTRY_COLUMNS = 'id, series_id AS seriesId, source, target, kind, note, origin, status';
 
 function listEntries(seriesId) {
   return db
@@ -47,19 +47,37 @@ function getEntry(id) {
   return db.prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE id = ?`).get(id) || null;
 }
 
-// เพิ่มศัพท์ที่ผู้ใช้ใส่เอง ถ้าคำต้นฉบับนี้มีอยู่แล้วในเรื่องเดียวกัน ให้แทนที่คำแปล/ประเภท/โน้ต (upsert)
-// และนับเป็น manual (ถ้าผู้ใช้แก้คำที่ระบบจดไว้ คำนั้นจะกลายเป็นของผู้ใช้)
-const upsertStatement = db.prepare(
-  `INSERT INTO glossary_entries (series_id, source, target, kind, note, origin)
-   VALUES (@seriesId, @source, @target, @kind, @note, 'manual')
-   ON CONFLICT (series_id, source) DO UPDATE SET
-     target = excluded.target, kind = excluded.kind, note = excluded.note, origin = 'manual'`
+// ---------- คำที่ผู้ใช้ปฏิเสธ (ลบทิ้ง) ----------
+const rejectStatement = db.prepare(
+  'INSERT OR IGNORE INTO glossary_rejections (series_id, source_lower) VALUES (?, ?)'
 );
+const unrejectStatement = db.prepare('DELETE FROM glossary_rejections WHERE series_id = ? AND source_lower = ?');
 
-// ศัพท์ที่ระบบจดจากการแปล: เพิ่มเฉพาะคำใหม่ ไม่เขียนทับคำที่มีอยู่แล้วเด็ดขาด
+function listRejected(seriesId) {
+  return db
+    .prepare('SELECT source_lower FROM glossary_rejections WHERE series_id = ?')
+    .all(seriesId)
+    .map((r) => r.source_lower);
+}
+
+// เพิ่มศัพท์ที่ผู้ใช้ใส่เอง ถ้าคำต้นฉบับนี้มีอยู่แล้วในเรื่องเดียวกัน ให้แทนที่คำแปล/ประเภท/โน้ต (upsert)
+// คำของผู้ใช้ = manual + confirmed เสมอ และถ้าเคยปฏิเสธคำนี้ไว้ ให้ยกเลิกการปฏิเสธ
+const upsertStatement = db.prepare(
+  `INSERT INTO glossary_entries (series_id, source, target, kind, note, origin, status)
+   VALUES (@seriesId, @source, @target, @kind, @note, 'manual', 'confirmed')
+   ON CONFLICT (series_id, source) DO UPDATE SET
+     target = excluded.target, kind = excluded.kind, note = excluded.note,
+     origin = 'manual', status = 'confirmed'`
+);
+const upsertOne = (seriesId, entry) => {
+  upsertStatement.run({ seriesId, note: '', kind: 'term', ...entry });
+  unrejectStatement.run(seriesId, entry.source.toLowerCase());
+};
+
+// ศัพท์ที่ระบบจดจากการแปล: เพิ่มเฉพาะคำใหม่ เริ่มเป็น "ทดลอง" ไม่เขียนทับคำที่มีอยู่แล้วเด็ดขาด
 const insertAutoStatement = db.prepare(
-  `INSERT OR IGNORE INTO glossary_entries (series_id, source, target, kind, note, origin)
-   VALUES (@seriesId, @source, @target, @kind, @note, 'auto')`
+  `INSERT OR IGNORE INTO glossary_entries (series_id, source, target, kind, note, origin, status)
+   VALUES (@seriesId, @source, @target, @kind, @note, 'auto', 'trial')`
 );
 const insertAutoMany = db.transaction((seriesId, entries) => {
   const saved = [];
@@ -75,16 +93,23 @@ function addAutoEntries(seriesId, entries) {
   return insertAutoMany(seriesId, entries);
 }
 
-function upsertEntry(seriesId, { source, target, kind = 'term', note = '' }) {
-  upsertStatement.run({ seriesId, source, target, kind, note });
+// ชั้นที่ 2: ศัพท์ "ทดลอง" ที่ถูกใช้ตรงในการแปลตอนอื่น → ยืนยันอัตโนมัติ คืนจำนวนที่ยืนยัน
+function confirmEntries(ids) {
+  if (!ids.length) return 0;
+  const statement = db.prepare("UPDATE glossary_entries SET status = 'confirmed' WHERE id = ? AND status = 'trial'");
+  return db.transaction(() => ids.reduce((count, id) => count + statement.run(id).changes, 0))();
+}
+
+function upsertEntry(seriesId, entry) {
+  db.transaction(() => upsertOne(seriesId, entry))();
   return db
     .prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? AND source = ?`)
-    .get(seriesId, source);
+    .get(seriesId, entry.source);
 }
 
 // นำเข้าทีละหลายคำในธุรกรรมเดียว (ทั้งหมดสำเร็จ หรือไม่บันทึกเลย)
 const upsertMany = db.transaction((seriesId, entries) => {
-  for (const entry of entries) upsertStatement.run({ seriesId, note: '', kind: 'term', ...entry });
+  for (const entry of entries) upsertOne(seriesId, entry);
   return entries.length;
 });
 
@@ -92,16 +117,26 @@ function importEntries(seriesId, entries) {
   return upsertMany(seriesId, entries);
 }
 
+// ผู้ใช้แก้หรือกดยืนยัน → กลายเป็นคำของผู้ใช้ (manual + confirmed) ระบบไม่แตะอีก
 function updateEntry(id, { source, target, kind, note }) {
   db.prepare(
     `UPDATE glossary_entries SET source = COALESCE(?, source), target = COALESCE(?, target),
-     kind = COALESCE(?, kind), note = COALESCE(?, note), origin = 'manual' WHERE id = ?`
+     kind = COALESCE(?, kind), note = COALESCE(?, note), origin = 'manual', status = 'confirmed' WHERE id = ?`
   ).run(source ?? null, target ?? null, kind ?? null, note ?? null, id);
   return getEntry(id);
 }
 
+// ชั้นที่ 3: ลบ = ปฏิเสธ ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก
+const deleteAndReject = db.transaction((entry) => {
+  db.prepare('DELETE FROM glossary_entries WHERE id = ?').run(entry.id);
+  rejectStatement.run(entry.seriesId, entry.source.toLowerCase());
+});
+
 function deleteEntry(id) {
-  return db.prepare('DELETE FROM glossary_entries WHERE id = ?').run(id).changes > 0;
+  const entry = getEntry(id);
+  if (!entry) return false;
+  deleteAndReject(entry);
+  return true;
 }
 
 module.exports = {
@@ -115,6 +150,8 @@ module.exports = {
   upsertEntry,
   importEntries,
   addAutoEntries,
+  confirmEntries,
+  listRejected,
   updateEntry,
   deleteEntry,
 };

@@ -21,6 +21,7 @@ function App() {
   const [glossaryMissing, setGlossaryMissing] = useState([])
   // ศัพท์ที่ระบบจดให้อัตโนมัติจากการแปลรอบล่าสุด
   const [newTerms, setNewTerms] = useState([])
+  const [termsConfirmed, setTermsConfirmed] = useState(0)
   // เวลาเริ่มแปล (null = ไม่ได้แปลอยู่) กับเวลาปัจจุบัน ใช้ทำนาฬิกานับขึ้นระหว่างรอ
   const [startedAt, setStartedAt] = useState(null)
   const [now, setNow] = useState(0)
@@ -63,6 +64,7 @@ function App() {
     setGlossaryUsed(0)
     setGlossaryMissing([])
     setNewTerms([])
+    setTermsConfirmed(0)
     setStartedAt(start)
     setNow(start)
 
@@ -78,6 +80,7 @@ function App() {
       setGlossaryUsed(data.glossaryUsed ?? 0)
       setGlossaryMissing(Array.isArray(data.glossaryMissing) ? data.glossaryMissing : [])
       setNewTerms(Array.isArray(data.newTerms) ? data.newTerms : [])
+      setTermsConfirmed(data.termsConfirmed ?? 0)
       setElapsedMs(performance.now() - start)
       if (data.newTerms?.length) loadSeries() // จำนวนคำในเมนูเรื่องเปลี่ยน
     } catch (error) {
@@ -219,6 +222,9 @@ function App() {
                   · ใช้ Glossary {glossaryUsed} คำ
                   {glossaryMissing.length === 0 && ' ครบทุกคำ'}
                 </span>
+              )}
+              {termsConfirmed > 0 && (
+                <span className="ml-2 text-emerald-300">· ยืนยันศัพท์ทดลองอัตโนมัติ {termsConfirmed} คำ</span>
               )}
             </p>
           )}
