@@ -74,9 +74,70 @@ function findLeftovers(text) {
   return [...found.values()].sort((a, b) => a.line - b.line).slice(0, MAX_WARNINGS);
 }
 
-function postprocessTranslation(text) {
+// ---------- เติม ? คืน ----------
+// Gemini ชอบตัด ? ทิ้ง (ภาษาไทยทางการไม่ใช้ ?) แต่นิยายแปลบนเว็บใส่กันปกติ
+// วิธี: จับคู่ย่อหน้าต้นฉบับ ↔ คำแปลตามลำดับ (prompt บังคับให้จำนวนย่อหน้าตรงกัน)
+//      แล้วจับคู่บทพูด “...” และความคิด *...* ในย่อหน้าเดียวกันตามลำดับ
+//      ถ้าฝั่งต้นฉบับลงท้ายด้วย ? แต่ฝั่งคำแปลไม่มี → เติม ? ให้
+// ถ้าจับคู่ไม่ได้แน่ๆ (จำนวนย่อหน้าหรือจำนวนบทพูดไม่เท่ากัน) จะไม่แตะ เพื่อกันใส่ผิดที่
+const SEGMENT_KINDS = [
+  { source: /"([^"\n]*)"|“([^”\n]*)”/g, target: /“([^”\n]*)”/g, close: '”' }, // บทพูด
+  { source: /\*([^*\n]+)\*/g, target: /\*([^*\n]+)\*/g, close: '*' }, // ความคิดในใจ
+];
+const endsWithQuestion = (s) => /\?(?:[!?]|\.{3}|…)*\s*$/.test(s);
+// คำแปลที่ลงท้ายด้วยเครื่องหมายอื่นอยู่แล้ว (! ? ... — ) ไม่เติม กันได้ "...?" แปลกๆ
+const canAppend = (s) => /[^\s?!.…—–\-]\s*$/.test(s);
+
+function segmentsOf(line, regex) {
+  return [...line.matchAll(regex)].map((m) => m[1] ?? m[2] ?? '');
+}
+
+function restoreQuestionMarks(sourceText, translation) {
+  if (!sourceText) return { text: translation, restored: 0 };
+  const sourceLines = sourceText.split(/\r?\n/).filter((l) => l.trim());
+  const lines = translation.split('\n');
+  const contentIndexes = lines.map((l, i) => (l.trim() ? i : -1)).filter((i) => i !== -1);
+  if (sourceLines.length !== contentIndexes.length) return { text: translation, restored: 0 };
+
+  let restored = 0;
+  contentIndexes.forEach((lineIndex, pairIndex) => {
+    const source = sourceLines[pairIndex];
+    let line = lines[lineIndex];
+    if (line.trimStart().startsWith('[')) return; // ข้อความระบบ ไม่แตะ
+    let hadSegments = false;
+
+    for (const kind of SEGMENT_KINDS) {
+      const sourceSegments = segmentsOf(source, kind.source);
+      const targetSegments = segmentsOf(line, kind.target);
+      if (sourceSegments.length || targetSegments.length) hadSegments = true;
+      if (!sourceSegments.length || sourceSegments.length !== targetSegments.length) continue;
+
+      let i = 0;
+      line = line.replace(kind.target, (whole, inner) => {
+        const index = i++;
+        if (endsWithQuestion(sourceSegments[index]) && canAppend(inner)) {
+          restored += 1;
+          return whole.slice(0, -kind.close.length) + '?' + kind.close;
+        }
+        return whole;
+      });
+    }
+
+    // ย่อหน้าบรรยายที่เป็นคำถามทั้งย่อหน้า (ไม่มีบทพูด)
+    if (!hadSegments && endsWithQuestion(source) && canAppend(line)) {
+      line = line.replace(/\s*$/, '?');
+      restored += 1;
+    }
+    lines[lineIndex] = line;
+  });
+  return { text: lines.join('\n'), restored };
+}
+
+// sourceText (ถ้าส่งมา) ใช้เติม ? คืนตามต้นฉบับ
+function postprocessTranslation(text, sourceText = '') {
   const normalized = removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(text)));
-  return { text: normalized, leftovers: findLeftovers(normalized) };
+  const { text: withQuestions, restored } = restoreQuestionMarks(sourceText, normalized);
+  return { text: withQuestions, leftovers: findLeftovers(withQuestions), questionMarksRestored: restored };
 }
 
 module.exports = {
@@ -84,5 +145,6 @@ module.exports = {
   normalizeSingleQuotes,
   removeColonBeforeDialogue,
   findLeftovers,
+  restoreQuestionMarks,
   postprocessTranslation,
 };

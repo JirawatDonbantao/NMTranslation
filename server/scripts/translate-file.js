@@ -19,7 +19,7 @@ async function main() {
   const text = fs.readFileSync(input, 'utf8');
   const start = Date.now();
   // ผ่าน postprocess เหมือนในเว็บ (เครื่องหมายคำพูด + ตัวตรวจคำหลุด)
-  const { text: translation, leftovers } = postprocessTranslation(await translateText(text, profile));
+  const { text: translation, leftovers } = postprocessTranslation(await translateText(text, profile), text);
   fs.writeFileSync(output, translation, 'utf8');
   if (leftovers.length) {
     console.log('คำที่อาจยังไม่ได้แปล:', leftovers.map((l) => `${l.text} (บรรทัด ${l.line})`).join(', '));

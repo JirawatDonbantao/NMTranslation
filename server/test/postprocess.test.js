@@ -56,3 +56,41 @@ test('ลบ : ท้ายบรรทัดบรรยายที่ตา�
   assert.equal(removeColonBeforeDialogue('รายการ:\n- หนึ่ง'), 'รายการ:\n- หนึ่ง');
   assert.equal(removeColonBeforeDialogue('[เป้าหมาย:\n“x”'), '[เป้าหมาย:\n“x”');
 });
+
+// ---------- เติม ? คืน ----------
+const { restoreQuestionMarks } = require('../src/utils/postprocess');
+
+test('เติม ? ให้บทพูดที่ต้นฉบับเป็นคำถาม (จับคู่ตามลำดับในย่อหน้า)', () => {
+  const source = '"Are you lost, boy?"\n\n"Hey! I\'m talking to you!" he said. "Who are you?"';
+  const translation = '“หลงทางเหรอไอ้หนู”\n\n“เฮ้ย! ฉันพูดกับแกอยู่นะ!” เขาว่า “แกเป็นใคร”';
+  const result = restoreQuestionMarks(source, translation);
+  assert.equal(result.text, '“หลงทางเหรอไอ้หนู?”\n\n“เฮ้ย! ฉันพูดกับแกอยู่นะ!” เขาว่า “แกเป็นใคร?”');
+  assert.equal(result.restored, 2);
+});
+
+test('ไม่เติมซ้ำ และไม่เติมหลัง ! ... —', () => {
+  const source = '"Really?"\n"What?!"\n"Wait...?"\n"You—?"';
+  const translation = '“จริงเหรอ?”\n“อะไรนะ!”\n“เดี๋ยว...”\n“แก—”';
+  assert.equal(restoreQuestionMarks(source, translation).restored, 0);
+});
+
+test('เติมในความคิด *...* และย่อหน้าบรรยายที่เป็นคำถาม แต่ไม่แตะข้อความระบบ', () => {
+  const source = '*Why me?* she thought.\nWas it real?\n[Continue?]';
+  const translation = '*ทำไมต้องเป็นฉัน* เธอคิด\nมันเป็นเรื่องจริงหรือเปล่า\n[ดำเนินการต่อ]';
+  assert.equal(
+    restoreQuestionMarks(source, translation).text,
+    '*ทำไมต้องเป็นฉัน?* เธอคิด\nมันเป็นเรื่องจริงหรือเปล่า?\n[ดำเนินการต่อ]'
+  );
+});
+
+test('จำนวนย่อหน้าหรือจำนวนบทพูดไม่เท่ากัน → ไม่แตะเลย', () => {
+  assert.equal(restoreQuestionMarks('"A?"\n"B?"', '“เอ”').restored, 0);
+  assert.equal(restoreQuestionMarks('"A?" "B?"', '“เอ บี”').restored, 0);
+  assert.equal(restoreQuestionMarks('', '“เอ”').restored, 0);
+});
+
+test('postprocessTranslation ใช้ต้นฉบับเติม ? ได้ (ทำหลังแปลง " เป็น “ ”)', () => {
+  const { text, questionMarksRestored } = postprocessTranslation('"ใครน่ะ"', '"Who is it?"');
+  assert.equal(text, '“ใครน่ะ?”');
+  assert.equal(questionMarksRestored, 1);
+});

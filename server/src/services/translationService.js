@@ -36,12 +36,13 @@ function buildContext({ text, profile, series }) {
   return { allEntries, glossaryEntries, systemInstruction, contextHash: gemini.contextHashFor(systemInstruction) };
 }
 
-function buildResult(translation, fromCache, glossaryEntries, newTerms) {
-  const { text, leftovers } = postprocessTranslation(translation);
+function buildResult(sourceText, translation, fromCache, glossaryEntries, newTerms) {
+  const { text, leftovers, questionMarksRestored } = postprocessTranslation(translation, sourceText);
   return {
     translation: text,
     fromCache,
     leftovers,
+    questionMarksRestored,
     glossaryUsed: glossaryEntries.length,
     glossaryMissing: findMissingTerms(text, glossaryEntries),
     newTerms,
@@ -56,7 +57,7 @@ async function translateChapter(input, onChunk) {
   const cached = getCached(text, profile, context.contextHash);
   if (cached !== null) {
     console.log('✅ ดึงจาก Cache');
-    return buildResult(cached, true, context.glossaryEntries, []);
+    return buildResult(text, cached, true, context.glossaryEntries, []);
   }
 
   console.log(`🔄 ยิง Gemini ใหม่ (Glossary ${context.glossaryEntries.length} คำ${series ? ', จดศัพท์ใหม่' : ''})`);
@@ -74,7 +75,7 @@ async function translateChapter(input, onChunk) {
   const { rest, translation: rawTranslation, termsRaw } = splitter.finish();
   if (onChunk && rest) onChunk(rest);
 
-  const result = buildResult(rawTranslation, false, context.glossaryEntries, []);
+  const result = buildResult(text, rawTranslation, false, context.glossaryEntries, []);
 
   // Glossary อัตโนมัติ: ตรวจศัพท์ที่ Gemini เสนอ แล้วบันทึกเฉพาะคำใหม่
   if (series) {
