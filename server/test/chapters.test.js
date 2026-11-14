@@ -1,7 +1,7 @@
 // ตัวแยกตอน + จับคู่ย่อหน้า + แนวเรื่องใน prompt (offline ไม่แตะ DB)
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { splitText, splitItems, titleOf, chapterNumberOf } = require('../src/utils/chapters');
+const { splitText, splitItems, titleOf, translatedTitleOf, chapterNumberOf } = require('../src/utils/chapters');
 const { alignParagraphs, splitParagraphs } = require('../src/utils/paragraphs');
 const { buildGlossaryBlock } = require('../src/services/glossary');
 
@@ -25,6 +25,12 @@ test('ชื่อตอน: บรรทัดแรกที่เหมือ
   assert.equal(titleOf('Chapter 1: Nightmare Begins\n\nA frail-looking young man...'), 'Chapter 1: Nightmare Begins');
   assert.equal(titleOf('The Nightmare Spell\n\n[This chapter...]'), 'The Nightmare Spell');
   assert.equal(titleOf('He walked in. It was cold.\nMore.', 'ตอนพิเศษ.txt'), 'ตอนพิเศษ');
+});
+
+test('ชื่อตอนไทย: บรรทัดแรกของคำแปล เฉพาะเมื่อต้นฉบับขึ้นต้นด้วยหัวตอน', () => {
+  assert.equal(translatedTitleOf('Chapter 2: Road\n\nText.', 'บทที่ 2: ถนน\n\nข้อความ'), 'บทที่ 2: ถนน');
+  assert.equal(translatedTitleOf('He walked in. It was cold.\nMore.', 'เขาเดินเข้ามา\nต่อ'), null);
+  assert.equal(translatedTitleOf('Chapter 2\nA', 'เขาเดินเข้ามาแล้วพูดว่า “ไป”'), null);
 });
 
 test('เลขตอนจากชื่อไฟล์/หัวตอน', () => {

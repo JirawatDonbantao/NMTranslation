@@ -1,0 +1,339 @@
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { apiRequest, streamTranslate } from '../api'
+import GlossaryPanel from '../GlossaryPanel'
+import { refreshQuota } from '../lib/quota'
+
+// หน้าแปลด่วน (โหมดนักแปล): วางข้อความ → แปล · ถ้าเลือกเรื่องไว้ คำแปลจะถูกเก็บเป็นตอนของเรื่องนั้นด้วย
+function TranslatePage() {
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [inputText, setInputText] = useState('')
+  const [translation, setTranslation] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [profile, setProfile] = useState('novel')
+  const [elapsedMs, setElapsedMs] = useState(null)
+  const [fromCache, setFromCache] = useState(false)
+  // คำ/อักษรต้นฉบับที่หลุดมาในคำแปล (server ตรวจให้) [{ type, text, line, count }]
+  const [leftovers, setLeftovers] = useState([])
+  // Glossary: รายชื่อเรื่อง, เรื่องที่เลือก (null = ไม่ใช้ Glossary), ผลการใช้ศัพท์ของรอบล่าสุด
+  const [seriesList, setSeriesList] = useState([])
+  const [seriesId, setSeriesId] = useState(null)
+  const [showGlossary, setShowGlossary] = useState(false)
+  const [glossaryUsed, setGlossaryUsed] = useState(0)
+  const [glossaryMissing, setGlossaryMissing] = useState([])
+  // ศัพท์ที่ระบบจดให้อัตโนมัติจากการแปลรอบล่าสุด
+  const [newTerms, setNewTerms] = useState([])
+  const [termsConfirmed, setTermsConfirmed] = useState(0)
+  // โมเดลที่แปลรอบล่าสุด { id, label, fallback } และตัวนับไว้สั่งให้ป้ายโควตาโหลดใหม่
+  const [usedModel, setUsedModel] = useState(null)
+  // ตัวยกเลิกของการแปลที่กำลังทำอยู่
+  const abortRef = useRef(null)
+  // เวลาเริ่มแปล (null = ไม่ได้แปลอยู่) กับเวลาปัจจุบัน ใช้ทำนาฬิกานับขึ้นระหว่างรอ
+  const [startedAt, setStartedAt] = useState(null)
+  const [now, setNow] = useState(0)
+
+  // ระหว่างแปล อัปเดต now ทุก 0.1 วินาที แล้วหยุดเมื่อแปลเสร็จ (cleanup)
+  useEffect(() => {
+    if (startedAt === null) return
+    const timerId = setInterval(() => setNow(performance.now()), 100)
+    return () => clearInterval(timerId)
+  }, [startedAt])
+
+  const loadSeries = useCallback(async () => {
+    setSeriesList(await apiRequest('/series'))
+  }, [])
+
+  // ตอนเปิดหน้า: เช็ก server และโหลดรายชื่อเรื่อง
+  useEffect(() => {
+    apiRequest('/hello')
+      .then(() => loadSeries())
+      .catch((error) => {
+        console.error('เชื่อมต่อ server ไม่ได้:', error)
+        setMessage('เชื่อมต่อ server ไม่ได้ (เปิด server แล้วกด refresh)')
+      })
+  }, [loadSeries])
+
+  const selectedSeries = seriesList.find((s) => s.id === seriesId) ?? null
+
+  const handleTranslate = async () => {
+    const start = performance.now()
+    setLoading(true)
+    setError('')
+    // ล้างผลรอบก่อนทันที ไม่ให้คำแปลเก่าและปุ่ม Export ค้างระหว่างรอ
+    setTranslation('')
+    setElapsedMs(null)
+    setFromCache(false)
+    setLeftovers([])
+    setGlossaryUsed(0)
+    setGlossaryMissing([])
+    setNewTerms([])
+    setTermsConfirmed(0)
+    setUsedModel(null)
+    setStartedAt(start)
+    setNow(start)
+
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    try {
+      // คำแปลทยอยขึ้นจอระหว่างรอ แล้วแทนด้วยฉบับสุดท้าย (ผ่านการจัดเครื่องหมายแล้ว) ตอนจบ
+      const data = await streamTranslate({ text: inputText, profile, seriesId }, (piece) =>
+        setTranslation((previous) => previous + piece),
+        controller.signal
+      )
+
+      setTranslation(data.translation)
+      setFromCache(data.fromCache === true)
+      setLeftovers(Array.isArray(data.leftovers) ? data.leftovers : [])
+      setGlossaryUsed(data.glossaryUsed ?? 0)
+      setGlossaryMissing(Array.isArray(data.glossaryMissing) ? data.glossaryMissing : [])
+      setNewTerms(Array.isArray(data.newTerms) ? data.newTerms : [])
+      setTermsConfirmed(data.termsConfirmed ?? 0)
+      setUsedModel(data.model ?? null)
+      setElapsedMs(performance.now() - start)
+      if (data.newTerms?.length) loadSeries() // จำนวนคำในเมนูเรื่องเปลี่ยน
+    } catch (error) {
+      setTranslation('')
+      if (error.name === 'AbortError') {
+        setError('ยกเลิกการแปลแล้ว')
+      } else {
+        console.error('แปลไม่สำเร็จ:', error)
+        setError(error.message || 'เกิดข้อผิดพลาดในการแปล')
+      }
+    } finally {
+      abortRef.current = null
+      setLoading(false)
+      setStartedAt(null)
+      refreshQuota() // ใช้โควตาไปแล้ว (หรือไม่) → อัปเดตป้าย
+    }
+  }
+
+  const handleCancel = () => abortRef.current?.abort()
+
+  // ไม่เอาศัพท์ที่ระบบจดให้ → ลบออกจาก Glossary ของเรื่อง
+  const handleRemoveNewTerm = async (term) => {
+    try {
+      await apiRequest(`/glossary/${term.id}`, { method: 'DELETE' })
+      setNewTerms((terms) => terms.filter((t) => t.id !== term.id))
+      loadSeries()
+    } catch (error) {
+      setError(error.message)
+    }
+  }
+
+  const handleFileUpload = (e) => {
+    const file = e.target.files[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      setInputText(event.target.result)
+    }
+    reader.readAsText(file)
+  }
+
+  const handleExport = () => {
+    const blob = new Blob([translation], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'translation.txt'
+    link.click()
+
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <header className="mb-6">
+        <h1 className="text-xl font-semibold">แปลด่วน</h1>
+        <p className="text-sm text-text-muted">
+          วางข้อความแล้วแปลทันที · เลือกเรื่องไว้ = ใช้ศัพท์ของเรื่องนั้น และเก็บคำแปลเป็นตอนของเรื่องให้ด้วย
+        </p>
+        {message && <p className="mt-1 text-sm text-danger">{message}</p>}
+      </header>
+
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <input
+          type="file"
+          accept=".txt"
+          onChange={handleFileUpload}
+          className="text-sm text-text-muted file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-text hover:file:bg-border"
+        />
+
+        <select
+          value={profile}
+          onChange={(e) => setProfile(e.target.value)}
+          className="rounded-md border border-border bg-surface px-3 py-1.5 text-text"
+        >
+          <option value="novel">นิยาย</option>
+          <option value="manga">มังงะ</option>
+          <option value="manhwa">มังฮวา</option>
+        </select>
+
+        <label className="flex items-center gap-2 text-sm text-text-muted">
+          เรื่อง
+          <select
+            value={seriesId ?? ''}
+            onChange={(e) => setSeriesId(e.target.value ? Number(e.target.value) : null)}
+            className="rounded-md border border-border bg-surface px-3 py-1.5 text-base text-text"
+          >
+            <option value="">ไม่ระบุ (ไม่ใช้ Glossary)</option>
+            {seriesList.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.entryCount} คำ)
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <button
+          type="button"
+          onClick={() => setShowGlossary(!showGlossary)}
+          className="cursor-pointer rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-2"
+        >
+          {showGlossary ? 'ซ่อน Glossary' : 'จัดการ Glossary'}
+        </button>
+      </div>
+
+      {showGlossary && (
+        <GlossaryPanel
+          seriesList={seriesList}
+          series={selectedSeries}
+          onChanged={loadSeries}
+          onSelectSeries={setSeriesId}
+        />
+      )}
+
+      <textarea
+        value={inputText}
+        onChange={(e) => setInputText(e.target.value)}
+        placeholder="พิมพ์ข้อความที่จะแปล..."
+        className="h-56 w-full rounded-lg border border-border bg-surface p-3 text-text placeholder:text-text-muted/70 focus:border-translator focus:outline-none"
+      />
+
+      <div className="mt-4">
+        <button
+          onClick={handleTranslate}
+          disabled={loading || !inputText.trim()}
+          className="cursor-pointer rounded-md bg-translator px-5 py-2 font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {loading ? 'กำลังแปล...' : 'แปล'}
+        </button>
+        {startedAt !== null && (
+          <>
+            <span className="ml-3 text-sm text-text-muted">
+              ผ่านไป {((now - startedAt) / 1000).toFixed(1)} วินาที
+            </span>
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="ml-3 cursor-pointer rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-2"
+            >
+              ยกเลิก
+            </button>
+          </>
+        )}
+      </div>
+
+      {error && <p className="mt-4 text-danger">{error}</p>}
+
+      {translation && (
+        <section className="mt-6">
+          {elapsedMs !== null && (
+            <p className="mb-2 text-sm text-text-muted">
+              แปลเสร็จใน {(elapsedMs / 1000).toFixed(1)} วินาที
+              {fromCache && <span className="ml-1 text-brand">(จากแคช)</span>}
+              {usedModel && (
+                <span className={`ml-2 ${usedModel.fallback ? 'text-text' : 'text-text-muted'}`}>
+                  · {usedModel.label}
+                  {usedModel.fallback && ' (โมเดลสำรอง: ตัวหลักโควตาหมดหรือไม่ว่าง)'}
+                </span>
+              )}
+              {glossaryUsed > 0 && (
+                <span className="ml-2 text-translator">
+                  · ใช้ Glossary {glossaryUsed} คำ
+                  {glossaryMissing.length === 0 && ' ครบทุกคำ'}
+                </span>
+              )}
+              {termsConfirmed > 0 && (
+                <span className="ml-2 text-brand">· ยืนยันศัพท์ทดลองอัตโนมัติ {termsConfirmed} คำ</span>
+              )}
+            </p>
+          )}
+          {glossaryMissing.length > 0 && (
+            <div className="mb-3 rounded-lg border border-accent/60 bg-accent-soft p-3 text-sm text-text">
+              <p className="font-medium">Gemini ไม่ได้ใช้ศัพท์ตาม Glossary {glossaryMissing.length} คำ</p>
+              <ul className="mt-1 list-inside list-disc text-text-muted">
+                {glossaryMissing.map((item) => (
+                  <li key={item.source}>
+                    <span className="font-mono">{item.source}</span> → ควรเป็น “{item.target}”
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {leftovers.length > 0 && (
+            <div className="mb-3 rounded-lg border border-accent/60 bg-accent-soft p-3 text-sm text-text">
+              <p className="font-medium">พบคำที่อาจยังไม่ได้แปล {leftovers.length} คำ (ตรวจดูก่อนอ่านต่อ)</p>
+              <ul className="mt-1 list-inside list-disc text-text-muted">
+                {leftovers.map((item) => (
+                  <li key={`${item.type}-${item.text}`}>
+                    <span className="font-mono">{item.text}</span>
+                    <span className="text-text-muted">
+                      {' '}({item.type}, บรรทัด {item.line}
+                      {item.count > 1 && `, ${item.count} ครั้ง`})
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {newTerms.length > 0 && (
+            <div className="mb-3 rounded-lg border border-translator/40 bg-translator-soft p-3 text-sm text-text">
+              <p className="font-medium">
+                จดศัพท์ใหม่ให้ {newTerms.length} คำ ตอนต่อไปของเรื่องนี้จะใช้คำเหล่านี้เสมอ
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {newTerms.map((term) => (
+                  <li key={term.id} className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-mono text-text">{term.source}</span>→
+                    <span className="font-medium text-text">{term.target}</span>
+                    {term.note && <span className="text-xs text-text-muted">({term.note})</span>}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveNewTerm(term)}
+                      className="cursor-pointer text-xs text-danger hover:underline"
+                    >
+                      ไม่เอาคำนี้
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs text-text-muted">อยากเปลี่ยนคำแปล แก้ได้ที่ "จัดการ Glossary"</p>
+            </div>
+          )}
+          {!loading && seriesId === null && (
+            <p className="mb-3 text-xs text-text-muted">
+              เคล็ดลับ: เลือกหรือสร้าง "เรื่อง" ก่อนแปล ระบบจะจำชื่อตัวละครและศัพท์ให้ตรงกันทุกตอนโดยอัตโนมัติ
+            </p>
+          )}
+          <p className="whitespace-pre-line rounded-lg border border-border bg-surface p-4 leading-relaxed">
+            {translation}
+          </p>
+          {!loading && (
+            <button
+              onClick={handleExport}
+              className="mt-3 cursor-pointer rounded-md border border-translator px-4 py-2 text-translator hover:bg-translator-soft"
+            >
+              ดาวน์โหลดคำแปล (.txt)
+            </button>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
+
+export default TranslatePage

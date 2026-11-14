@@ -1,8 +1,9 @@
 // ตอนของแต่ละเรื่อง (ตาราง chapters)
 const db = require('./database');
+const { translatedTitleOf } = require('../utils/chapters');
 
 // คอลัมน์สำหรับรายการตอน (ไม่ดึงข้อความยาว)
-const LIST_COLUMNS = `id, series_id AS seriesId, position, title, status, error, model,
+const LIST_COLUMNS = `id, series_id AS seriesId, position, title, title_th AS titleTh, status, error, model,
   translated_at AS translatedAt, read_at AS readAt, created_at AS createdAt,
   (ai_translation IS NOT NULL) AS hasTranslation, (edited_translation IS NOT NULL) AS hasEdit,
   LENGTH(source_text) AS sourceLength`;
@@ -103,11 +104,13 @@ function setStatus(id, status, error = null) {
   db.prepare('UPDATE chapters SET status = ?, error = ? WHERE id = ?').run(status, error, id);
 }
 
-// แปลเสร็จ: เก็บคำแปลของ AI (ไม่แตะฉบับที่ผู้ใช้แก้)
+// แปลเสร็จ: เก็บคำแปลของ AI (ไม่แตะฉบับที่ผู้ใช้แก้) + ชื่อตอนภาษาไทยจากบรรทัดแรก
 function saveTranslation(id, translation, model) {
+  const source = db.prepare('SELECT source_text AS text FROM chapters WHERE id = ?').get(id)?.text ?? '';
   db.prepare(
-    "UPDATE chapters SET status = 'done', error = NULL, ai_translation = ?, model = ?, translated_at = ? WHERE id = ?"
-  ).run(translation, model ?? null, Date.now(), id);
+    `UPDATE chapters SET status = 'done', error = NULL, ai_translation = ?, model = ?, translated_at = ?,
+       title_th = ? WHERE id = ?`
+  ).run(translation, model ?? null, Date.now(), translatedTitleOf(source, translation), id);
 }
 
 // ล้ม/ยกเลิก: ถ้าเคยแปลสำเร็จแล้ว ให้กลับเป็น done (คำแปลเดิมยังอยู่) ไม่งั้น failed/draft

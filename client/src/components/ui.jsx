@@ -1,0 +1,127 @@
+// ชิ้นส่วนหน้าเว็บที่ใช้ซ้ำ (ปุ่ม, ปก, ป้ายสถานะ, กล่องแจ้ง) — สีทั้งหมดมาจากโทเคนใน index.css
+import { AlertTriangle, CheckCircle2, Circle, Loader2, X } from 'lucide-react'
+import { ICON } from '../lib/styles'
+
+const BUTTON_VARIANTS = {
+  brand: 'bg-brand text-bg hover:opacity-90',
+  translator: 'bg-translator text-bg hover:opacity-90',
+  accent: 'bg-accent text-on-accent hover:opacity-90',
+  outline: 'border border-border bg-surface text-text hover:bg-surface-2',
+  ghost: 'text-text hover:bg-surface-2',
+  danger: 'border border-danger/40 text-danger hover:bg-danger-soft',
+}
+
+export function Button({ variant = 'outline', size = 'md', className = '', icon: Icon, children, ...props }) {
+  const sizes = { sm: 'min-h-9 px-3 text-sm', md: 'min-h-11 px-4', lg: 'min-h-12 px-5 text-lg' }
+  return (
+    <button
+      type="button"
+      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-md font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${sizes[size]} ${BUTTON_VARIANTS[variant]} ${className}`}
+      {...props}
+    >
+      {Icon && <Icon {...ICON} aria-hidden="true" />}
+      {children}
+    </button>
+  )
+}
+
+export function IconButton({ label, icon: Icon, className = '', ...props }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={`inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md text-text hover:bg-surface-2 ${className}`}
+      {...props}
+    >
+      <Icon {...ICON} aria-hidden="true" />
+    </button>
+  )
+}
+
+// ปกนิยาย: สีพื้นเรียบ + อักษรย่อ 2 ตัว (ไม่ใช้ภาพ)
+const COVER_COLORS = ['#1E7A5A', '#6B4FC8', '#9A6B12', '#B4372C', '#2F5D8A', '#5E5E58']
+function initialsOf(name) {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  if (words.length >= 2 && /^[A-Za-z]/.test(words[0])) return (words[0][0] + words[1][0]).toUpperCase()
+  return Array.from(name.trim()).slice(0, 2).join('').toUpperCase()
+}
+export function Cover({ series, className = 'size-16 text-xl' }) {
+  const color = COVER_COLORS[series.id % COVER_COLORS.length]
+  return (
+    <div
+      aria-hidden="true"
+      className={`flex shrink-0 items-center justify-center rounded-lg font-semibold text-white ${className}`}
+      style={{ backgroundColor: color }}
+    >
+      {initialsOf(series.name)}
+    </div>
+  )
+}
+
+// สถานะตอน: สี + ไอคอน + ข้อความเสมอ (ไม่ใช้สีอย่างเดียว)
+export function ChapterStatus({ chapter, mode }) {
+  if (chapter.status === 'translating') {
+    return <Status icon={Loader2} spin className="text-translator" text="กำลังแปล" />
+  }
+  if (mode === 'reader') {
+    return chapter.readAt ? (
+      <Status icon={CheckCircle2} className="text-text-muted" text="อ่านแล้ว" />
+    ) : (
+      <Status icon={Circle} className="text-brand" text="ยังไม่อ่าน" />
+    )
+  }
+  if (chapter.status === 'failed') return <Status icon={AlertTriangle} className="text-danger" text="แปลไม่สำเร็จ" />
+  if (chapter.hasTranslation) return <Status icon={CheckCircle2} className="text-brand" text="แปลแล้ว" />
+  return <Status icon={Circle} className="text-text-muted" text="ยังไม่แปล" />
+}
+
+function Status({ icon: Icon, text, className, spin }) {
+  return (
+    <span className={`inline-flex items-center gap-1 text-sm whitespace-nowrap ${className}`}>
+      <Icon size={16} strokeWidth={1.75} className={spin ? 'animate-spin' : ''} aria-hidden="true" />
+      {text}
+    </span>
+  )
+}
+
+export function Notice({ type = 'info', children, onClose }) {
+  const styles = {
+    info: 'border-border bg-surface-2 text-text',
+    ok: 'border-brand/40 bg-brand-soft text-text',
+    warn: 'border-accent/60 bg-accent-soft text-text',
+    error: 'border-danger/40 bg-danger-soft text-text',
+  }
+  return (
+    <div role={type === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2 rounded-md border p-3 text-sm ${styles[type]}`}>
+      <div className="min-w-0 flex-1">{children}</div>
+      {onClose && (
+        <button type="button" aria-label="ปิด" onClick={onClose} className="cursor-pointer text-text-muted hover:text-text">
+          <X size={16} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function Spinner({ text = 'กำลังโหลด...' }) {
+  return (
+    <p className="flex items-center gap-2 py-10 text-text-muted" role="status">
+      <Loader2 {...ICON} className="animate-spin" aria-hidden="true" /> {text}
+    </p>
+  )
+}
+
+export function Chip({ selected, onClick, children, tone = 'brand' }) {
+  const on = tone === 'translator' ? 'border-translator bg-translator-soft text-translator' : 'border-brand bg-brand-soft text-brand'
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={`min-h-9 cursor-pointer rounded-full border px-3 text-sm ${selected ? on : 'border-border bg-surface text-text-muted hover:bg-surface-2'}`}
+    >
+      {children}
+    </button>
+  )
+}

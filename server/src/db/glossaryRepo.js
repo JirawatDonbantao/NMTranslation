@@ -13,12 +13,12 @@ const parseGenres = (raw) => {
 // แถวจาก DB → object ที่ส่งให้หน้าเว็บ
 function toSeries(row) {
   if (!row) return null;
-  const { genresRaw, lastReadChapterId, lastReadPercent, lastReadTitle, lastReadPosition, ...rest } = row;
+  const { genresRaw, lastReadChapterId, lastReadPercent, lastReadTitle, lastReadPosition, lastReadAt, ...rest } = row;
   return {
     ...rest,
     genres: parseGenres(genresRaw),
     lastRead: lastReadChapterId
-      ? { chapterId: lastReadChapterId, percent: lastReadPercent, title: lastReadTitle, position: lastReadPosition }
+      ? { chapterId: lastReadChapterId, percent: lastReadPercent, title: lastReadTitle, position: lastReadPosition, at: lastReadAt }
       : null,
   };
 }
@@ -26,8 +26,8 @@ function toSeries(row) {
 // ตัวนับต่อเรื่อง: จำนวนศัพท์, ตอนทั้งหมด, แปลแล้ว, แปลแล้วยังไม่อ่าน, ล้ม, ศัพท์ทดลอง
 const SERIES_SELECT = `
   SELECT s.id, s.name, s.style_note AS styleNote, s.genres AS genresRaw,
-    s.last_read_chapter_id AS lastReadChapterId, s.last_read_percent AS lastReadPercent,
-    lc.title AS lastReadTitle, lc.position AS lastReadPosition,
+    s.last_read_chapter_id AS lastReadChapterId, s.last_read_percent AS lastReadPercent, s.last_read_at AS lastReadAt,
+    COALESCE(lc.title_th, lc.title) AS lastReadTitle, lc.position AS lastReadPosition,
     (SELECT COUNT(*) FROM glossary_entries g WHERE g.series_id = s.id) AS entryCount,
     (SELECT COUNT(*) FROM glossary_entries g WHERE g.series_id = s.id AND g.status = 'trial') AS trialCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id) AS chapterCount,
@@ -60,7 +60,12 @@ function updateSeries(id, { name, styleNote, genres }) {
 
 // จำตำแหน่งที่อ่านล่าสุดของเรื่อง (percent 0–1)
 function setLastRead(id, chapterId, percent) {
-  db.prepare('UPDATE series SET last_read_chapter_id = ?, last_read_percent = ? WHERE id = ?').run(chapterId, percent, id);
+  db.prepare('UPDATE series SET last_read_chapter_id = ?, last_read_percent = ?, last_read_at = ? WHERE id = ?').run(
+    chapterId,
+    percent,
+    Date.now(),
+    id
+  );
 }
 
 // ลบเรื่อง = ลบศัพท์ทั้งหมดของเรื่องนั้นด้วย (ON DELETE CASCADE)

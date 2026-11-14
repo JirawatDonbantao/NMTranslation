@@ -106,6 +106,7 @@ db.exec(`
 const seriesColumns = db.prepare('PRAGMA table_info(series)').all().map((c) => c.name);
 if (!seriesColumns.includes('genres')) db.exec("ALTER TABLE series ADD COLUMN genres TEXT NOT NULL DEFAULT '[]'");
 if (!seriesColumns.includes('last_read_chapter_id')) db.exec('ALTER TABLE series ADD COLUMN last_read_chapter_id INTEGER');
+if (!seriesColumns.includes('last_read_at')) db.exec('ALTER TABLE series ADD COLUMN last_read_at INTEGER');
 if (!seriesColumns.includes('last_read_percent')) db.exec('ALTER TABLE series ADD COLUMN last_read_percent REAL NOT NULL DEFAULT 0');
 
 // ตอน: เก็บทั้งต้นฉบับ คำแปลของ AI และคำแปลที่ผู้ใช้แก้ (แยกกัน ย้อนกลับได้)
@@ -133,6 +134,10 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_chapters_series_position ON chapters (series_id, position);
 `);
+
+// ชื่อตอนภาษาไทย (บรรทัดแรกของคำแปล) ไว้แสดงให้นักอ่าน
+const chapterColumns = db.prepare('PRAGMA table_info(chapters)').all().map((c) => c.name);
+if (!chapterColumns.includes('title_th')) db.exec('ALTER TABLE chapters ADD COLUMN title_th TEXT');
 
 // server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า
 db.exec(`

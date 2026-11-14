@@ -1,7 +1,113 @@
 @import "tailwindcss";
 
+/* โทเคนสีจากชุดออกแบบเฟส 2 (Content test/design-14พย/.../01-tokens/tailwind-v4-theme.css) */
+@theme {
+  --font-ui: "Noto Sans Thai", "IBM Plex Sans Thai", system-ui, sans-serif;
+  --font-reading: "Noto Serif Thai", serif;
+  --font-reading-sans: "Sarabun", sans-serif;
+
+  --color-bg: var(--nmt-bg);
+  --color-surface: var(--nmt-surface);
+  --color-surface-2: var(--nmt-surface-2);
+  --color-border: var(--nmt-border);
+  --color-text: var(--nmt-text);
+  --color-text-muted: var(--nmt-text-muted);
+
+  --color-brand: var(--nmt-green);
+  --color-brand-soft: var(--nmt-green-soft);
+  --color-translator: var(--nmt-purple);
+  --color-translator-soft: var(--nmt-purple-soft);
+  --color-accent: var(--nmt-yellow);
+  --color-accent-soft: var(--nmt-yellow-soft);
+  --color-on-accent: #141414;
+  --color-danger: var(--nmt-red);
+  --color-danger-soft: var(--nmt-red-soft);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --nmt-bg: #FAFAF7;
+  --nmt-surface: #FFFFFF;
+  --nmt-surface-2: #F0F0EC;
+  --nmt-border: #E2E2DC;
+  --nmt-text: #141414;
+  --nmt-text-muted: #5E5E58;
+  --nmt-green: #1E7A5A;
+  --nmt-green-soft: #E3F3EC;
+  --nmt-purple: #6B4FC8;
+  --nmt-purple-soft: #EEEAFB;
+  --nmt-yellow: #F5C518;
+  --nmt-yellow-soft: #FFF4C7;
+  --nmt-red: #B4372C;
+  --nmt-red-soft: #FBE5E2;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --nmt-bg: #121212;
+  --nmt-surface: #1C1C1E;
+  --nmt-surface-2: #262628;
+  --nmt-border: #3A3A3D;
+  --nmt-text: #EDEDEA;
+  --nmt-text-muted: #A6A6A0;
+  --nmt-green: #5FD0A0;
+  --nmt-green-soft: #173A2E;
+  --nmt-purple: #B9A6F6;
+  --nmt-purple-soft: #2C2546;
+  --nmt-yellow: #F5D45A;
+  --nmt-yellow-soft: #3A3216;
+  --nmt-red: #F2A097;
+  --nmt-red-soft: #3E201D;
+}
+
+/* ธีมที่ 3 "กระดาษ" — ใช้เฉพาะในห้องอ่าน */
+[data-theme="paper"] {
+  color-scheme: light;
+  --nmt-bg: #F4ECD8;
+  --nmt-surface: #EFE5CE;
+  --nmt-surface-2: #E6DAC0;
+  --nmt-border: #D5C7A9;
+  --nmt-text: #3A2E1F;
+  --nmt-text-muted: #665741;
+  --nmt-green: #1E7A5A;
+  --nmt-green-soft: #DFECE0;
+  --nmt-purple: #6B4FC8;
+  --nmt-purple-soft: #E6DFF0;
+  --nmt-yellow: #F5C518;
+  --nmt-yellow-soft: #F7E8B4;
+  --nmt-red: #B4372C;
+  --nmt-red-soft: #F2D7CE;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
-  background-color: #121212;
-  color: #e5e5e5;
+  min-height: 100dvh;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

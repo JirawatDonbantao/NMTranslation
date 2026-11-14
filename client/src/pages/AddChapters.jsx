@@ -1,0 +1,228 @@
+import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, ArrowLeft, Clock, FileText, Play, Save, Upload, X } from 'lucide-react'
+import { apiRequest } from '../api'
+import { Button, Notice, Spinner } from '../components/ui'
+import { formatNumber, inputClass, requestsFor } from '../lib/styles'
+import { timeTH } from '../lib/quota'
+import { navigate } from '../lib/router'
+
+// 08 เพิ่มตอน: ลากวางไฟล์ .txt หลายไฟล์ หรือวางข้อความยาว → ระบบแบ่งตอนให้ดูก่อน → บันทึก (แล้วแปลเลย/เก็บไว้ก่อน)
+function AddChapters({ seriesId }) {
+  const [series, setSeries] = useState(null)
+  const [quota, setQuota] = useState(null)
+  const [tab, setTab] = useState('files')
+  const [files, setFiles] = useState([]) // [{ name, text }]
+  const [pasted, setPasted] = useState('')
+  const [preview, setPreview] = useState(null) // [{ title, words, number, duplicate }]
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const inputRef = useRef(null)
+
+  useEffect(() => {
+    apiRequest(`/series/${seriesId}`).then(setSeries).catch((e) => setError(e.message))
+    apiRequest('/quota').then(setQuota).catch(() => setQuota(null))
+  }, [seriesId])
+
+  const items = tab === 'files' ? files : pasted.trim() ? [{ text: pasted }] : []
+
+  const runPreview = async (list) => {
+    if (!list.length) return setPreview(null)
+    setBusy(true)
+    setError('')
+    try {
+      const data = await apiRequest(`/series/${seriesId}/chapters`, { method: 'POST', body: { items: list, dryRun: true } })
+      setPreview(data.chapters)
+    } catch (err) {
+      setError(err.message)
+      setPreview(null)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const addFiles = async (fileList) => {
+    const picked = Array.from(fileList).filter((f) => /\.(txt|md)$/i.test(f.name) || f.type.startsWith('text/'))
+    if (!picked.length) return setError('รับเฉพาะไฟล์ข้อความ (.txt)')
+    const read = await Promise.all(picked.map(async (f) => ({ name: f.name, text: await f.text() })))
+    const next = [...files.filter((f) => !read.some((r) => r.name === f.name)), ...read]
+    setFiles(next)
+    runPreview(next)
+  }
+
+  const removeFile = (name) => {
+    const next = files.filter((f) => f.name !== name)
+    setFiles(next)
+    runPreview(next)
+  }
+
+  const save = async (translateNow) => {
+    setBusy(true)
+    setError('')
+    try {
+      await apiRequest(`/series/${seriesId}/chapters`, { method: 'POST', body: { items } })
+      navigate(`/s/${seriesId}${translateNow ? '?translate=1' : ''}`, { replace: true })
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+
+  if (!series && !error) return <Spinner />
+
+  const fresh = preview?.filter((c) => !c.duplicate) ?? []
+  const duplicates = (preview?.length ?? 0) - fresh.length
+  const requests = requestsFor(fresh.length)
+  const left = quota ? quota.remainingQuality - requests : null
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-5">
+      <a href={`#/s/${seriesId}`} className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+        <ArrowLeft size={18} aria-hidden="true" /> {series?.name ?? 'กลับ'}
+      </a>
+      <h1 className="text-xl font-semibold">เพิ่มตอน</h1>
+
+      <div role="tablist" className="flex gap-1 rounded-lg bg-surface-2 p-1">
+        {[
+          ['files', 'ไฟล์ .txt'],
+          ['paste', 'วางข้อความ'],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            role="tab"
+            type="button"
+            aria-selected={tab === key}
+            onClick={() => {
+              setTab(key)
+              setPreview(null)
+            }}
+            className={`min-h-10 flex-1 cursor-pointer rounded-md text-sm ${tab === key ? 'bg-surface font-medium shadow-sm' : 'text-text-muted'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'files' ? (
+        <div>
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDragging(false)
+              addFiles(e.dataTransfer.files)
+            }}
+            className={`flex w-full cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-8 text-center ${dragging ? 'border-translator bg-translator-soft' : 'border-border bg-surface hover:bg-surface-2'}`}
+          >
+            <Upload size={28} strokeWidth={1.75} className="text-translator" aria-hidden="true" />
+            <span className="font-medium">ลากไฟล์มาวาง หรือกดเพื่อเลือก</span>
+            <span className="text-sm text-text-muted">เลือกได้หลายไฟล์ · ไฟล์ที่มีเลขตอนในชื่อจะเรียงให้อัตโนมัติ</span>
+          </button>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".txt,.md,text/plain"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              addFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          {files.length > 0 && (
+            <ul className="mt-3 space-y-1 text-sm">
+              {files.map((f) => (
+                <li key={f.name} className="flex items-center gap-2 rounded-md bg-surface-2 px-2">
+                  <FileText size={16} className="text-text-muted" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                  <button
+                    type="button"
+                    aria-label={`เอาไฟล์ ${f.name} ออก`}
+                    onClick={() => removeFile(f.name)}
+                    className="inline-flex size-9 cursor-pointer items-center justify-center text-text-muted hover:text-text"
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <textarea
+            className={`${inputClass} h-64 text-sm`}
+            value={pasted}
+            onChange={(e) => {
+              setPasted(e.target.value)
+              setPreview(null)
+            }}
+            placeholder={'วางต้นฉบับภาษาอังกฤษ (วางหลายตอนต่อกันได้)\n\nChapter 1: ...\n...\n\nChapter 2: ...'}
+          />
+          <p className="text-sm text-text-muted">มีหัว “Chapter 1”, “บท 2”, “ตอนที่ 3” หลายหัว ระบบจะแบ่งเป็นหลายตอนให้</p>
+          <Button onClick={() => runPreview(items)} disabled={!items.length || busy}>
+            แบ่งตอนให้ดูก่อน
+          </Button>
+        </div>
+      )}
+
+      {busy && !preview && <Spinner text="กำลังแบ่งตอน..." />}
+      {error && <Notice type="error">{error}</Notice>}
+
+      {preview && (
+        <section className="space-y-3">
+          <h2 className="font-semibold">
+            ได้ {fresh.length} ตอนใหม่{duplicates > 0 && <span className="font-normal text-text-muted"> · ซ้ำของเดิม {duplicates} ตอน (ข้าม)</span>}
+          </h2>
+          <ol className="divide-y divide-border rounded-lg border border-border bg-surface">
+            {preview.map((c, i) => (
+              <li key={i} className={`flex items-center gap-3 px-3 py-2 ${c.duplicate ? 'text-text-muted' : ''}`}>
+                <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                {c.duplicate ? (
+                  <span className="inline-flex items-center gap-1 text-sm">
+                    <AlertTriangle size={14} aria-hidden="true" /> มีแล้ว ข้าม
+                  </span>
+                ) : (
+                  <span className="text-sm text-text-muted tabular-nums">{formatNumber(c.words)} คำ</span>
+                )}
+              </li>
+            ))}
+          </ol>
+
+          {fresh.length > 0 && (
+            <div className="flex items-start gap-2 rounded-lg border border-accent/60 bg-accent-soft p-3 text-sm">
+              <Clock size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <p>
+                แปลทั้งหมดใช้ประมาณ <b>{requests} คำขอ</b>
+                {quota && (
+                  <>
+                    {' '}
+                    · โควตาวันนี้เหลือ {quota.remainingQuality}/{quota.limitQuality}
+                    {left >= 0 ? ` → จะเหลือ ${left}` : ` → ไม่พอ แปลได้ราว ${Math.max(0, quota.remainingQuality)} ตอน ที่เหลือรอหลัง ${timeTH(quota.resetAt)} น.`}
+                  </>
+                )}
+              </p>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <Button variant="translator" size="lg" icon={Play} disabled={!fresh.length || busy} onClick={() => save(true)}>
+              บันทึกแล้วแปลเลย
+            </Button>
+            <Button size="lg" icon={Save} disabled={!fresh.length || busy} onClick={() => save(false)}>
+              เก็บไว้ก่อน
+            </Button>
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+export default AddChapters

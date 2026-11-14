@@ -1,0 +1,66 @@
+import { BookOpen, Languages, Moon, Sun, Zap } from 'lucide-react'
+import QuotaBadge from '../QuotaBadge'
+import { IconButton } from './ui'
+import { useAppTheme, useMode } from '../lib/prefs'
+
+// แถบบนติดขอบ: โลโก้ · สลับโหมดนักอ่าน/นักแปล · ธีม · (นักแปล) โควตา + หน้าแปลด่วน
+function TopBar() {
+  const [mode, setMode] = useMode()
+  const [theme, setTheme] = useAppTheme()
+  const translator = mode === 'translator'
+
+  return (
+    <header className="sticky top-0 z-20 border-b border-border bg-bg/95 backdrop-blur">
+      <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4">
+        <a href="#/" className="mr-auto flex min-h-11 items-center gap-2 font-semibold" aria-label="NMT หน้าห้องสมุด">
+          <BookOpen size={22} strokeWidth={1.75} className="text-brand" aria-hidden="true" />
+          <span className="text-lg tracking-wide">NMT</span>
+        </a>
+
+        {translator && (
+          <>
+            <QuotaBadge />
+            <a
+              href="#/translate"
+              className="hidden min-h-9 items-center gap-1 rounded-md px-2 text-sm text-text-muted hover:bg-surface-2 hover:text-text sm:inline-flex"
+            >
+              <Zap size={16} strokeWidth={1.75} aria-hidden="true" /> แปลด่วน
+            </a>
+          </>
+        )}
+
+        <div role="group" aria-label="โหมดการใช้งาน" className="flex rounded-full border border-border bg-surface p-0.5 text-sm">
+          <button
+            type="button"
+            aria-pressed={!translator}
+            onClick={() => setMode('reader')}
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full px-3 ${!translator ? 'bg-brand text-bg' : 'text-text-muted'}`}
+          >
+            <BookOpen size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span className="hidden sm:inline">นักอ่าน</span>
+            <span className="sr-only sm:hidden">โหมดนักอ่าน</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={translator}
+            onClick={() => setMode('translator')}
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full px-3 ${translator ? 'bg-translator text-bg' : 'text-text-muted'}`}
+          >
+            <Languages size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span className="hidden sm:inline">นักแปล</span>
+            <span className="sr-only sm:hidden">โหมดนักแปล</span>
+          </button>
+        </div>
+
+        <IconButton
+          label={theme === 'dark' ? 'เปลี่ยนเป็นธีมสว่าง' : 'เปลี่ยนเป็นธีมกลางคืน'}
+          icon={theme === 'dark' ? Sun : Moon}
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        />
+      </div>
+      {translator && <div className="h-0.5 bg-translator" aria-hidden="true" />}
+    </header>
+  )
+}
+
+export default TopBar

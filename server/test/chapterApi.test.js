@@ -112,6 +112,7 @@ test('แปลตอน: สถานะ draft → done, เก็บคำแ�
     assert.equal(done.type, 'done');
     assert.equal(done.translation, 'บทที่ 1: เริ่ม\n\nซันนี่ตื่นขึ้น\n\n“ใคร?”'); // เติม ? คืนจากต้นฉบับ
     assert.equal(done.chapter.status, 'done');
+    assert.equal(done.chapter.titleTh, 'บทที่ 1: เริ่ม');
     assert.match(calls[0].systemInstruction, /SERIES GENRE: แฟนตาซี/);
   });
 
@@ -162,7 +163,9 @@ test('จำตำแหน่งที่อ่าน: เก็บใน DB, �
 
   assert.equal((await call('PUT', `/series/${series.id}/progress`, { chapterId: c2.id, percent: 0.42 })).status, 200);
   let info = (await call('GET', `/series/${series.id}`)).data;
-  assert.deepEqual(info.lastRead, { chapterId: c2.id, percent: 0.42, title: 'Chapter 2: Road', position: 2 });
+  const { at, ...lastRead } = info.lastRead;
+  assert.deepEqual(lastRead, { chapterId: c2.id, percent: 0.42, title: 'Chapter 2: Road', position: 2 });
+  assert.ok(at > 0);
   assert.equal((await call('GET', `/chapters/${c2.id}`)).data.readAt, null);
 
   await call('PUT', `/series/${series.id}/progress`, { chapterId: c1.id, percent: 5 });

@@ -1,10 +1,23 @@
 <!doctype html>
-<html lang="en">
+<html lang="th" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title> NMT — นิยาย มังงะ แปลภาษา </title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600&family=Noto+Serif+Thai:wght@400;500;600&family=Sarabun:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <title>NMT — อ่านนิยายแปลไทย</title>
+    <script>
+      // ใส่ธีมที่เลือกไว้ก่อนหน้าเว็บโหลด (กันจอขาวแวบตอนเปิดในโหมดมืด)
+      try {
+        var t = JSON.parse(localStorage.getItem('nmt.appTheme'))
+        if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

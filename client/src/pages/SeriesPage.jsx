@@ -1,0 +1,299 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  BookA,
+  BookOpen,
+  Loader2,
+  Pencil,
+  Play,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Trash2,
+} from 'lucide-react'
+import { apiRequest } from '../api'
+import SeriesForm from '../components/SeriesForm'
+import { Button, ChapterStatus, Cover, IconButton, Notice, Spinner } from '../components/ui'
+import { navigate } from '../lib/router'
+import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
+
+// 02 หน้าเรื่อง: นักอ่าน = ปุ่มอ่านต่อ + ตอนที่พร้อมอ่าน · นักแปล = ทุกตอน + สั่งแปล + จัดการเรื่อง
+function SeriesPage({ seriesId, mode, route }) {
+  const [series, setSeries] = useState(null)
+  const [chapters, setChapters] = useState(null)
+  const [error, setError] = useState('')
+  const [editing, setEditing] = useState(null) // ฟอร์มแก้เรื่อง หรือ null
+  const translator = mode === 'translator'
+
+  const load = useCallback(
+    () =>
+      Promise.all([apiRequest(`/series/${seriesId}`), apiRequest(`/series/${seriesId}/chapters`)]).then(
+        ([s, list]) => {
+          setSeries(s)
+          setChapters(list)
+        },
+        (err) => setError(err.message)
+      ),
+    [seriesId]
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([apiRequest(`/series/${seriesId}`), apiRequest(`/series/${seriesId}/chapters`)]).then(
+      ([s, list]) => {
+        if (cancelled) return
+        setSeries(s)
+        setChapters(list)
+      },
+      (err) => !cancelled && setError(err.message)
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [seriesId])
+
+  const runner = useTranslateRunner({
+    onChapterDone: ({ chapter }) =>
+      chapter && setChapters((list) => list?.map((c) => (c.id === chapter.id ? { ...c, ...chapter } : c))),
+    onFinished: load,
+  })
+  const elapsed = useElapsed(runner.running?.startedAt)
+
+  const pending = (chapters ?? []).filter((c) => !c.hasTranslation && c.status !== 'translating')
+
+  // มาจากหน้าเพิ่มตอนแบบ "บันทึกแล้วแปลเลย" → เริ่มแปลทันทีครั้งเดียว
+  const autoStarted = useRef(false)
+  const autoTranslate = route.query.get('translate') === '1'
+  useEffect(() => {
+    if (!autoTranslate || !chapters || autoStarted.current || !translator) return
+    autoStarted.current = true
+    navigate(`/s/${seriesId}`, { replace: true })
+    runner.run(pending.map((c) => c.id))
+  }, [autoTranslate, chapters, translator, seriesId, runner, pending])
+
+  if (error && !series) return <Notice type="error">{error}</Notice>
+  if (!series || !chapters) return <Spinner />
+
+  const ready = chapters.filter((c) => c.hasTranslation)
+  const visible = translator ? chapters : ready
+  const resume =
+    (series.lastRead && ready.find((c) => c.id === series.lastRead.chapterId)) ||
+    ready.find((c) => !c.readAt) ||
+    ready[0]
+
+  const translateOne = (chapter) => {
+    if (chapter.hasTranslation && !window.confirm(`แปล “${chapter.title}” ใหม่? ใช้โควตา 1 คำขอ และแทนคำแปลเดิมของ AI`)) return
+    runner.run([chapter.id], { force: chapter.hasTranslation })
+  }
+
+  const deleteChapter = async (chapter) => {
+    if (!window.confirm(`ลบตอน “${chapter.title}”? ลบแล้วกู้คืนไม่ได้ (ต้องเพิ่มตอนใหม่)`)) return
+    try {
+      await apiRequest(`/chapters/${chapter.id}`, { method: 'DELETE' })
+      load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const saveSeries = async () => {
+    try {
+      const updated = await apiRequest(`/series/${seriesId}`, {
+        method: 'PUT',
+        body: { name: editing.name.trim(), genres: editing.genres, styleNote: editing.styleNote },
+      })
+      setSeries((s) => ({ ...s, ...updated }))
+      setEditing(null)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const deleteSeries = async () => {
+    if (!window.confirm(`ลบเรื่อง “${series.name}” ทั้งเรื่อง? ตอน คำแปล และศัพท์ทั้งหมดจะหายถาวร`)) return
+    try {
+      await apiRequest(`/series/${seriesId}`, { method: 'DELETE' })
+      navigate('/', { replace: true })
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const running = runner.running
+  const runningChapter = running && chapters.find((c) => c.id === running.chapterId)
+
+  return (
+    <div className="space-y-5">
+      <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+        <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
+      </a>
+
+      {editing ? (
+        <section className="space-y-4 rounded-xl border border-translator/40 bg-surface p-4">
+          <h1 className="text-lg font-semibold">แก้ข้อมูลเรื่อง</h1>
+          <SeriesForm value={editing} onChange={setEditing} />
+          <p className="text-sm text-text-muted">เปลี่ยนแนวเรื่อง/โน้ตสไตล์ มีผลกับตอนที่แปลหลังจากนี้</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="translator" onClick={saveSeries} disabled={!editing.name.trim()}>
+              บันทึก
+            </Button>
+            <Button onClick={() => setEditing(null)}>ยกเลิก</Button>
+            <Button variant="danger" icon={Trash2} className="ml-auto" onClick={deleteSeries}>
+              ลบเรื่องนี้
+            </Button>
+          </div>
+        </section>
+      ) : (
+        <section className="flex gap-4">
+          <Cover series={series} className="size-20 text-2xl sm:size-24" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start gap-2">
+              <h1 className="min-w-0 flex-1 text-xl font-semibold break-words sm:text-2xl">{series.name}</h1>
+              {translator && (
+                <IconButton
+                  label="แก้ข้อมูลเรื่อง"
+                  icon={Pencil}
+                  onClick={() => setEditing({ name: series.name, genres: series.genres, styleNote: series.styleNote ?? '' })}
+                />
+              )}
+            </div>
+            {series.genres.length > 0 && <p className="text-sm text-text-muted">{series.genres.join(' · ')}</p>}
+            <p className="mt-1 text-sm text-text-muted">
+              {translator ? `แปลแล้ว ${ready.length}/${chapters.length} ตอน · ศัพท์ ${series.entryCount} คำ` : `${ready.length} ตอน`}
+            </p>
+          </div>
+        </section>
+      )}
+
+      {resume && (
+        <Button variant="brand" size="lg" icon={BookOpen} className="w-full sm:w-auto" onClick={() => navigate(`/read/${resume.id}`)}>
+          {series.lastRead?.chapterId === resume.id ? 'อ่านต่อ' : 'เริ่มอ่าน'} ตอนที่ {resume.position}
+        </Button>
+      )}
+
+      {translator && (
+        <section aria-label="ขั้นตอนนักแปล" className="space-y-3 rounded-xl border border-border bg-surface p-4">
+          <ol className="grid gap-2 text-sm sm:grid-cols-3">
+            <li className="rounded-md bg-surface-2 p-2">
+              <span className="font-medium">1. เพิ่มตอน</span> · มี {chapters.length} ตอน
+            </li>
+            <li className="rounded-md bg-surface-2 p-2">
+              <span className="font-medium">2. สั่งแปล AI</span> · รอแปล {pending.length} ตอน
+            </li>
+            <li className="rounded-md bg-surface-2 p-2">
+              <span className="font-medium">3. ตรวจคำแปล & ศัพท์</span> · รอตรวจ {series.trialCount} คำ
+            </li>
+          </ol>
+          <div className="flex flex-wrap gap-2">
+            <Button icon={Plus} onClick={() => navigate(`/s/${seriesId}/add`)}>
+              เพิ่มตอน
+            </Button>
+            <Button
+              variant="translator"
+              icon={Play}
+              disabled={!pending.length || Boolean(running)}
+              onClick={() => runner.run(pending.map((c) => c.id))}
+            >
+              แปลทั้งหมด {pending.length > 0 && `(${pending.length} ตอน · ~${pending.length} คำขอ)`}
+            </Button>
+            <Button icon={BookA} onClick={() => navigate(`/s/${seriesId}/glossary`)}>
+              ศัพท์ (Glossary)
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {running && (
+        <div
+          role="status"
+          className="sticky top-16 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-translator/40 bg-translator-soft p-3 text-sm"
+        >
+          <Loader2 size={18} className="animate-spin text-translator" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            กำลังแปล {runningChapter ? `ตอนที่ ${runningChapter.position}` : ''}
+            {running.ids.length > 1 && ` (${running.index + 1}/${running.ids.length})`} · {elapsed} วิ ·{' '}
+            {running.chars.toLocaleString('th-TH')} ตัวอักษร
+            <span className="block text-xs text-text-muted">เปิดหน้านี้ค้างไว้จนแปลเสร็จ (ออกจากหน้า = หยุดแปล)</span>
+          </span>
+          <Button size="sm" icon={Square} onClick={runner.stop}>
+            หยุด
+          </Button>
+        </div>
+      )}
+
+      {runner.error && (
+        <Notice type="error" onClose={() => runner.setError('')}>
+          {runner.error}
+        </Notice>
+      )}
+      {error && (
+        <Notice type="error" onClose={() => setError('')}>
+          {error}
+        </Notice>
+      )}
+
+      <section>
+        <h2 className="mb-2 font-semibold">ตอนทั้งหมด</h2>
+        {visible.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
+            {translator ? 'ยังไม่มีตอน กด “เพิ่มตอน” เพื่อเริ่ม' : 'ยังไม่มีตอนที่แปลพร้อมอ่าน'}
+          </p>
+        ) : (
+          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
+            {visible.map((chapter) => {
+              const isRunning = running?.chapterId === chapter.id
+              const shown = isRunning ? { ...chapter, status: 'translating' } : chapter
+              return (
+                <li key={chapter.id} className="flex items-center gap-2 px-3 py-1">
+                  <a
+                    href={chapter.hasTranslation ? `#/read/${chapter.id}` : undefined}
+                    aria-disabled={!chapter.hasTranslation}
+                    className={`flex min-h-12 min-w-0 flex-1 items-center gap-3 ${chapter.hasTranslation ? 'hover:text-brand' : 'cursor-default'}`}
+                  >
+                    <span className="w-8 shrink-0 text-right text-sm text-text-muted tabular-nums">{chapter.position}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{chapter.titleTh ?? chapter.title}</span>
+                      {translator && chapter.titleTh && (
+                        <span className="block truncate text-xs text-text-muted">{chapter.title}</span>
+                      )}
+                      <span className="block sm:hidden">
+                        <ChapterStatus chapter={shown} mode={mode} />
+                      </span>
+                      {translator && chapter.error && chapter.status === 'failed' && (
+                        <span className="block truncate text-xs text-danger">{chapter.error}</span>
+                      )}
+                    </span>
+                    <span className="hidden sm:inline">
+                      <ChapterStatus chapter={shown} mode={mode} />
+                    </span>
+                  </a>
+                  {translator && (
+                    <div className="flex shrink-0">
+                      <IconButton
+                        label={chapter.hasTranslation ? `แปลใหม่ ${chapter.title}` : `แปล ${chapter.title}`}
+                        icon={chapter.hasTranslation ? RotateCcw : Sparkles}
+                        disabled={Boolean(running)}
+                        className="disabled:opacity-30"
+                        onClick={() => translateOne(chapter)}
+                      />
+                      <IconButton
+                        label={`ลบ ${chapter.title}`}
+                        icon={Trash2}
+                        disabled={isRunning}
+                        className="text-text-muted disabled:opacity-30"
+                        onClick={() => deleteChapter(chapter)}
+                      />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
+export default SeriesPage

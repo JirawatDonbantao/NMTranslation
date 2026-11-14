@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { KIND_LABEL, KIND_OPTIONS } from './glossaryKinds'
 
 const cellInput =
-  'w-full rounded border border-neutral-600 bg-[#121218] px-1.5 py-1 text-sm text-neutral-100 focus:border-indigo-400 focus:outline-none'
+  'w-full rounded border border-border bg-bg px-1.5 py-1 text-sm text-text focus:border-translator focus:outline-none'
 
 // สถานะของศัพท์ (ระบบตรวจอัตโนมัติ):
 //   ทดลอง = ระบบจดจากการแปล ยังไม่เคยเจอซ้ำ · ยืนยันแล้ว = เจอในตอนอื่นแล้วใช้ตรง · ของคุณ = ผู้ใช้ใส่/แก้/ยืนยันเอง
 function statusOf(entry) {
-  if (entry.origin === 'manual') return { key: 'mine', label: 'ของคุณ', className: 'bg-emerald-500/20 text-emerald-200' }
-  if (entry.status === 'confirmed') return { key: 'confirmed', label: 'ยืนยันแล้ว', className: 'bg-indigo-500/20 text-indigo-200' }
-  return { key: 'trial', label: 'ทดลอง', className: 'bg-amber-500/20 text-amber-200' }
+  if (entry.origin === 'manual') return { key: 'mine', label: 'ของคุณ', className: 'bg-brand-soft text-brand' }
+  if (entry.status === 'confirmed') return { key: 'confirmed', label: 'ยืนยันแล้ว', className: 'bg-translator-soft text-text' }
+  return { key: 'trial', label: 'ทดลอง', className: 'bg-accent-soft text-text' }
 }
 
 const STATUS_FILTERS = [
@@ -54,7 +54,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
   }
 
   if (entries.length === 0) {
-    return <p className="text-sm text-neutral-500">ยังไม่มีศัพท์ แปลตอนแรกของเรื่องนี้ ระบบจะจดให้เอง หรือวางรายการด้านบน</p>
+    return <p className="text-sm text-text-muted">ยังไม่มีศัพท์ แปลตอนแรกของเรื่องนี้ ระบบจะจดให้เอง หรือวางรายการด้านบน</p>
   }
 
   return (
@@ -64,7 +64,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="ค้นหาศัพท์..."
-          className="min-w-40 flex-1 rounded-md border border-neutral-700 bg-[#121218] px-2 py-1.5 text-sm text-neutral-200 placeholder:text-neutral-500 focus:border-indigo-400 focus:outline-none"
+          className="min-w-40 flex-1 rounded-md border border-border bg-bg px-2 py-1.5 text-sm text-text placeholder:text-text-muted/70 focus:border-translator focus:outline-none"
         />
         <div className="flex flex-wrap gap-1">
           {STATUS_FILTERS.map(([key, label]) => (
@@ -73,7 +73,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
               type="button"
               onClick={() => setStatusFilter(key)}
               className={`cursor-pointer rounded-full px-2.5 py-1 text-xs ${
-                statusFilter === key ? 'bg-indigo-500 text-white' : 'bg-neutral-700/60 text-neutral-300 hover:bg-neutral-700'
+                statusFilter === key ? 'bg-translator text-bg' : 'bg-surface-2 text-text hover:bg-surface-2'
               }`}
             >
               {label} {key === 'all' ? entries.length : (counts[key] ?? 0)}
@@ -83,15 +83,15 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
         <button
           type="button"
           onClick={() => exportEntries(seriesName, entries)}
-          className="cursor-pointer rounded-md border border-neutral-600 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700/40"
+          className="cursor-pointer rounded-md border border-border px-2.5 py-1 text-xs text-text hover:bg-surface-2"
         >
           ส่งออกไฟล์
         </button>
       </div>
 
-      <div className="max-h-96 overflow-y-auto rounded-md border border-neutral-700">
+      <div className="max-h-96 overflow-y-auto rounded-md border border-border">
         <table className="w-full text-left text-sm">
-          <thead className="sticky top-0 bg-[#26262f] text-neutral-400">
+          <thead className="sticky top-0 bg-surface-2 text-text-muted">
             <tr>
               <th className="px-3 py-2 font-medium">ต้นฉบับ</th>
               <th className="px-3 py-2 font-medium">คำแปล</th>
@@ -106,9 +106,9 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
               const status = statusOf(entry)
               const isEditing = editing?.id === entry.id
               return (
-                <tr key={entry.id} className="border-t border-neutral-800 align-top">
-                  <td className="px-3 py-1.5 font-mono text-neutral-300">{entry.source}</td>
-                  <td className="px-3 py-1.5 text-neutral-100">
+                <tr key={entry.id} className="border-t border-border align-top">
+                  <td className="px-3 py-1.5 font-mono text-text">{entry.source}</td>
+                  <td className="px-3 py-1.5 text-text">
                     {isEditing ? (
                       <input
                         autoFocus
@@ -121,7 +121,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                       entry.target
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-neutral-400">
+                  <td className="whitespace-nowrap px-3 py-1.5 text-text-muted">
                     {isEditing ? (
                       <select
                         value={editing.kind}
@@ -138,7 +138,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                       (KIND_LABEL[entry.kind] ?? entry.kind)
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-neutral-400">
+                  <td className="px-3 py-1.5 text-text-muted">
                     {isEditing ? (
                       <input
                         value={editing.note}
@@ -156,13 +156,13 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                   <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs">
                     {isEditing ? (
                       <>
-                        <button type="button" onClick={saveEdit} className="cursor-pointer text-emerald-300 hover:underline">
+                        <button type="button" onClick={saveEdit} className="cursor-pointer text-brand hover:underline">
                           บันทึก
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditing(null)}
-                          className="ml-2 cursor-pointer text-neutral-400 hover:underline"
+                          className="ml-2 cursor-pointer text-text-muted hover:underline"
                         >
                           ยกเลิก
                         </button>
@@ -174,7 +174,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                             type="button"
                             title="ถูกต้องแล้ว ให้เป็นคำของคุณ ระบบจะไม่แตะอีก"
                             onClick={() => onConfirm(entry)}
-                            className="cursor-pointer text-emerald-300 hover:underline"
+                            className="cursor-pointer text-brand hover:underline"
                           >
                             ✓
                           </button>
@@ -182,7 +182,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                         <button
                           type="button"
                           onClick={() => setEditing({ id: entry.id, target: entry.target, kind: entry.kind, note: entry.note })}
-                          className="ml-2 cursor-pointer text-indigo-300 hover:underline"
+                          className="ml-2 cursor-pointer text-translator hover:underline"
                         >
                           แก้
                         </button>
@@ -190,7 +190,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                           type="button"
                           title="ลบ และไม่ต้องจดคำนี้ให้เรื่องนี้อีก"
                           onClick={() => onDelete(entry)}
-                          className="ml-2 cursor-pointer text-red-300 hover:underline"
+                          className="ml-2 cursor-pointer text-danger hover:underline"
                         >
                           ลบ
                         </button>
@@ -202,9 +202,9 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
             })}
           </tbody>
         </table>
-        {visible.length === 0 && <p className="p-3 text-sm text-neutral-500">ไม่พบศัพท์ที่ตรงกับการค้นหา</p>}
+        {visible.length === 0 && <p className="p-3 text-sm text-text-muted">ไม่พบศัพท์ที่ตรงกับการค้นหา</p>}
       </div>
-      <p className="mt-2 text-xs text-neutral-500">
+      <p className="mt-2 text-xs text-text-muted">
         ทดลอง = ระบบจดให้ ยังไม่เคยเจอซ้ำ · ยืนยันแล้ว = เจอในตอนอื่นแล้วใช้ตรง (ระบบยืนยันเอง) · ของคุณ = คุณใส่/แก้/กด ✓ เอง ·
         ลบแล้วระบบจะไม่จดคำนั้นให้อีก
       </p>

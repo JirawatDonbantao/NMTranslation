@@ -4,11 +4,11 @@ import GlossaryTable from './GlossaryTable'
 import { KIND_OPTIONS } from './glossaryKinds'
 
 const inputClass =
-  'rounded-md border border-neutral-700 bg-[#121218] px-2 py-1.5 text-sm text-neutral-200 placeholder:text-neutral-500 focus:border-indigo-400 focus:outline-none'
+  'rounded-md border border-border bg-bg px-2 py-1.5 text-sm text-text placeholder:text-text-muted/70 focus:border-translator focus:outline-none'
 const buttonClass =
-  'cursor-pointer rounded-md bg-indigo-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-40'
+  'cursor-pointer rounded-md bg-translator px-3 py-1.5 text-sm font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
 const ghostButtonClass =
-  'cursor-pointer rounded-md border border-neutral-600 px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-700/40'
+  'cursor-pointer rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-2'
 
 const EMPTY_FORM = { source: '', target: '', kind: 'term', note: '' }
 
@@ -157,8 +157,8 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
   }
 
   const stepTitle = (number, text) => (
-    <h3 className="mb-2 text-sm font-semibold text-neutral-200">
-      <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-500/30 text-xs text-indigo-200">
+    <h3 className="mb-2 text-sm font-semibold text-text">
+      <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-translator-soft text-xs text-text">
         {number}
       </span>
       {text}
@@ -166,16 +166,16 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
   )
 
   return (
-    <section className="mb-6 rounded-lg border border-neutral-700 bg-[#1e1e26] p-4">
-      <h2 className="font-semibold text-indigo-300">Glossary — ศัพท์ประจำเรื่อง</h2>
-      <p className="mb-4 text-sm text-neutral-400">
+    <section className="mb-6 rounded-lg border border-border bg-surface p-4">
+      <h2 className="font-semibold text-translator">Glossary — ศัพท์ประจำเรื่อง</h2>
+      <p className="mb-4 text-sm text-text-muted">
         จดชื่อตัวละครและศัพท์ที่ต้องแปลเหมือนเดิมทุกตอน เวลาแปลเรื่องนี้ ระบบจะสั่งให้ Gemini ใช้คำของคุณเสมอ
       </p>
 
       {status.text && (
         <p
           className={`mb-4 rounded-md px-3 py-2 text-sm ${
-            status.type === 'error' ? 'bg-red-500/10 text-red-300' : 'bg-emerald-500/10 text-emerald-300'
+            status.type === 'error' ? 'bg-danger-soft text-danger' : 'bg-brand-soft text-brand'
           }`}
         >
           {status.text}
@@ -229,9 +229,9 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
           {/* ② วางศัพท์ */}
           <div className="mb-5">
             {stepTitle(2, `ใส่ศัพท์ของ "${series.name}"`)}
-            <p className="mb-2 text-xs text-neutral-400">
-              วางได้ทีละหลายคำ บรรทัดละคำ แบบนี้ <span className="font-mono text-neutral-300">คำต้นฉบับ = คำแปล</span>{' '}
-              (ถ้าเป็นชื่อคน ต่อท้ายด้วย <span className="font-mono text-neutral-300">| ตัวละคร | โน้ต</span> ได้)
+            <p className="mb-2 text-xs text-text-muted">
+              วางได้ทีละหลายคำ บรรทัดละคำ แบบนี้ <span className="font-mono text-text">คำต้นฉบับ = คำแปล</span>{' '}
+              (ถ้าเป็นชื่อคน ต่อท้ายด้วย <span className="font-mono text-text">| ตัวละคร | โน้ต</span> ได้)
             </p>
             <textarea
               value={pasteText}
@@ -244,7 +244,7 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
             </button>
 
             <details className="mt-3">
-              <summary className="cursor-pointer text-xs text-neutral-400">หรือเพิ่มทีละคำด้วยฟอร์ม</summary>
+              <summary className="cursor-pointer text-xs text-text-muted">หรือเพิ่มทีละคำด้วยฟอร์ม</summary>
               <form onSubmit={handleAddEntry} className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
                 <input
                   value={form.source}
@@ -296,9 +296,9 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
 
           {/* ตั้งค่าเรื่อง (ไม่ได้ใช้บ่อย ซ่อนไว้) */}
           <details>
-            <summary className="cursor-pointer text-sm text-neutral-400">ตั้งค่าเรื่องนี้ (โน้ตสไตล์ / ลบเรื่อง)</summary>
+            <summary className="cursor-pointer text-sm text-text-muted">ตั้งค่าเรื่องนี้ (โน้ตสไตล์ / ลบเรื่อง)</summary>
             <div className="mt-2">
-              <label className="mb-1 block text-xs text-neutral-400">
+              <label className="mb-1 block text-xs text-text-muted">
                 โน้ตสไตล์: บอก Gemini ว่าเรื่องนี้เล่าแบบไหน (ไม่ใส่ก็ได้)
               </label>
               <textarea
@@ -314,7 +314,7 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
                 <button
                   type="button"
                   onClick={handleDeleteSeries}
-                  className="cursor-pointer rounded-md border border-red-500/50 px-3 py-1.5 text-sm text-red-300 hover:bg-red-500/10"
+                  className="cursor-pointer rounded-md border border-danger/40 px-3 py-1.5 text-sm text-danger hover:bg-danger-soft"
                 >
                   ลบเรื่องนี้
                 </button>

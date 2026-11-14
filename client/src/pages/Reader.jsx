@@ -1,0 +1,274 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Languages } from 'lucide-react'
+import { API_BASE, apiRequest } from '../api'
+import ReaderSettings from '../components/ReaderSettings'
+import { Notice, Spinner } from '../components/ui'
+import { navigate } from '../lib/router'
+import { useReaderSettings } from '../lib/prefs'
+
+const WIDTH = { narrow: 'md:max-w-[580px]', medium: 'md:max-w-[680px]', wide: 'md:max-w-[780px]' }
+const SYSTEM_LINE = /^\s*[[【].*[\]】]\s*$/
+
+// บันทึกตำแหน่งที่อ่านขึ้น server (อ่านต่อข้ามเครื่องได้) · keepalive = ส่งได้แม้กำลังปิดหน้า
+function saveProgress(seriesId, chapterId, percent) {
+  fetch(`${API_BASE}/series/${seriesId}/progress`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chapterId, percent }),
+    keepalive: true,
+  }).catch(() => {})
+}
+
+const scrollPercent = () => {
+  const max = document.documentElement.scrollHeight - window.innerHeight
+  return max > 0 ? Math.min(1, window.scrollY / max) : 1
+}
+
+// 03 ห้องอ่าน
+function Reader({ chapterId, mode }) {
+  const [chapter, setChapter] = useState(null)
+  const [series, setSeries] = useState(null)
+  const [neighbours, setNeighbours] = useState({ prev: null, next: null })
+  const [error, setError] = useState('')
+  const [settings, setSettings] = useReaderSettings()
+  const [showSettings, setShowSettings] = useState(false)
+  const [selected, setSelected] = useState(null) // ย่อหน้าที่แตะ
+  const [openSource, setOpenSource] = useState(new Set()) // ย่อหน้าที่เปิดดูต้นฉบับ
+  const [progress, setProgress] = useState(0)
+  const translator = mode === 'translator'
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const data = await apiRequest(`/chapters/${chapterId}`)
+        const [s, list] = await Promise.all([
+          apiRequest(`/series/${data.seriesId}`),
+          apiRequest(`/series/${data.seriesId}/chapters`),
+        ])
+        if (cancelled) return
+        // ก่อน/ถัดไป = ตอนที่แปลแล้วเท่านั้น
+        const ready = list.filter((c) => c.hasTranslation)
+        const index = ready.findIndex((c) => c.id === data.id)
+        setNeighbours({ prev: ready[index - 1] ?? null, next: ready[index + 1] ?? null })
+        setSeries(s)
+        setChapter(data)
+      } catch (err) {
+        if (!cancelled) setError(err.message)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [chapterId])
+
+  // กลับมาตอนเดิม → เลื่อนไปตำแหน่งที่อ่านค้าง (ครั้งเดียว หลังเนื้อหาขึ้นจอ)
+  const restored = useRef(false)
+  useEffect(() => {
+    if (!chapter || !series || restored.current) return
+    restored.current = true
+    const last = series.lastRead
+    if (last?.chapterId === chapter.id && last.percent > 0.02 && last.percent < 0.98) {
+      requestAnimationFrame(() => {
+        const max = document.documentElement.scrollHeight - window.innerHeight
+        window.scrollTo(0, max * last.percent)
+      })
+    } else window.scrollTo(0, 0)
+  }, [chapter, series])
+
+  // ติดตามการเลื่อน → แถบความคืบหน้า + บันทึกตำแหน่ง (หน่วง 1.5 วิ และตอนออกจากหน้า)
+  // current = ตำแหน่งล่าสุดที่วัดตอนเลื่อน (ตอนออกจากหน้า วัดใหม่ไม่ได้ เพราะจอเป็นหน้าถัดไปแล้ว)
+  const lastSaved = useRef(-1)
+  const current = useRef(0)
+  const flush = useCallback(() => {
+    if (!chapter?.hasTranslation) return
+    const percent = Math.round(current.current * 1000) / 1000
+    if (Math.abs(percent - lastSaved.current) < 0.005) return
+    lastSaved.current = percent
+    saveProgress(chapter.seriesId, chapter.id, percent)
+  }, [chapter])
+
+  useEffect(() => {
+    if (!chapter?.hasTranslation) return
+    let timer = null
+    const onScroll = () => {
+      current.current = scrollPercent()
+      setProgress(current.current)
+      clearTimeout(timer)
+      timer = setTimeout(flush, 1500)
+    }
+    const onHide = () => document.visibilityState === 'hidden' && flush()
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      clearTimeout(timer)
+      flush()
+      window.removeEventListener('scroll', onScroll)
+      document.removeEventListener('visibilitychange', onHide)
+    }
+  }, [chapter, flush])
+
+  const closeSettings = useCallback(() => setShowSettings(false), [])
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-xl p-4">
+        <Notice type="error">{error}</Notice>
+        <a href="#/" className="mt-4 inline-block text-brand underline">
+          กลับห้องสมุด
+        </a>
+      </div>
+    )
+  }
+  if (!chapter || !series) return <div className="p-4"><Spinner /></div>
+
+  const pairs = chapter.paragraphs?.pairs ?? []
+  const aligned = chapter.paragraphs?.aligned
+  const fontFamily = settings.font === 'sans' ? 'var(--font-reading-sans)' : 'var(--font-reading)'
+  const toggleSource = (i) =>
+    setOpenSource((set) => {
+      const next = new Set(set)
+      if (next.has(i)) next.delete(i)
+      else next.add(i)
+      return next
+    })
+
+  return (
+    <div className="min-h-dvh bg-bg text-text">
+      <header className="sticky top-0 z-20 border-b border-border bg-bg/95 backdrop-blur">
+        <div className="relative mx-auto flex h-14 max-w-5xl items-center gap-1 px-2">
+          <a
+            href={`#/s/${series.id}`}
+            aria-label={`กลับหน้าเรื่อง ${series.name}`}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-surface-2"
+          >
+            <ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" />
+          </a>
+          <div className="min-w-0 flex-1 px-1">
+            <p className="truncate text-xs text-text-muted">{series.name}</p>
+            <p className="truncate text-sm font-medium">
+              ตอนที่ {chapter.position} · {chapter.titleTh ?? chapter.title}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="ตั้งค่าการอ่าน"
+            aria-expanded={showSettings}
+            onClick={() => setShowSettings(!showSettings)}
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-surface-2"
+          >
+            <span aria-hidden="true" className="text-lg font-medium">Aa</span>
+          </button>
+        </div>
+        <div className="h-[3px] bg-transparent" aria-hidden="true">
+          <div className="h-full bg-brand transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+        </div>
+      </header>
+      {/* อยู่นอก header: backdrop-blur ของ header ทำให้ fixed ข้างในถูกขังอยู่ในแถบ */}
+      {showSettings && <ReaderSettings settings={settings} onChange={setSettings} onClose={closeSettings} />}
+
+      {!chapter.hasTranslation ? (
+        <div className="mx-auto max-w-xl p-6 text-center text-text-muted">
+          <p>ตอนนี้ยังไม่ได้แปล</p>
+          <a href={`#/s/${series.id}`} className="mt-3 inline-block text-brand underline">
+            กลับหน้าเรื่อง
+          </a>
+        </div>
+      ) : (
+        <article
+          className={`mx-auto max-w-full px-5 pt-6 pb-10 ${WIDTH[settings.width] ?? WIDTH.medium}`}
+          style={{ fontFamily, fontSize: `${settings.size}px`, lineHeight: settings.lineHeight }}
+          lang="th"
+        >
+          {pairs.map((pair, i) => {
+            const isSelected = selected === i
+            const isSystem = SYSTEM_LINE.test(pair.translation)
+            const sourceShown = pair.source && (settings.showSource || openSource.has(i))
+            return (
+              <div key={i} className="mb-[0.9em]">
+                <p
+                  onClick={() => setSelected(isSelected ? null : i)}
+                  className={`cursor-pointer rounded-sm transition-colors ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''} ${isSystem ? 'my-2 rounded-md border border-dashed border-text-muted/60 px-3 py-2 text-center' : ''}`}
+                >
+                  {pair.translation}
+                </p>
+                {sourceShown && (
+                  <p
+                    lang="en"
+                    className="mt-1 border-l-2 border-border pl-3 font-ui text-text-muted"
+                    style={{ fontSize: '0.8em', lineHeight: 1.6 }}
+                  >
+                    {pair.source}
+                  </p>
+                )}
+                {isSelected && (
+                  <div className="mt-1 flex flex-wrap items-center gap-2 font-ui text-sm" style={{ lineHeight: 1.4 }}>
+                    {pair.source ? (
+                      !settings.showSource && (
+                        <button
+                          type="button"
+                          onClick={() => toggleSource(i)}
+                          className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-3"
+                        >
+                          <Languages size={15} aria-hidden="true" />
+                          {openSource.has(i) ? 'ซ่อนต้นฉบับ' : 'ดูต้นฉบับ'}
+                        </button>
+                      )
+                    ) : (
+                      <span className="text-text-muted">จับคู่กับต้นฉบับไม่ได้ (จำนวนย่อหน้าไม่ตรงกัน)</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+
+          {translator && (chapter.model || chapter.leftovers?.length > 0 || !aligned) && (
+            <div className="mt-8 space-y-2 rounded-lg border border-translator/40 bg-translator-soft p-3 font-ui text-sm" style={{ lineHeight: 1.5 }}>
+              {chapter.model && <p>โมเดล: {chapter.model}</p>}
+              {!aligned && (
+                <p>
+                  ย่อหน้าไม่ตรงกับต้นฉบับ ({chapter.paragraphs.sourceCount} → {chapter.paragraphs.translationCount}) ·
+                  ดูต้นฉบับรายย่อหน้าไม่ได้
+                </p>
+              )}
+              {chapter.leftovers?.length > 0 && (
+                <p className="flex items-start gap-1">
+                  <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
+                  คำที่อาจหลุดไม่ได้แปล: {chapter.leftovers.map((l) => l.text).join(', ')}
+                </p>
+              )}
+            </div>
+          )}
+
+          <nav className="mt-10 flex gap-2 font-ui" style={{ lineHeight: 1.4 }} aria-label="เปลี่ยนตอน">
+            <button
+              type="button"
+              disabled={!neighbours.prev}
+              onClick={() => navigate(`/read/${neighbours.prev.id}`)}
+              className="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md border border-border bg-surface text-base disabled:cursor-default disabled:opacity-40"
+            >
+              <ChevronLeft size={18} aria-hidden="true" /> ตอนก่อน
+            </button>
+            <button
+              type="button"
+              disabled={!neighbours.next}
+              onClick={() => navigate(`/read/${neighbours.next.id}`)}
+              className="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md bg-brand text-base text-bg disabled:cursor-default disabled:opacity-40"
+            >
+              ตอนถัดไป <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </nav>
+          {!neighbours.next && (
+            <p className="mt-3 text-center font-ui text-sm text-text-muted" style={{ lineHeight: 1.5 }}>
+              อ่านถึงตอนล่าสุดที่แปลแล้ว
+            </p>
+          )}
+        </article>
+      )}
+    </div>
+  )
+}
+
+export default Reader

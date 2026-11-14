@@ -1,0 +1,63 @@
+// แปลหลายตอนต่อกันทีละตอน (ทำงานเฉพาะตอนเปิดหน้านี้อยู่ · คิวข้ามวันอยู่ใน Q2)
+// หยุดทันทีเมื่อมี error (กันเผาโควตาตอนโควตาหมด/เน็ตหลุด) · ออกจากหน้า = ยกเลิกตอนที่แปลอยู่
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { translateChapterStream } from '../api'
+import { refreshQuota } from './quota'
+
+export function useTranslateRunner({ onChapterDone, onFinished }) {
+  const [state, setState] = useState(null) // { ids, index, chapterId, startedAt, chars }
+  const [error, setError] = useState('')
+  const controllerRef = useRef(null)
+  const callbacks = useRef({ onChapterDone, onFinished })
+  useEffect(() => {
+    callbacks.current = { onChapterDone, onFinished }
+  })
+
+  useEffect(() => () => controllerRef.current?.abort(), [])
+
+  const run = useCallback(async (ids, { force = false } = {}) => {
+    if (!ids.length || controllerRef.current) return
+    const controller = new AbortController()
+    controllerRef.current = controller
+    setError('')
+    try {
+      for (let index = 0; index < ids.length; index += 1) {
+        const chapterId = ids[index]
+        setState({ ids, index, chapterId, startedAt: Date.now(), chars: 0 })
+        try {
+          const result = await translateChapterStream(
+            chapterId,
+            { force },
+            (text) => setState((s) => s && { ...s, chars: s.chars + text.length }),
+            controller.signal
+          )
+          callbacks.current.onChapterDone?.(result)
+        } catch (err) {
+          if (err.name !== 'AbortError') setError(err.message)
+          break
+        } finally {
+          refreshQuota()
+        }
+      }
+    } finally {
+      controllerRef.current = null
+      setState(null)
+      callbacks.current.onFinished?.()
+    }
+  }, [])
+
+  const stop = useCallback(() => controllerRef.current?.abort(), [])
+
+  return { running: state, error, setError, run, stop }
+}
+
+// นาฬิกานับวินาทีระหว่างแปล
+export function useElapsed(startedAt) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!startedAt) return
+    const id = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(id)
+  }, [startedAt])
+  return startedAt ? Math.max(0, Math.round((now - startedAt) / 1000)) : 0
+}

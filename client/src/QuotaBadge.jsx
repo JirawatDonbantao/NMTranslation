@@ -1,51 +1,63 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Clock } from 'lucide-react'
 import { apiRequest } from './api'
+import { QUOTA_EVENT, timeTH } from './lib/quota'
 
-const timeTH = (ms) =>
-  new Date(ms).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' })
-
-// ป้ายโควตา Gemini ที่หัวเว็บ: "เหลือ 61/80 คำขอ · รีเซ็ต 15:00" กดเพื่อดูรายโมเดล
-// refreshKey เปลี่ยนเมื่อไร (เช่น แปลเสร็จ) จะโหลดตัวเลขใหม่
-function QuotaBadge({ refreshKey }) {
+// ป้ายโควตา Gemini (เฉพาะโหมดนักแปล): "เหลือ 61/80 · รีเซ็ต 15:00" กดเพื่อดูรายโมเดล
+// โหลดตัวเลขใหม่เมื่อมีการแปล (refreshQuota() ส่ง event มา)
+function QuotaBadge() {
   const [quota, setQuota] = useState(null)
   const [open, setOpen] = useState(false)
+  const boxRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
-    apiRequest('/quota')
-      .then((data) => {
-        if (!cancelled) setQuota(data)
-      })
-      .catch(() => {
-        if (!cancelled) setQuota(null)
-      })
+    const load = () =>
+      apiRequest('/quota')
+        .then((data) => !cancelled && setQuota(data))
+        .catch(() => !cancelled && setQuota(null))
+    load()
+    window.addEventListener(QUOTA_EVENT, load)
     return () => {
       cancelled = true
+      window.removeEventListener(QUOTA_EVENT, load)
     }
-  }, [refreshKey])
+  }, [])
+
+  // กดนอกกล่อง = ปิด
+  useEffect(() => {
+    if (!open) return
+    const close = (e) => !boxRef.current?.contains(e.target) && setOpen(false)
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [open])
 
   if (!quota) return null
   const ratio = quota.limitQuality ? quota.remainingQuality / quota.limitQuality : 0
-  const color = ratio > 0.3 ? 'text-emerald-300' : ratio > 0 ? 'text-amber-300' : 'text-red-300'
+  const tone = ratio > 0.3 ? 'text-brand' : ratio > 0 ? 'text-text' : 'text-danger'
 
   return (
-    <div className="relative mt-2 text-xs">
+    <div className="relative text-sm" ref={boxRef}>
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="cursor-pointer rounded-full border border-neutral-700 px-2.5 py-1 text-neutral-300 hover:bg-neutral-800"
-        title="โควตา Gemini ฟรี นับรวมทุกโมเดลที่ระบบใช้ (ตัวหนึ่งหมด ระบบสลับไปตัวถัดไปเอง)"
+        aria-expanded={open}
+        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-translator/40 bg-translator-soft px-3 text-text"
+        title="โควตา Gemini ฟรีของวันนี้ (ตัวหนึ่งหมด ระบบสลับไปตัวถัดไปเอง)"
       >
-        โควตาวันนี้ <span className={color}>เหลือ {quota.remainingQuality}/{quota.limitQuality}</span> คำขอ
-        {quota.remainingLite > 0 && <span className="text-neutral-500"> (+{quota.remainingLite} รุ่นเบา)</span>} · รีเซ็ต{' '}
-        {timeTH(quota.resetAt)} น. {open ? '▴' : '▾'}
+        <Clock size={15} strokeWidth={1.75} aria-hidden="true" className="text-translator" />
+        <span className={tone}>
+          เหลือ {quota.remainingQuality}/{quota.limitQuality}
+        </span>
+        <span className="hidden text-text-muted sm:inline">· รีเซ็ต {timeTH(quota.resetAt)}</span>
       </button>
       {open && (
-        <div className="absolute z-10 mt-1 w-80 rounded-lg border border-neutral-700 bg-[#1e1e26] p-3 shadow-lg">
-          <p className="mb-2 text-neutral-400">ลำดับที่ระบบใช้ (ตัวบนหมด → ใช้ตัวล่างต่อเอง)</p>
+        <div className="absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-surface p-3 shadow-lg">
+          <p className="mb-1 font-medium">โควตา Gemini วันนี้ · รีเซ็ต {timeTH(quota.resetAt)} น.</p>
+          <p className="mb-2 text-xs text-text-muted">ลำดับที่ระบบใช้ (ตัวบนหมด → ใช้ตัวล่างต่อเอง) · 1 ตอน ≈ 1 คำขอ</p>
           <ul className="space-y-1">
             {quota.models.map((m) => (
-              <li key={m.id} className={`flex justify-between gap-2 ${m.inChain ? 'text-neutral-200' : 'text-neutral-500'}`}>
+              <li key={m.id} className={`flex justify-between gap-2 ${m.inChain ? '' : 'text-text-muted'}`}>
                 <span>
                   {m.inChain ? `${m.order + 1}. ` : ''}
                   {m.label}
@@ -58,9 +70,10 @@ function QuotaBadge({ refreshKey }) {
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-neutral-500">
-            นับจากคำขอที่แอปนี้ส่ง (รวมที่ error เพราะ Google นับด้วย) อาจต่างจาก AI Studio เล็กน้อย
-          </p>
+          {quota.remainingLite > 0 && (
+            <p className="mt-2 text-xs text-text-muted">รุ่นเบาเหลืออีก {quota.remainingLite} คำขอ (คุณภาพรองลงมา)</p>
+          )}
+          <p className="mt-2 text-xs text-text-muted">นับจากคำขอที่แอปนี้ส่ง (รวมที่ error) อาจต่างจาก AI Studio เล็กน้อย</p>
         </div>
       )}
     </div>
