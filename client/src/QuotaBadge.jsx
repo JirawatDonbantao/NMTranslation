@@ -25,7 +25,7 @@ function QuotaBadge({ refreshKey }) {
   }, [refreshKey])
 
   if (!quota) return null
-  const ratio = quota.limitInChain ? quota.remainingInChain / quota.limitInChain : 0
+  const ratio = quota.limitQuality ? quota.remainingQuality / quota.limitQuality : 0
   const color = ratio > 0.3 ? 'text-emerald-300' : ratio > 0 ? 'text-amber-300' : 'text-red-300'
 
   return (
@@ -36,7 +36,8 @@ function QuotaBadge({ refreshKey }) {
         className="cursor-pointer rounded-full border border-neutral-700 px-2.5 py-1 text-neutral-300 hover:bg-neutral-800"
         title="โควตา Gemini ฟรี นับรวมทุกโมเดลที่ระบบใช้ (ตัวหนึ่งหมด ระบบสลับไปตัวถัดไปเอง)"
       >
-        โควตาวันนี้ <span className={color}>เหลือ {quota.remainingInChain}/{quota.limitInChain}</span> คำขอ · รีเซ็ต{' '}
+        โควตาวันนี้ <span className={color}>เหลือ {quota.remainingQuality}/{quota.limitQuality}</span> คำขอ
+        {quota.remainingLite > 0 && <span className="text-neutral-500"> (+{quota.remainingLite} รุ่นเบา)</span>} · รีเซ็ต{' '}
         {timeTH(quota.resetAt)} น. {open ? '▴' : '▾'}
       </button>
       {open && (
@@ -48,7 +49,8 @@ function QuotaBadge({ refreshKey }) {
                 <span>
                   {m.inChain ? `${m.order + 1}. ` : ''}
                   {m.label}
-                  {!m.inChain && ' (ยังไม่เปิดใช้)'}
+                  {m.inChain && m.tier === 'lite' && ' (รุ่นเบา)'}
+                  {!m.inChain && ' (ไม่ได้ใช้)'}
                 </span>
                 <span className="whitespace-nowrap">
                   {m.blockedUntil ? `หมด ถึง ${timeTH(m.blockedUntil)}` : `${m.used}/${m.limit}`}

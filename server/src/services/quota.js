@@ -25,11 +25,18 @@ function quotaSnapshot(now = Date.now()) {
     };
   });
   const active = models.filter((m) => m.inChain);
+  const sum = (list, key) => list.reduce((total, m) => total + m[key], 0);
+  const quality = active.filter((m) => m.tier === 'quality');
+  const lite = active.filter((m) => m.tier === 'lite');
   return {
     quotaDay: quotaDay(now),
     resetAt: nextQuotaReset(now),
-    remainingInChain: active.reduce((sum, m) => sum + m.remaining, 0),
-    limitInChain: active.reduce((sum, m) => sum + m.limit, 0),
+    remainingInChain: sum(active, 'remaining'),
+    limitInChain: sum(active, 'limit'),
+    // แยกโมเดลแปลดี กับรุ่นเบา (โควตาเยอะแต่คุณภาพรองลงมา) ให้ป้ายแสดงแยกกัน
+    remainingQuality: sum(quality, 'remaining'),
+    limitQuality: sum(quality, 'limit'),
+    remainingLite: sum(lite, 'remaining'),
     models,
   };
 }

@@ -14,8 +14,16 @@ const MODELS = {
   'gemini-3.1-flash-lite': { label: 'Gemini 3.1 Flash Lite', rpm: 15, rpd: 500, thinking: null, tier: 'lite' },
 };
 
-// ลำดับเริ่มต้น: เฉพาะโมเดลคุณภาพ (รุ่น lite ยังไม่เปิดจนกว่าจะทดสอบคุณภาพภาษาไทยแล้ว)
-const DEFAULT_CHAIN = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3-flash-preview'];
+// ลำดับเริ่มต้น (วัฒน์เลือก 14 พ.ย. 2026 หลังอ่านเทียบ Shadow Slave บทที่ 1):
+//   4 Hydrogen แปลดีสุดในกลุ่มสำรองแต่ช้า (~110 วิ), 3.1 Flash Lite เร็ว (~14 วิ) แต่ตีความเกินบางจุด → ไว้ท้ายสุด
+//   3.5 Flash Lite ไม่อยู่ในลำดับ เพราะบล็อกบทนิยายที่ตีพิมพ์แล้ว (PROHIBITED_CONTENT) ตอนทดสอบ
+const DEFAULT_CHAIN = [
+  'gemini-3.6-flash',
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite',
+];
 
 // เปลี่ยนลำดับได้ด้วย env เช่น GEMINI_MODELS=gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite
 // ระดับการคิดของโมเดลที่ตั้ง thinking ไว้ ปรับรวมได้ด้วย GEMINI_THINKING_LEVEL (เดิม)
