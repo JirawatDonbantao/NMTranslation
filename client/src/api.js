@@ -3,11 +3,13 @@ export const API_BASE = 'http://localhost:5000/api'
 
 // แปลแบบทยอยรับ: server ส่ง NDJSON (บรรทัดละหนึ่ง JSON) มาเรื่อยๆ
 // เรียก onChunk(ข้อความที่มาเพิ่ม) ระหว่างทาง แล้วคืนผลลัพธ์สุดท้าย (event "done") หรือโยน Error
-export async function streamTranslate(body, onChunk) {
+// signal (AbortSignal) = กดยกเลิกแล้วตัดการเชื่อมต่อ → server หยุดคำขอที่ส่งไป Gemini ด้วย
+export async function streamTranslate(body, onChunk, signal) {
   const response = await fetch(`${API_BASE}/translate/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   })
   if (!response.ok) {
     const data = await response.json().catch(() => null)

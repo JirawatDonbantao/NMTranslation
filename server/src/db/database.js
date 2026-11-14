@@ -63,6 +63,33 @@ if (!glossaryColumns.includes('status')) {
   db.exec("UPDATE glossary_entries SET status = 'trial' WHERE origin = 'auto'");
 }
 
+// สมุดบันทึกคำขอ Gemini (ทุกครั้งที่ยิง รวมที่ error) + สถานะโควตาของแต่ละโมเดล
+// quota_day = วันตามเวลาแปซิฟิก (รอบรีเซ็ตโควตาของ Google) · created_at = เวลาแบบ ms
+db.exec(`
+  CREATE TABLE IF NOT EXISTS api_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    model TEXT NOT NULL,
+    quota_day TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    status TEXT,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    duration_ms INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_api_usage_model_day ON api_usage (model, quota_day);
+  CREATE TABLE IF NOT EXISTS model_state (
+    model TEXT PRIMARY KEY,
+    exhausted_until INTEGER
+  );
+`);
+
+// แคชเก็บชื่อโมเดลที่แปลด้วย (แคชเดิมไม่มี = ไม่รู้)
+const cacheColumns = db.prepare('PRAGMA table_info(translation_cache)').all().map((c) => c.name);
+if (!cacheColumns.includes('model')) {
+  db.exec('ALTER TABLE translation_cache ADD COLUMN model TEXT');
+}
+
 // คำที่ผู้ใช้ลบทิ้ง → ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก (เก็บเป็นตัวพิมพ์เล็ก)
 db.exec(`
   CREATE TABLE IF NOT EXISTS glossary_rejections (

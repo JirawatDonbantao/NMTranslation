@@ -281,3 +281,21 @@ test('ระบบตรวจศัพท์ 3 ชั้น: ทดลอง �
   assert.deepEqual([added.data.origin, added.data.status], ['manual', 'confirmed']);
   assert.deepEqual(repo.listRejected(series.id), []);
 });
+
+test('แคชเก่า (คีย์แบบก่อนมีโมเดลสำรอง) ยังถูกใช้ ไม่ต้องแปลใหม่', async () => {
+  const { legacyContextHashFor } = require('../src/services/geminiTranslate');
+  const text = 'Legacy cached chapter text.';
+  saveTranslation(text, 'novel', legacyContextHashFor(buildSystemInstruction('novel', {})), '"แคชรุ่นเก่า"');
+  const result = await call('POST', '/translate', { text });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.fromCache, true);
+  assert.equal(result.data.translation, '“แคชรุ่นเก่า”');
+  assert.equal(result.data.model, null);
+});
+
+test('GET /api/quota คืนสรุปโควตาของทุกโมเดล', async () => {
+  const { status, data } = await call('GET', '/quota');
+  assert.equal(status, 200);
+  assert.ok(data.models.some((m) => m.id === 'gemini-3.6-flash' && m.limit === 20 && m.inChain));
+  assert.ok(data.resetAt > Date.now());
+});

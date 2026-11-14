@@ -1,6 +1,7 @@
 // ขั้นตอนแปลหนึ่งบท ใช้ร่วมกันทั้ง /api/translate (ตอบทีเดียว) และ /api/translate/stream (ทยอยส่ง)
 // เรียก gemini ผ่าน object ของโมดูล (ไม่ destructure) เพื่อให้ test แทนที่ด้วย Gemini ปลอมได้
 const gemini = require('./geminiTranslate');
+const { MODELS } = require('../config/models');
 const { getCached, saveTranslation } = require('../db/translationMemory');
 const glossaryRepo = require('../db/glossaryRepo');
 const { matchEntries, findMissingTerms } = require('./glossary');
@@ -33,10 +34,17 @@ function buildContext({ text, profile, series }) {
     styleNote: series?.styleNote ?? '',
     collectTerms: Boolean(series), // จดศัพท์อัตโนมัติเฉพาะตอนเลือกเรื่อง
   });
-  return { allEntries, glossaryEntries, systemInstruction, contextHash: gemini.contextHashFor(systemInstruction) };
+  return {
+    allEntries,
+    glossaryEntries,
+    systemInstruction,
+    contextHash: gemini.contextHashFor(systemInstruction),
+    // คีย์แบบก่อนมีโมเดลสำรอง ใช้ค้นแคชเก่าเท่านั้น
+    legacyHash: gemini.legacyContextHashFor(systemInstruction),
+  };
 }
 
-function buildResult(sourceText, translation, fromCache, glossaryEntries, newTerms) {
+function buildResult(sourceText, translation, fromCache, glossaryEntries, newTerms, model = null) {
   const { text, leftovers, questionMarksRestored } = postprocessTranslation(translation, sourceText);
   return {
     translation: text,
@@ -47,24 +55,32 @@ function buildResult(sourceText, translation, fromCache, glossaryEntries, newTer
     glossaryMissing: findMissingTerms(text, glossaryEntries),
     newTerms,
     termsConfirmed: 0,
+    model, // { id, label, fallback } หรือ null (แคชเก่าที่ไม่รู้ว่าแปลด้วยอะไร)
   };
 }
 
-// แปลหนึ่งบท onChunk (ถ้ามี) จะถูกเรียกด้วยคำแปลที่ทยอยมา (ไม่มีส่วนรายการศัพท์ปน)
-async function translateChapter(input, onChunk) {
+const modelInfo = (id) => (id ? { id, label: MODELS[id]?.label ?? id, fallback: false } : null);
+
+// แปลหนึ่งบท onChunk (ถ้ามี) จะถูกเรียกด้วยคำแปลที่ทยอยมา (ไม่มีส่วนรายการศัพท์ปน) · signal = AbortSignal สำหรับยกเลิก
+async function translateChapter(input, onChunk, signal) {
   const { text, profile, series } = input;
   const context = buildContext(input);
 
-  const cached = getCached(text, profile, context.contextHash);
+  const cached = getCached(text, profile, [context.contextHash, context.legacyHash]);
   if (cached !== null) {
     console.log('✅ ดึงจาก Cache');
-    return buildResult(text, cached, true, context.glossaryEntries, []);
+    return buildResult(text, cached.text, true, context.glossaryEntries, [], modelInfo(cached.model));
   }
 
   console.log(`🔄 ยิง Gemini ใหม่ (Glossary ${context.glossaryEntries.length} คำ${series ? ', จดศัพท์ใหม่' : ''})`);
   const splitter = createTermsSplitter();
+  let usedModel = null;
   const raw = await gemini.translateText(text, profile, {
     systemInstruction: context.systemInstruction,
+    signal,
+    onModel: (model) => {
+      usedModel = model;
+    },
     onChunk: onChunk
       ? (piece) => {
           const visible = splitter.push(piece);
@@ -76,7 +92,7 @@ async function translateChapter(input, onChunk) {
   const { rest, translation: rawTranslation, termsRaw } = splitter.finish();
   if (onChunk && rest) onChunk(rest);
 
-  const result = buildResult(text, rawTranslation, false, context.glossaryEntries, []);
+  const result = buildResult(text, rawTranslation, false, context.glossaryEntries, [], usedModel);
 
   if (series) {
     // ชั้นที่ 2: ศัพท์ "ทดลอง" ที่บทนี้ใช้ตรงตาม Glossary (บทใหม่ ไม่ใช่แคช) → ยืนยันอัตโนมัติ
@@ -98,17 +114,22 @@ async function translateChapter(input, onChunk) {
     else console.log(`📝 จดศัพท์ใหม่ ${result.newTerms.length} คำ · ยืนยันอัตโนมัติ ${result.termsConfirmed} คำ`);
   }
 
-  saveTranslation(text, profile, context.contextHash, result.translation);
+  saveTranslation(text, profile, context.contextHash, result.translation, usedModel?.id);
   // พอจดศัพท์ใหม่แล้ว Glossary เปลี่ยน → คีย์แคชของการแปลบทเดิมรอบหน้าจะเปลี่ยนตาม
   // บันทึกคำแปลนี้ไว้ใต้คีย์ใหม่ด้วย (คำแปลนี้ใช้ศัพท์ชุดนั้นอยู่แล้ว) กันการเสียโควตาแปลบทเดิมซ้ำ
   if (result.newTerms.length) {
-    saveTranslation(text, profile, buildContext(input).contextHash, result.translation);
+    saveTranslation(text, profile, buildContext(input).contextHash, result.translation, usedModel?.id);
   }
   return result;
 }
 
 // แปลง error เป็น { status, error } สำหรับตอบผู้ใช้
 function toErrorResponse(error) {
+  if (error.code === 'ABORTED') return { status: 499, error: 'ยกเลิกการแปลแล้ว' };
+  if (error.code === 'ALL_EXHAUSTED') {
+    const at = new Date(error.resetAt).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
+    return { status: 429, error: `โควตาฟรีของทุกโมเดลหมดแล้ว ใช้ได้อีกครั้งราว ${at} น.` };
+  }
   if (error.status === 503) return { status: 503, error: 'Gemini คนใช้เยอะ ให้ลองใหม่ในสักครู่' };
   // โควตาหมด: Google บอกเวลาที่ต้องรอใน message เช่น "Please retry in 5h32m16s"
   // โควตาฟรีรายวันรีเซ็ตตอนเที่ยงคืนเวลาแปซิฟิก (ราว 14:00–15:00 เวลาไทย)

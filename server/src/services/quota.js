@@ -1,0 +1,37 @@
+// สรุปโควตาของทุกโมเดล (สำหรับป้ายโควตาในหน้าเว็บ) — อ่านจากสมุดบันทึกคำขอของเราเอง
+// ตัวเลขอาจต่างจาก AI Studio เล็กน้อย ถ้ามีการเรียก Gemini จากที่อื่นด้วย key เดียวกัน (เช่น สคริปต์ทดสอบเก่า)
+const usageRepo = require('../db/usageRepo');
+const { MODELS, getModelChain } = require('../config/models');
+const { quotaDay, nextQuotaReset } = require('../utils/quotaDay');
+
+function quotaSnapshot(now = Date.now()) {
+  const chainIds = getModelChain().map((m) => m.id);
+  const ids = [...chainIds, ...Object.keys(MODELS).filter((id) => !chainIds.includes(id))];
+  const models = ids.map((id) => {
+    const config = MODELS[id];
+    const used = usageRepo.countToday(id, now);
+    const until = usageRepo.exhaustedUntil(id);
+    const blockedUntil = until && until > now ? until : null;
+    return {
+      id,
+      label: config.label,
+      tier: config.tier,
+      inChain: chainIds.includes(id),
+      order: chainIds.indexOf(id), // -1 = ไม่ได้อยู่ในลำดับใช้งาน
+      used,
+      limit: config.rpd,
+      remaining: blockedUntil ? 0 : Math.max(0, config.rpd - used),
+      blockedUntil,
+    };
+  });
+  const active = models.filter((m) => m.inChain);
+  return {
+    quotaDay: quotaDay(now),
+    resetAt: nextQuotaReset(now),
+    remainingInChain: active.reduce((sum, m) => sum + m.remaining, 0),
+    limitInChain: active.reduce((sum, m) => sum + m.limit, 0),
+    models,
+  };
+}
+
+module.exports = { quotaSnapshot };

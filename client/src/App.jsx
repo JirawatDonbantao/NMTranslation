@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { apiRequest, streamTranslate } from './api'
 import GlossaryPanel from './GlossaryPanel'
+import QuotaBadge from './QuotaBadge'
 
 function App() {
   const [message, setMessage] = useState('กำลังโหลด...')
@@ -22,6 +23,11 @@ function App() {
   // ศัพท์ที่ระบบจดให้อัตโนมัติจากการแปลรอบล่าสุด
   const [newTerms, setNewTerms] = useState([])
   const [termsConfirmed, setTermsConfirmed] = useState(0)
+  // โมเดลที่แปลรอบล่าสุด { id, label, fallback } และตัวนับไว้สั่งให้ป้ายโควตาโหลดใหม่
+  const [usedModel, setUsedModel] = useState(null)
+  const [quotaRefresh, setQuotaRefresh] = useState(0)
+  // ตัวยกเลิกของการแปลที่กำลังทำอยู่
+  const abortRef = useRef(null)
   // เวลาเริ่มแปล (null = ไม่ได้แปลอยู่) กับเวลาปัจจุบัน ใช้ทำนาฬิกานับขึ้นระหว่างรอ
   const [startedAt, setStartedAt] = useState(null)
   const [now, setNow] = useState(0)
@@ -65,13 +71,18 @@ function App() {
     setGlossaryMissing([])
     setNewTerms([])
     setTermsConfirmed(0)
+    setUsedModel(null)
     setStartedAt(start)
     setNow(start)
+
+    const controller = new AbortController()
+    abortRef.current = controller
 
     try {
       // คำแปลทยอยขึ้นจอระหว่างรอ แล้วแทนด้วยฉบับสุดท้าย (ผ่านการจัดเครื่องหมายแล้ว) ตอนจบ
       const data = await streamTranslate({ text: inputText, profile, seriesId }, (piece) =>
-        setTranslation((previous) => previous + piece)
+        setTranslation((previous) => previous + piece),
+        controller.signal
       )
 
       setTranslation(data.translation)
@@ -81,17 +92,26 @@ function App() {
       setGlossaryMissing(Array.isArray(data.glossaryMissing) ? data.glossaryMissing : [])
       setNewTerms(Array.isArray(data.newTerms) ? data.newTerms : [])
       setTermsConfirmed(data.termsConfirmed ?? 0)
+      setUsedModel(data.model ?? null)
       setElapsedMs(performance.now() - start)
       if (data.newTerms?.length) loadSeries() // จำนวนคำในเมนูเรื่องเปลี่ยน
     } catch (error) {
-      console.error('แปลไม่สำเร็จ:', error)
-      setError(error.message || 'เกิดข้อผิดพลาดในการแปล')
       setTranslation('')
+      if (error.name === 'AbortError') {
+        setError('ยกเลิกการแปลแล้ว')
+      } else {
+        console.error('แปลไม่สำเร็จ:', error)
+        setError(error.message || 'เกิดข้อผิดพลาดในการแปล')
+      }
     } finally {
+      abortRef.current = null
       setLoading(false)
       setStartedAt(null)
+      setQuotaRefresh((n) => n + 1) // ใช้โควตาไปแล้ว (หรือไม่) → อัปเดตป้าย
     }
   }
+
+  const handleCancel = () => abortRef.current?.abort()
 
   // ไม่เอาศัพท์ที่ระบบจดให้ → ลบออกจาก Glossary ของเรื่อง
   const handleRemoveNewTerm = async (term) => {
@@ -133,6 +153,7 @@ function App() {
         <h1 className="text-3xl font-bold text-indigo-400">NMT</h1>
         <p className="text-neutral-400">นิยาย มังงะ แปลภาษา</p>
         <p className="mt-1 text-xs text-neutral-500">{message}</p>
+        <QuotaBadge refreshKey={quotaRefresh} />
       </header>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -203,9 +224,18 @@ function App() {
           {loading ? 'กำลังแปล...' : 'แปล'}
         </button>
         {startedAt !== null && (
-          <span className="ml-3 text-sm text-neutral-400">
-            ผ่านไป {((now - startedAt) / 1000).toFixed(1)} วินาที
-          </span>
+          <>
+            <span className="ml-3 text-sm text-neutral-400">
+              ผ่านไป {((now - startedAt) / 1000).toFixed(1)} วินาที
+            </span>
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="ml-3 cursor-pointer rounded-md border border-neutral-600 px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-700/40"
+            >
+              ยกเลิก
+            </button>
+          </>
         )}
       </div>
 
@@ -217,6 +247,12 @@ function App() {
             <p className="mb-2 text-sm text-neutral-400">
               แปลเสร็จใน {(elapsedMs / 1000).toFixed(1)} วินาที
               {fromCache && <span className="ml-1 text-emerald-400">(จากแคช)</span>}
+              {usedModel && (
+                <span className={`ml-2 ${usedModel.fallback ? 'text-amber-300' : 'text-neutral-500'}`}>
+                  · {usedModel.label}
+                  {usedModel.fallback && ' (โมเดลสำรอง: ตัวหลักโควตาหมดหรือไม่ว่าง)'}
+                </span>
+              )}
               {glossaryUsed > 0 && (
                 <span className="ml-2 text-indigo-300">
                   · ใช้ Glossary {glossaryUsed} คำ

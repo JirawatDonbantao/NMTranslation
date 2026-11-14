@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const glossaryRoutes = require('./src/routes/glossaryRoutes');
 const { validateTranslateRequest, translateChapter, toErrorResponse } = require('./src/services/translationService');
+const { quotaSnapshot } = require('./src/services/quota');
 
 const app = express();
 
@@ -41,17 +42,29 @@ app.post('/api/translate/stream', async (req, res) => {
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
   res.flushHeaders();
-  const send = (event) => res.write(`${JSON.stringify(event)}\n`);
+  const send = (event) => {
+    if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(event)}\n`);
+  };
+
+  // ผู้ใช้กดยกเลิก/ปิดหน้า → การเชื่อมต่อปิดก่อนแปลเสร็จ → หยุดคำขอที่ส่งไป Gemini ด้วย (ไม่ปล่อยให้ทำงานต่อเปล่าๆ)
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableFinished) controller.abort();
+  });
 
   try {
-    const result = await translateChapter(input, (text) => send({ type: 'chunk', text }));
+    const result = await translateChapter(input, (text) => send({ type: 'chunk', text }), controller.signal);
     send({ type: 'done', ...result });
   } catch (err) {
-    console.error(err);
+    if (err.code === 'ABORTED') console.log('⏹️ ผู้ใช้ยกเลิกการแปล');
+    else console.error(err);
     send({ type: 'error', ...toErrorResponse(err) });
   }
   return res.end();
 });
+
+// สรุปโควตาของแต่ละโมเดล (ป้ายโควตาในหน้าเว็บ)
+app.get('/api/quota', (req, res) => res.json(quotaSnapshot()));
 
 // error ที่ไม่ได้ดักไว้ในแต่ละ route ให้ตอบเป็น JSON แทนหน้า HTML ของ Express
 app.use((error, req, res, next) => {

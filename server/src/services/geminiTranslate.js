@@ -1,11 +1,12 @@
-require('dotenv').config();
-const { GoogleGenAI, ThinkingLevel } = require('@google/genai');
+const { ThinkingLevel } = require('@google/genai');
 const crypto = require('crypto');
-const { withRetry } = require('../utils/retry');
 const { buildGlossaryBlock } = require('./glossary');
 const { TERMS_INSTRUCTION } = require('./termExtraction');
-
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+// เรียกผ่าน object ของโมดูล (ไม่ destructure) เพื่อให้ test แทนที่ด้วยตัวปลอมได้
+const modelClient = require('./modelClient');
+const usageRepo = require('../db/usageRepo');
+const { getModelChain } = require('../config/models');
+const { nextQuotaReset } = require('../utils/quotaDay');
 
 const BASE_RULES = `Return only the translated text. Do not add explanations, Markdown, labels of your own (such as "Translation:"), quotation marks around the whole output, notes, or alternative translations. Infer each speaker's gender and emotional tone from context (names, dialogue cues, situation), and use natural Thai pronouns, sentence-ending particles, and register that match — do not default to one fixed tone throughout.`;
 
@@ -37,14 +38,11 @@ const PROFILES = {
   manhwa: `${BASE_RULES} Translate as short spoken dialogue, and reflect Korean speech-level conventions (반말/존댓말) using an appropriate level of Thai politeness.`,
 };
 
-// ระดับการ "คิดก่อนตอบ" ของ Gemini 3.x (MINIMAL / LOW / MEDIUM / HIGH) ค่าเริ่มต้นของโมเดลคือ MEDIUM
-// งานแปลไม่ต้องคิดเยอะ ตั้ง LOW เพื่อลดเวลารอ เปลี่ยนได้ด้วย env GEMINI_THINKING_LEVEL โดยไม่ต้องแก้โค้ด
-const THINKING_LEVEL = (process.env.GEMINI_THINKING_LEVEL || 'LOW').toUpperCase();
-if (!Object.values(ThinkingLevel).includes(THINKING_LEVEL)) {
-  throw new Error(`GEMINI_THINKING_LEVEL ไม่ถูกต้อง: ${THINKING_LEVEL} (ใช้ MINIMAL, LOW, MEDIUM, HIGH)`);
+// ระดับการ "คิดก่อนตอบ" ตั้งรายโมเดลใน config/models.js · GEMINI_THINKING_LEVEL ใช้ทับค่าของทุกโมเดลที่ตั้งไว้ได้
+const THINKING_OVERRIDE = process.env.GEMINI_THINKING_LEVEL?.toUpperCase();
+if (THINKING_OVERRIDE && !Object.values(ThinkingLevel).includes(THINKING_OVERRIDE)) {
+  throw new Error(`GEMINI_THINKING_LEVEL ไม่ถูกต้อง: ${THINKING_OVERRIDE} (ใช้ MINIMAL, LOW, MEDIUM, HIGH)`);
 }
-
-const MODEL = 'gemini-3.6-flash';
 
 // ประกอบ systemInstruction = กฎของ profile + โน้ตสไตล์ประจำเรื่อง + Glossary เฉพาะศัพท์ที่อยู่ในบทนี้
 // collectTerms = ขอให้ Gemini ต่อท้ายคำแปลด้วยรายการศัพท์ใหม่ (Glossary อัตโนมัติ ใช้เมื่อเลือกเรื่องไว้)
@@ -56,80 +54,156 @@ function buildSystemInstruction(profile = 'novel', { glossaryEntries = [], style
   return parts.join('\n\n');
 }
 
-// คีย์แคช: อะไรก็ตามที่ทำให้คำแปลเปลี่ยน (โมเดล ระดับการคิด กฎ Glossary) ต้องอยู่ใน hash นี้
+// คีย์แคช = hash ของ prompt ทั้งก้อน (กฎ + Glossary ที่ใช้) — ไม่ผูกกับโมเดล
+// เพราะมีโมเดลสำรองแล้ว ถ้าผูก ตอนที่แปลด้วยตัวสำรองจะถูกแปลซ้ำ (เสียโควตา) เมื่อตัวหลักกลับมา
 function contextHashFor(systemInstruction) {
-  return crypto.createHash('sha256').update(`${MODEL}|${THINKING_LEVEL}|${systemInstruction}`).digest('hex');
+  return crypto.createHash('sha256').update(`v2|${systemInstruction}`).digest('hex');
 }
 
-// เรียก Gemini แล้วคืนข้อความดิบทั้งหมด (คำแปล + ส่วนศัพท์ ถ้าขอไว้)
-// options.systemInstruction: ส่งมาเมื่อสร้างไว้แล้ว (เช่น index.js สร้างเพื่อคำนวณคีย์แคชก่อน) ไม่งั้นสร้างจาก options
-// options.onChunk: ถ้าส่งมา จะใช้แบบ stream แล้วเรียก onChunk(ข้อความก้อนใหม่) ทุกครั้งที่ Gemini ส่งมา
+// คีย์แบบเดิม (ก่อนมีโมเดลสำรอง) ใช้ค้นแคชเก่าเป็นทางสำรอง แคชเดิมจะได้ไม่เสียเปล่า
+function legacyContextHashFor(systemInstruction) {
+  return crypto.createHash('sha256').update(`gemini-3.6-flash|LOW|${systemInstruction}`).digest('hex');
+}
+
+const makeError = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra);
+
+// เวลาที่ Google บอกให้รอ เช่น "Please retry in 5h32m16.03s" หรือ "retryDelay":"19936s" → ms
+function retryDelayMs(error) {
+  const message = error.message ?? '';
+  const human = /retry in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i.exec(message);
+  if (human && (human[1] || human[2] || human[3])) {
+    return ((Number(human[1] || 0) * 60 + Number(human[2] || 0)) * 60 + Number(human[3] || 0)) * 1000;
+  }
+  const json = /"retryDelay"\s*:\s*"([\d.]+)s"/.exec(message);
+  return json ? Number(json[1]) * 1000 : null;
+}
+
+const isDailyLimit = (error) => /per ?day|PerDay/i.test(error.message ?? '');
+const isBlocked = (reason) => /PROHIBITED|SAFETY|BLOCK|RECITATION|SPII/i.test(reason ?? '');
+// error ชั่วคราวฝั่ง Google หรือเครือข่าย → ลองโมเดลถัดไป
+const isTransient = (error) =>
+  [500, 502, 503, 504].includes(error.status) || /fetch failed|ECONNRESET|ETIMEDOUT|socket/i.test(error.message ?? '');
+// โมเดลนี้ใช้กับ key นี้ไม่ได้ (ชื่อผิด/ไม่เปิดให้ใช้/ไม่รองรับระดับการคิด) → ลองโมเดลถัดไป
+const isModelUnavailable = (error) =>
+  error.status === 404 || (error.status === 400 && /model|thinking/i.test(error.message ?? ''));
+
+// เลือกโมเดลที่ยังใช้ได้ตอนนี้ คืน { usable: [...], skipped: [{ model, reason, until }] }
+function availableModels(now = Date.now()) {
+  const usable = [];
+  const skipped = [];
+  for (const model of getModelChain()) {
+    const until = usageRepo.exhaustedUntil(model.id);
+    if (until && until > now) skipped.push({ model, reason: 'exhausted', until });
+    else if (usageRepo.countToday(model.id, now) >= model.rpd) skipped.push({ model, reason: 'daily', until: nextQuotaReset(now) });
+    else if (usageRepo.countLastMinute(model.id, now) >= model.rpm) skipped.push({ model, reason: 'minute', until: now + 60_000 });
+    else usable.push(model);
+  }
+  return { usable, skipped };
+}
+
+// แปลหนึ่งครั้ง: ลองโมเดลตามลำดับ ตัวไหนโควตาหมด/คนใช้เยอะ/ถูกบล็อก "ก่อนมีข้อความออกจอ" → ข้ามไปตัวถัดไป
+// ทุกครั้งที่ยิงจะถูกบันทึกลงสมุด (Google นับคำขอที่ error ด้วย)
+// options.systemInstruction: สร้างไว้แล้ว (index/translationService สร้างเพื่อคำนวณคีย์แคชก่อน) ไม่งั้นสร้างจาก options
+// options.onChunk: ใช้แบบ stream · options.signal: AbortSignal สำหรับยกเลิก · options.onModel(model): บอกว่าใช้โมเดลไหน
 async function translateText(text, profile = 'novel', options = {}) {
   const systemInstruction = options.systemInstruction || buildSystemInstruction(profile, options);
   // unit test ตั้งค่านี้ไว้ เพื่อให้แน่ใจว่าไม่มีทางยิงออกไปหา Gemini จริง
   if (process.env.NMT_DISABLE_GEMINI === '1') {
-    const error = new Error('Gemini ถูกปิดไว้ (NMT_DISABLE_GEMINI=1)');
-    error.code = 'GEMINI_DISABLED';
-    throw error;
+    throw makeError('Gemini ถูกปิดไว้ (NMT_DISABLE_GEMINI=1)', 'GEMINI_DISABLED');
   }
 
-  const request = {
-    model: MODEL,
-    contents: text,
-    config: { systemInstruction, thinkingConfig: { thinkingLevel: THINKING_LEVEL } },
-  };
-  // retry เฉพาะตอนเริ่มคำขอ (ยังไม่มีข้อความออกไปถึงผู้ใช้) เมื่อ Gemini ตอบ 503
-  const retryOptions = { shouldRetry: (error) => error.status === 503 };
+  const chain = getModelChain();
+  const { usable, skipped } = availableModels();
+  let lastError = null;
 
-  let fullText = '';
-  let finishReason;
-  let blockReason;
-  let usage;
-
-  if (options.onChunk) {
-    const stream = await withRetry(() => ai.models.generateContentStream(request), retryOptions);
-    for await (const chunk of stream) {
-      const piece = chunk.text;
-      if (piece) {
-        fullText += piece;
-        options.onChunk(piece);
+  for (const model of usable) {
+    if (options.signal?.aborted) throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
+    const startedAt = Date.now();
+    let result;
+    try {
+      result = await modelClient.callModel({
+        model,
+        systemInstruction,
+        text,
+        onChunk: options.onChunk,
+        signal: options.signal,
+      });
+    } catch (error) {
+      usageRepo.recordCall({ model: model.id, ok: false, status: error.status ?? error.code ?? 'error', durationMs: Date.now() - startedAt });
+      if (options.signal?.aborted || error.name === 'AbortError') throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
+      if (error.chunksEmitted) throw error; // มีคำแปลออกจอไปแล้ว สลับโมเดลไม่ได้
+      if (error.status === 429) {
+        const daily = isDailyLimit(error);
+        const wait = retryDelayMs(error);
+        const until = daily ? (wait ? Date.now() + wait : nextQuotaReset()) : Date.now() + (wait ?? 60_000);
+        usageRepo.markExhausted(model.id, until);
+        console.log(`⛔ ${model.id} โควตา${daily ? 'รายวัน' : 'รายนาที'}หมด → ลองโมเดลถัดไป`);
+        lastError = error;
+        continue;
       }
-      finishReason = chunk.candidates?.[0]?.finishReason ?? finishReason;
-      blockReason = chunk.promptFeedback?.blockReason ?? blockReason;
-      usage = chunk.usageMetadata ?? usage;
+      if (isTransient(error) || isModelUnavailable(error)) {
+        console.log(`⚠️ ${model.id} ใช้ไม่ได้ตอนนี้ (${error.status ?? error.message}) → ลองโมเดลถัดไป`);
+        lastError = error;
+        continue;
+      }
+      throw error;
     }
-  } else {
-    const response = await withRetry(() => ai.models.generateContent(request), retryOptions);
-    fullText = response.text ?? '';
-    finishReason = response.candidates?.[0]?.finishReason;
-    blockReason = response.promptFeedback?.blockReason;
-    usage = response.usageMetadata;
+
+    const { usage } = result;
+    usageRepo.recordCall({
+      model: model.id,
+      ok: true,
+      status: result.finishReason ?? 'OK',
+      inputTokens: usage?.promptTokenCount ?? null,
+      outputTokens: usage?.candidatesTokenCount ?? null,
+      durationMs: Date.now() - startedAt,
+    });
+    console.log(
+      `🧠 ${model.id} thinking=${model.thinking ?? 'ค่าเริ่มต้น'} โทเคนคิด=${usage?.thoughtsTokenCount ?? 0} โทเคนคำแปล=${usage?.candidatesTokenCount ?? '?'}`
+    );
+
+    // Gemini อาจตอบกลับโดยไม่มีข้อความ (เช่น ถูกบล็อก) หรือถูกตัดกลางคัน
+    // ต้องโยน error ไม่งั้นจะได้ข้อความว่างหรือคำแปลครึ่งบทไปบันทึกลงแคช
+    if (!result.text) {
+      const error = makeError(
+        `Gemini ไม่ส่งคำแปลกลับมา (finishReason=${result.finishReason}, blockReason=${result.blockReason})`,
+        'EMPTY_RESPONSE',
+        { finishReason: result.finishReason ?? result.blockReason }
+      );
+      // ถูกบล็อกก่อนมีข้อความออกจอ → โมเดลอื่นอาจแปลได้
+      if (isBlocked(error.finishReason)) {
+        console.log(`🚫 ${model.id} ไม่ยอมแปลบทนี้ (${error.finishReason}) → ลองโมเดลถัดไป`);
+        lastError = error;
+        continue;
+      }
+      throw error;
+    }
+    if (result.finishReason && result.finishReason !== 'STOP') {
+      throw makeError(`คำแปลไม่สมบูรณ์ (finishReason=${result.finishReason})`, 'INCOMPLETE_RESPONSE', {
+        finishReason: result.finishReason,
+      });
+    }
+
+    options.onModel?.({ id: model.id, label: model.label, fallback: model.id !== chain[0].id });
+    return result.text;
   }
 
-  console.log(
-    `🧠 thinking=${THINKING_LEVEL} โทเคนคิด=${usage?.thoughtsTokenCount ?? 0} โทเคนคำแปล=${usage?.candidatesTokenCount ?? '?'}`
-  );
-
-  // Gemini อาจตอบกลับโดยไม่มีข้อความ (เช่น ถูกบล็อก) หรือถูกตัดกลางคันเพราะยาวเกิน
-  // ต้องโยน error ไม่งั้นจะได้ข้อความว่างหรือคำแปลครึ่งบทไปบันทึกลงแคช
-  if (!fullText) {
-    const error = new Error(`Gemini ไม่ส่งคำแปลกลับมา (finishReason=${finishReason}, blockReason=${blockReason})`);
-    error.code = 'EMPTY_RESPONSE';
-    error.finishReason = finishReason;
-    throw error;
+  // ไม่มีโมเดลไหนแปลสำเร็จ
+  const allQuotaGone = usable.length === 0 || lastError?.status === 429;
+  if (allQuotaGone) {
+    const { skipped: nowSkipped } = availableModels();
+    const resetAt = Math.min(...[...skipped, ...nowSkipped].map((s) => s.until).filter(Boolean), nextQuotaReset());
+    throw makeError('โควตาของทุกโมเดลหมดแล้ว', 'ALL_EXHAUSTED', { status: 429, resetAt });
   }
-  if (finishReason && finishReason !== 'STOP') {
-    const error = new Error(`คำแปลไม่สมบูรณ์ (finishReason=${finishReason})`);
-    error.code = 'INCOMPLETE_RESPONSE';
-    error.finishReason = finishReason;
-    throw error;
-  }
-  return fullText;
+  throw lastError;
 }
 
 module.exports = {
   translateText,
   buildSystemInstruction,
   contextHashFor,
+  legacyContextHashFor,
+  availableModels,
+  retryDelayMs,
   PROFILE_NAMES: Object.keys(PROFILES),
 };

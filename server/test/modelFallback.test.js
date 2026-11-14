@@ -1,0 +1,141 @@
+// การสลับโมเดลสำรอง + สมุดบันทึกคำขอ + สรุปโควตา (offline: แทนตัวเรียกโมเดลด้วยตัวปลอม ไม่ออกเน็ต)
+process.env.NMT_DB_PATH = ':memory:';
+process.env.GEMINI_API_KEY = 'offline-test-key';
+process.env.GEMINI_MODELS = 'gemini-3.6-flash,gemini-3.8-flash,gemini-4-hydrogen';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const db = require('../src/db/database');
+const modelClient = require('../src/services/modelClient');
+const gemini = require('../src/services/geminiTranslate');
+const usageRepo = require('../src/db/usageRepo');
+const { quotaSnapshot } = require('../src/services/quota');
+
+const original = modelClient.callModel;
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+const ok = (text = 'คำแปล') => ({ text, finishReason: 'STOP', usage: { promptTokenCount: 10, candidatesTokenCount: 20 } });
+
+// กำหนดพฤติกรรมของแต่ละโมเดล: ฟังก์ชันที่คืนผลหรือโยน error · บันทึกลำดับโมเดลที่ถูกเรียก
+function fakeModels(behaviour) {
+  const called = [];
+  modelClient.callModel = async (args) => {
+    called.push(args.model.id);
+    const run = behaviour[args.model.id];
+    if (!run) throw new Error(`ไม่ได้กำหนดพฤติกรรมของ ${args.model.id}`);
+    return run(args);
+  };
+  return called;
+}
+
+test.beforeEach(() => db.exec('DELETE FROM api_usage; DELETE FROM model_state;'));
+test.after(() => {
+  modelClient.callModel = original;
+});
+
+test('โมเดลหลักโควตารายวันหมด (429) → ใช้ตัวสำรอง และจำไว้ว่าตัวหลักหมดจนถึงเวลาที่ Google บอก', async () => {
+  const called = fakeModels({
+    'gemini-3.6-flash': () => {
+      throw httpError(429, 'Generate content requests per day limit exceeded on Free Tier. Please retry in 1h30m0s.');
+    },
+    'gemini-3.8-flash': () => ok('แปลด้วยตัวสำรอง'),
+  });
+  let used = null;
+  const text = await gemini.translateText('Hello', 'novel', { onModel: (m) => (used = m) });
+  assert.equal(text, 'แปลด้วยตัวสำรอง');
+  assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash']);
+  assert.deepEqual(used, { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', fallback: true });
+
+  const until = usageRepo.exhaustedUntil('gemini-3.6-flash');
+  assert.ok(Math.abs(until - (Date.now() + 90 * 60_000)) < 5_000);
+  // บันทึกทั้งคำขอที่ล้มและที่สำเร็จ (Google นับทั้งคู่)
+  assert.equal(usageRepo.countToday('gemini-3.6-flash'), 1);
+  assert.equal(usageRepo.countToday('gemini-3.8-flash'), 1);
+
+  // ครั้งต่อไป ไม่ยิงตัวหลักซ้ำเลย (ไม่เสียโควตาเปล่า)
+  called.length = 0;
+  await gemini.translateText('Again', 'novel');
+  assert.deepEqual(called, ['gemini-3.8-flash']);
+});
+
+test('503 / ถูกบล็อกก่อนมีข้อความ → ลองตัวถัดไป · ไม่จดว่าโควตาหมด', async () => {
+  const called = fakeModels({
+    'gemini-3.6-flash': () => {
+      throw httpError(503, 'The model is overloaded');
+    },
+    'gemini-3.8-flash': () => ({ text: '', finishReason: 'PROHIBITED_CONTENT' }),
+    'gemini-4-hydrogen': () => ok('ตัวที่สามแปลได้'),
+  });
+  assert.equal(await gemini.translateText('Hi', 'novel'), 'ตัวที่สามแปลได้');
+  assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen']);
+  assert.equal(usageRepo.exhaustedUntil('gemini-3.6-flash'), null);
+});
+
+test('ล้มหลังจากมีคำแปลออกจอแล้ว → ไม่สลับโมเดล (คำแปลจะซ้ำ) โยน error ออกไป', async () => {
+  const called = fakeModels({
+    'gemini-3.6-flash': ({ onChunk }) => {
+      onChunk('ครึ่งแรก');
+      throw Object.assign(new Error('Incomplete JSON segment at the end'), { chunksEmitted: 1 });
+    },
+    'gemini-3.8-flash': () => ok(),
+  });
+  await assert.rejects(gemini.translateText('Hi', 'novel', { onChunk: () => {} }), /Incomplete JSON/);
+  assert.deepEqual(called, ['gemini-3.6-flash']);
+});
+
+test('ทุกโมเดลโควตาหมด → ALL_EXHAUSTED พร้อมเวลาที่ใช้ได้อีกครั้ง', async () => {
+  const daily = () => {
+    throw httpError(429, 'requests per day limit exceeded. Please retry in 2h0m0s.');
+  };
+  fakeModels({ 'gemini-3.6-flash': daily, 'gemini-3.8-flash': daily, 'gemini-4-hydrogen': daily });
+  const error = await gemini.translateText('Hi', 'novel').catch((e) => e);
+  assert.equal(error.code, 'ALL_EXHAUSTED');
+  assert.equal(error.status, 429);
+  assert.ok(error.resetAt > Date.now());
+
+  // ครั้งต่อไปไม่ยิงใครเลย
+  const called = fakeModels({});
+  const again = await gemini.translateText('Hi', 'novel').catch((e) => e);
+  assert.equal(again.code, 'ALL_EXHAUSTED');
+  assert.deepEqual(called, []);
+});
+
+test('ใช้ครบลิมิตรายวันตามสมุดบันทึกแล้ว → ข้ามโมเดลนั้นโดยไม่ต้องยิง', async () => {
+  for (let i = 0; i < 20; i++) usageRepo.recordCall({ model: 'gemini-3.6-flash', ok: true });
+  const called = fakeModels({ 'gemini-3.8-flash': () => ok() });
+  await gemini.translateText('Hi', 'novel');
+  assert.deepEqual(called, ['gemini-3.8-flash']);
+});
+
+test('กดยกเลิก → ABORTED และไม่ลองโมเดลถัดไป', async () => {
+  const controller = new AbortController();
+  const called = fakeModels({
+    'gemini-3.6-flash': () => {
+      controller.abort();
+      throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+    },
+    'gemini-3.8-flash': () => ok(),
+  });
+  const error = await gemini.translateText('Hi', 'novel', { signal: controller.signal }).catch((e) => e);
+  assert.equal(error.code, 'ABORTED');
+  assert.deepEqual(called, ['gemini-3.6-flash']);
+});
+
+test('อ่านเวลาที่ Google ให้รอได้ทั้งสองแบบ', () => {
+  assert.equal(gemini.retryDelayMs({ message: 'Please retry in 5h32m16.5s.' }), (5 * 3600 + 32 * 60 + 16.5) * 1000);
+  assert.equal(gemini.retryDelayMs({ message: '..."retryDelay":"19936s"...' }), 19_936_000);
+  assert.equal(gemini.retryDelayMs({ message: 'no hint' }), null);
+});
+
+test('สรุปโควตา: นับที่ใช้วันนี้ ตัวที่หมดเหลือ 0 และรวมเฉพาะโมเดลในลำดับใช้งาน', () => {
+  usageRepo.recordCall({ model: 'gemini-3.6-flash', ok: true });
+  usageRepo.recordCall({ model: 'gemini-3.6-flash', ok: false, status: 503 });
+  usageRepo.markExhausted('gemini-3.8-flash', Date.now() + 60_000);
+  const snapshot = quotaSnapshot();
+  const byId = Object.fromEntries(snapshot.models.map((m) => [m.id, m]));
+  assert.deepEqual([byId['gemini-3.6-flash'].used, byId['gemini-3.6-flash'].remaining], [2, 18]);
+  assert.equal(byId['gemini-3.8-flash'].remaining, 0);
+  assert.equal(byId['gemini-3.5-flash-lite'].inChain, false);
+  assert.equal(snapshot.remainingInChain, 18 + 0 + 20);
+  assert.equal(snapshot.limitInChain, 60);
+  assert.ok(snapshot.resetAt > Date.now());
+});
