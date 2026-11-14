@@ -94,3 +94,8 @@ test('postprocessTranslation ใช้ต้นฉบับเติม ? ได
   assert.equal(text, '“ใครน่ะ?”');
   assert.equal(questionMarksRestored, 1);
 });
+
+test('อังกฤษในวงเล็บที่กำกับคำไทย ไม่นับเป็นคำหลุด แต่คำหลุดจริงยังถูกจับ', () => {
+  assert.deepEqual(findLeftovers('● หลับใหล (Dormant)\n● ทรราช (Tyrant)'), []);
+  assert.deepEqual(findLeftovers('เขาใช้ Hollow Sight (ดวงตา)').map((l) => l.text), ['Hollow', 'Sight']);
+});

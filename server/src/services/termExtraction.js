@@ -1,6 +1,6 @@
 // Glossary อัตโนมัติ: Gemini ส่งคำแปลมาก่อน แล้วต่อท้ายด้วยเส้นแบ่ง + รายการศัพท์ใหม่ (JSON) ในคำตอบเดียวกัน
 // ไฟล์นี้ (1) แยกคำแปลออกจากรายการศัพท์ระหว่าง stream (2) ตรวจศัพท์ก่อนบันทึก
-const { KINDS } = require('./glossary');
+const { KINDS, singularize } = require('./glossary');
 
 const TERMS_MARKER = '<<<NMT_TERMS>>>';
 const MAX_NEW_TERMS = 15;
@@ -93,8 +93,11 @@ function validateNewTerms(candidates, { sourceText, translation, existingSources
 
   for (const item of candidates) {
     if (result.length >= MAX_NEW_TERMS) break;
+    const kind = KINDS.includes(item?.kind) ? item.kind : 'term';
     // ตัด "The " ข้างหน้าทิ้ง (Gemini ชอบส่ง "The Lantern Ward") ให้จับได้ทั้งแบบมีและไม่มี The
-    const source = typeof item?.source === 'string' ? item.source.trim().replace(/^the\s+/i, '') : '';
+    // และแปลงพหูพจน์เป็นเอกพจน์ (Memories → Memory) ยกเว้นชื่อตัวละคร
+    const rawSource = typeof item?.source === 'string' ? item.source.trim().replace(/^the\s+/i, '') : '';
+    const source = kind === 'character' ? rawSource : singularize(rawSource, sourceText);
     const target = typeof item?.target === 'string' ? item.target.trim() : '';
     if (!source || !target || source.length > 60 || target.length > 60) continue;
     if (seen.has(source.toLowerCase())) continue;
@@ -107,7 +110,6 @@ function validateNewTerms(candidates, { sourceText, translation, existingSources
       : body.includes(source);
     if (!sourceFound || !translation.includes(target)) continue;
 
-    const kind = KINDS.includes(item.kind) ? item.kind : 'term';
     // คำเดี่ยวที่โผล่ในต้นฉบับแบบตัวพิมพ์เล็กด้วย = คำธรรมดา (เช่น "Trial" กับ "trial") ไม่ใช่ชื่อเฉพาะ
     // ยกเว้นชื่อตัวละคร เพราะชื่อคนหลายชื่อเป็นคำธรรมดาด้วย (Rain / rain)
     if (latin && kind !== 'character' && !/\s/.test(source) && source !== source.toLowerCase()) {

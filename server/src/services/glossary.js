@@ -19,10 +19,33 @@ function escapeRegex(text) {
 // ศัพท์ที่ไม่ใช่ตัวอักษรละติน (ญี่ปุ่น/เกาหลี) ไม่มีช่องว่างระหว่างคำ ใช้การหาแบบมีอยู่ในข้อความธรรมดา
 // ชื่อตัวละครเทียบแบบตรงตัวพิมพ์ เพราะชื่อหลายชื่อเป็นคำธรรมดาด้วย (Rain = ชื่อคน / rain = ฝน)
 function sourcePattern(source, caseSensitive = false) {
-  const escaped = escapeRegex(source.trim());
-  const latin = /^[A-Za-z0-9]/.test(source) && /[A-Za-z0-9]$/.test(source);
+  const trimmed = source.trim();
+  const escaped = escapeRegex(trimmed);
+  const latin = /^[A-Za-z0-9]/.test(trimmed) && /[A-Za-z0-9]$/.test(trimmed);
   if (!latin) return new RegExp(escaped);
-  return new RegExp(`\\b${escaped}(?:s|es|'s|’s)?\\b`, caseSensitive ? '' : 'i');
+  // พหูพจน์แบบ y → ies (Memory → Memories)
+  const iesForm = /[^aeiou]y$/i.test(trimmed) ? `|${escapeRegex(trimmed.slice(0, -1))}ies` : '';
+  return new RegExp(`\\b(?:${escaped}(?:s|es|'s|’s)?${iesForm})\\b`, caseSensitive ? '' : 'i');
+}
+
+// แปลงศัพท์ที่ Gemini ส่งมาเป็นพหูพจน์ให้เป็นรูปเอกพจน์ (Memories → Memory, Echoes → Echo, Gateways → Gateway)
+// เพื่อให้บทถัดไปที่ใช้รูปเอกพจน์จับคู่เจอ (sourcePattern จับรูปพหูพจน์ให้อยู่แล้ว)
+// ใช้เฉพาะเมื่อรูปเอกพจน์มีอยู่ในต้นฉบับด้วย หรือเป็นรูปที่แน่ใจ (ies/oes) กันตัดชื่ออย่าง "Atlas" ผิด
+function singularize(source, sourceText = '') {
+  const word = source.trim();
+  const lastSpace = word.lastIndexOf(' ');
+  const head = word.slice(0, lastSpace + 1);
+  const last = word.slice(lastSpace + 1);
+  const candidates = [];
+  if (/[^aeiou]ies$/i.test(last)) candidates.push(`${last.slice(0, -3)}y`);
+  if (/oes$/i.test(last)) candidates.push(last.slice(0, -2));
+  if (/[^s]s$/i.test(last) && !/(us|is|ss)$/i.test(last)) candidates.push(last.slice(0, -1));
+  for (const candidate of candidates) {
+    const singular = head + candidate;
+    const sure = /ies$|oes$/i.test(last);
+    if (sure || new RegExp(`\\b${escapeRegex(singular)}\\b`, 'i').test(sourceText)) return singular;
+  }
+  return word;
 }
 
 // เลือกเฉพาะศัพท์ที่ปรากฏในข้อความบทนี้ (ไม่ส่งทั้งคลัง ประหยัดโทเคนและไม่ทำให้ Gemini สับสน)
@@ -97,4 +120,4 @@ function findMissingTerms(translation, usedEntries) {
     .map((entry) => ({ source: entry.source, target: entry.target }));
 }
 
-module.exports = { KINDS, KIND_LABELS, matchEntries, buildGlossaryBlock, parseImport, findMissingTerms };
+module.exports = { KINDS, KIND_LABELS, matchEntries, buildGlossaryBlock, parseImport, findMissingTerms, singularize };

@@ -63,3 +63,15 @@ test('ชื่อตัวละครเทียบแบบตรงตั�
   assert.equal(matchEntries('It started to rain.', rain).length, 0);
   assert.equal(matchEntries('His sister Rain smiled.', rain).length, 1);
 });
+
+test('พหูพจน์: แปลง Memories/Echoes/Gateways เป็นเอกพจน์ และ Memory จับ "Memories" ในบทได้', () => {
+  const { singularize } = require('../src/services/glossary');
+  const text = 'He held two Memories. One Gateway stood near many Gateways. Echoes followed.';
+  assert.equal(singularize('Memories', text), 'Memory');
+  assert.equal(singularize('Echoes', text), 'Echo');
+  assert.equal(singularize('Gateways', text), 'Gateway');
+  assert.equal(singularize('Soul Shards', 'a Soul Shard'), 'Soul Shard');
+  assert.equal(singularize('Atlas', 'Atlas'), 'Atlas');
+  assert.equal(singularize('Sunless', 'Sunless'), 'Sunless');
+  assert.equal(matchEntries('He held two Memories.', [{ source: 'Memory', target: 'ความทรงจำ', kind: 'item' }]).length, 1);
+});

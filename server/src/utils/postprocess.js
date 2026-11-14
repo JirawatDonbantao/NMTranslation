@@ -55,10 +55,14 @@ const LEFTOVER_PATTERNS = [
 
 const MAX_WARNINGS = 20;
 
+// อังกฤษในวงเล็บต่อท้ายคำไทย เช่น "หลับใหล (Dormant)" = ตั้งใจกำกับศัพท์ต้นฉบับ (นักแปลมืออาชีพก็ทำ) ไม่ใช่คำหลุด
+const THAI_GLOSS = /([฀-๿]\s*)\((?:[A-Za-z][A-Za-z0-9 '’./-]*)\)/g;
+
 // คืนรายการคำที่หลุด: { type, text, line, count } เรียงตามบรรทัดที่เจอครั้งแรก (คำซ้ำนับรวมกัน)
 function findLeftovers(text) {
   const found = new Map();
-  text.split('\n').forEach((lineText, index) => {
+  text.split('\n').forEach((rawLine, index) => {
+    const lineText = rawLine.replace(THAI_GLOSS, '$1');
     for (const { type, regex } of LEFTOVER_PATTERNS) {
       for (const match of lineText.matchAll(regex)) {
         const key = `${type}:${match[0]}`;
