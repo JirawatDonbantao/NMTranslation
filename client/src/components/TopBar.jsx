@@ -37,8 +37,8 @@ function TopBar() {
             className={`inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full px-3 ${!translator ? 'bg-brand text-bg' : 'text-text-muted'}`}
           >
             <BookOpen size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span className="hidden sm:inline">นักอ่าน</span>
-            <span className="sr-only sm:hidden">โหมดนักอ่าน</span>
+            {/* มือถือ: แสดงชื่อเฉพาะโหมดที่เลือกอยู่ (ไอคอนอย่างเดียวเดายาก) */}
+            <span className={translator ? 'sr-only sm:not-sr-only' : ''}>นักอ่าน</span>
           </button>
           <button
             type="button"
@@ -47,8 +47,7 @@ function TopBar() {
             className={`inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full px-3 ${translator ? 'bg-translator text-bg' : 'text-text-muted'}`}
           >
             <Languages size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span className="hidden sm:inline">นักแปล</span>
-            <span className="sr-only sm:hidden">โหมดนักแปล</span>
+            <span className={translator ? '' : 'sr-only sm:not-sr-only'}>นักแปล</span>
           </button>
         </div>
 

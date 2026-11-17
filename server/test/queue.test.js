@@ -37,7 +37,7 @@ async function withFakeGemini(reply, run) {
   const original = gemini.translateText;
   const calls = [];
   gemini.translateText = async (text, profile, options = {}) => {
-    calls.push({ text, systemInstruction: options.systemInstruction });
+    calls.push({ text, systemInstruction: options.systemInstruction, streamed: Boolean(options.onChunk), hiddenStream: options.hiddenStream });
     const full = typeof reply === 'function' ? await reply(text, options, calls.length) : reply;
     options.onModel?.({ id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', fallback: false });
     options.onChunk?.(full);
@@ -115,6 +115,8 @@ test('แปลทั้งเรื่องผ่านคิว: 5 ตอน 
       assert.match(calls[0].text, /<<<NMT_PART 3>>>/);
       assert.doesNotMatch(calls[0].text, /<<<NMT_PART 4>>>/);
       assert.match(calls[0].systemInstruction, /consecutive chapters/);
+      assert.equal(calls[0].streamed, true); // stream เสมอ (กัน Node ตัดที่ 300 วิ)
+      assert.equal(calls[0].hiddenStream, true);
       assert.match(calls[1].text, /Chapter 4[\s\S]*Chapter 5/);
 
       const list = await chapters(series.id);
@@ -144,6 +146,7 @@ test('รวดแล้วตอนกลางย่อหน้าหาย �
       await queueWorker.whenIdle();
       assert.equal(calls.length, 2);
       assert.doesNotMatch(calls[1].text, /NMT_PART/); // รอบสองเป็นแปลเดี่ยว
+      assert.deepEqual([calls[1].streamed, calls[1].hiddenStream], [true, true]);
       assert.match(calls[1].text, /^Chapter 2/);
       const list = await chapters(series.id);
       assert.deepEqual(list.map((c) => [c.status, c.error]), [['done', null], ['done', null], ['done', null]]);

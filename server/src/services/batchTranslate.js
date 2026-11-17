@@ -61,6 +61,10 @@ async function translateBatch(chapters, series, signal) {
   const raw = await gemini.translateText(text, 'novel', {
     systemInstruction,
     signal,
+    // ใช้แบบ stream แม้ไม่ได้แสดงบนจอ: แบบตอบทีเดียว Node ตัดการเชื่อมต่อที่ 300 วิถ้ายังไม่ได้ข้อมูลกลับ
+    // (เจอจริง 17 พ.ย.: Hydrogen แปลรวด 3 ตอนนานเกิน 300 วิ → "fetch failed") · stream มีข้อมูลไหลมาเรื่อยๆ จึงไม่โดนตัด
+    onChunk: () => {},
+    hiddenStream: true,
     onModel: (model) => {
       usedModel = model;
     },

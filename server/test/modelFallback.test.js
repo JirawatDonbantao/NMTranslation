@@ -82,6 +82,19 @@ test('ล้มหลังจากมีคำแปลออกจอแล�
   assert.deepEqual(called, ['gemini-3.6-flash']);
 });
 
+test('คิวแปล (hiddenStream): การเชื่อมต่อขาดกลางทาง → เริ่มใหม่กับโมเดลถัดไปได้ เพราะไม่มีใครเห็นข้อความระหว่างทาง', async () => {
+  const called = fakeModels({
+    'gemini-3.6-flash': ({ onChunk }) => {
+      onChunk('ครึ่งแรก');
+      throw Object.assign(new Error('fetch failed'), { chunksEmitted: 1 });
+    },
+    'gemini-3.8-flash': () => ok('ฉบับเต็ม'),
+  });
+  const text = await gemini.translateText('Hi', 'novel', { onChunk: () => {}, hiddenStream: true });
+  assert.equal(text, 'ฉบับเต็ม');
+  assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash']);
+});
+
 test('ถูกบล็อกกลางคำตอบ (PROHIBITED_CONTENT หลังมีข้อความออกจอ) → ล้างจอแล้วเริ่มใหม่กับโมเดลถัดไป', async () => {
   const called = fakeModels({
     'gemini-3.6-flash': ({ onChunk }) => {

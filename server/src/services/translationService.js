@@ -90,6 +90,7 @@ async function translateChapter(input, onChunk, signal) {
   const raw = await gemini.translateText(text, profile, {
     systemInstruction: context.systemInstruction,
     signal,
+    hiddenStream: Boolean(input.hiddenStream), // คิวแปล: ไม่มีใครเห็นข้อความระหว่างทาง สลับโมเดลกลางทางได้
     onModel: (model) => {
       usedModel = model;
     },

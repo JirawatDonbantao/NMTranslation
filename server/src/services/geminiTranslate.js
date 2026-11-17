@@ -141,7 +141,9 @@ async function translateText(text, profile = 'novel', options = {}) {
     } catch (error) {
       usageRepo.recordCall({ model: model.id, ok: false, status: error.status ?? error.code ?? 'error', durationMs: Date.now() - startedAt });
       if (options.signal?.aborted || error.name === 'AbortError') throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
-      if (error.chunksEmitted) throw error; // มีคำแปลออกจอไปแล้ว สลับโมเดลไม่ได้
+      // มีคำแปลออกจอไปแล้ว สลับโมเดลไม่ได้ · ยกเว้น hiddenStream (คิว/แปลรวด ไม่มีใครเห็นข้อความระหว่างทาง) → เริ่มใหม่กับโมเดลถัดไปได้
+      if (error.chunksEmitted && !options.hiddenStream) throw error;
+      if (error.chunksEmitted) needsRestart = true;
       if (error.status === 429) {
         const daily = isDailyLimit(error);
         const wait = retryDelayMs(error);

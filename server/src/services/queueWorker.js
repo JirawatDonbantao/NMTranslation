@@ -95,7 +95,12 @@ async function runOnce(seriesId) {
   try {
     if (picked.length === 1) {
       const chapter = picked[0];
-      const result = await translateChapter({ text: chapter.sourceText, profile: 'novel', series }, undefined, state.abort.signal);
+      // stream แม้ไม่แสดงบนจอ (กัน Node ตัดการเชื่อมต่อที่ 300 วิ เมื่อโมเดลช้าอย่าง Hydrogen)
+      const result = await translateChapter(
+        { text: chapter.sourceText, profile: 'novel', series, hiddenStream: true },
+        () => {},
+        state.abort.signal
+      );
       chapterRepo.saveTranslation(chapter.id, result.translation, result.model?.id);
       state.singleOnly.delete(chapter.id);
       run.done += 1;

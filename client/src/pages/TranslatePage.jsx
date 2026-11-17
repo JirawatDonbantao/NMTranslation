@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { Upload } from 'lucide-react'
 import { apiRequest, streamTranslate } from '../api'
 import GlossaryPanel from '../GlossaryPanel'
 import { refreshQuota } from '../lib/quota'
@@ -137,6 +138,7 @@ function TranslatePage() {
       setInputText(event.target.result)
     }
     reader.readAsText(file)
+    e.target.value = '' // เลือกไฟล์เดิมซ้ำได้ (ไม่งั้นเบราว์เซอร์ไม่ส่ง onChange)
   }
 
   const handleExport = () => {
@@ -162,12 +164,12 @@ function TranslatePage() {
       </header>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <input
-          type="file"
-          accept=".txt"
-          onChange={handleFileUpload}
-          className="text-sm text-text-muted file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-text hover:file:bg-border"
-        />
+        {/* ปุ่มเลือกไฟล์ของเบราว์เซอร์เป็นภาษาอังกฤษ ("Choose File") → ซ่อนไว้ใน label ภาษาไทย */}
+        <label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md bg-surface-2 px-3 text-sm text-text hover:bg-border focus-within:ring-2 focus-within:ring-translator">
+          <Upload size={16} strokeWidth={1.75} aria-hidden="true" />
+          เลือกไฟล์ .txt
+          <input type="file" accept=".txt" onChange={handleFileUpload} className="sr-only" />
+        </label>
 
         <select
           value={profile}
