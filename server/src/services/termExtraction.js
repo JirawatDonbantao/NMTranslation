@@ -41,8 +41,9 @@ const batchSummaryInstruction = (count) =>
   ].join(' ');
 
 const STYLE_INSTRUCTION = [
-  `Finally output a new line containing exactly ${STYLE_MARKER} followed by a proposed style note for translating this series into Thai (plain text, in Thai, at most 8 short lines):`,
-  'the narrator\'s point of view and voice, the overall tone, and for each main character one line: name — the Thai pronouns they use for themselves and others, and how they speak.',
+  `Finally output a new line containing exactly ${STYLE_MARKER} followed by a proposed writing-style note for translating this series into Thai (plain text, in Thai, at most 6 short lines, one aspect per line):`,
+  'the narration (point of view, the narrator\'s voice such as dry or sarcastic), the atmosphere and mood, sentence rhythm (e.g. short lines in action, long descriptive passages), the vocabulary register that fits the setting, and how humor or tension should land.',
+  'Describe how to write, not what happens, and do not list characters\' pronouns (the chapter summaries cover those).',
   'Base it only on what the translated text shows.',
 ].join(' ');
 

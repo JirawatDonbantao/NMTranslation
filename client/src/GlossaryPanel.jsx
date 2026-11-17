@@ -168,7 +168,7 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
     try {
       await apiRequest(`/series/${seriesId}`, { method: 'PUT', body: { styleNote } })
       await onChanged()
-      showOk('บันทึกโน้ตสไตล์แล้ว')
+      showOk('บันทึกสไตล์การเขียนแล้ว')
     } catch (error) {
       showError(error)
     }
@@ -380,20 +380,20 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
 
           {/* ตั้งค่าเรื่อง (ไม่ได้ใช้บ่อย ซ่อนไว้) */}
           <details>
-            <summary className="cursor-pointer text-sm text-text-muted">ตั้งค่าเรื่องนี้ (โน้ตสไตล์ / ลบเรื่อง)</summary>
+            <summary className="cursor-pointer text-sm text-text-muted">ตั้งค่าเรื่องนี้ (สไตล์การเขียน / ลบเรื่อง)</summary>
             <div className="mt-2">
               <label className="mb-1 block text-xs text-text-muted">
-                โน้ตสไตล์: บอก Gemini ว่าเรื่องนี้เล่าแบบไหน (ไม่ใส่ก็ได้)
+                สไตล์การเขียน: การบรรยาย บรรยากาศ จังหวะประโยค ระดับภาษา (ไม่ใส่ก็ได้)
               </label>
               <textarea
                 value={styleNote}
                 onChange={(e) => setStyleNote(e.target.value)}
-                placeholder="เช่น ผู้เล่าบุคคลที่สาม น้ำเสียงประชดประชัน พระเอกพูดกวนๆ กับเพื่อน"
+                placeholder="เช่น เล่าบุคคลที่สาม ประชดแห้งๆ · บรรยากาศมืดหม่น · ฉากต่อสู้ประโยคสั้น"
                 className={`${inputClass} h-16 w-full`}
               />
               <div className="mt-2 flex flex-wrap gap-2">
                 <button type="button" onClick={handleSaveStyle} className={ghostButtonClass}>
-                  บันทึกโน้ต
+                  บันทึก
                 </button>
                 <button
                   type="button"

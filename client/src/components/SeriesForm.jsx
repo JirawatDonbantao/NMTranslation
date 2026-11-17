@@ -142,14 +142,17 @@ function SeriesForm({ value, onChange, series }) {
 
       <label className="block">
         <span className="mb-1 block font-medium">
-          น้ำเสียง / โน้ตสไตล์ <span className="text-sm font-normal text-text-muted">(ไม่บังคับ)</span>
+          สไตล์การเขียน <span className="text-sm font-normal text-text-muted">(ไม่บังคับ)</span>
+        </span>
+        <span className="mb-1 block text-sm text-text-muted">
+          บอก AI ว่าเรื่องนี้เขียนแบบไหน: การบรรยาย บรรยากาศ จังหวะประโยค ระดับภาษา อารมณ์ขัน
         </span>
         <textarea
           className={`${inputClass} h-24`}
           value={value.styleNote}
           maxLength={1000}
           onChange={(e) => set({ styleNote: e.target.value })}
-          placeholder="เช่น ตัวเอกพูดประชดประชัน ใช้ “ฉัน” · บรรยายมืดหม่น"
+          placeholder="เช่น เล่าบุคคลที่สามตามตัวเอก ประชดแห้งๆ · บรรยากาศมืดหม่น กดดัน · ฉากต่อสู้ประโยคสั้น กระชับ · ภาษาแฟนตาซี ไม่ใช้ศัพท์วัยรุ่น"
         />
       </label>
     </div>

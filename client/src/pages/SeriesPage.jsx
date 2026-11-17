@@ -192,7 +192,7 @@ function SeriesPage({ seriesId, mode, route }) {
         <section className="space-y-4 rounded-xl border border-translator/40 bg-surface p-4">
           <h1 className="text-lg font-semibold">แก้ข้อมูลเรื่อง</h1>
           <SeriesForm value={editing} onChange={setEditing} series={series} />
-          <p className="text-sm text-text-muted">เปลี่ยนแนวเรื่อง/โน้ตสไตล์ มีผลกับตอนที่แปลหลังจากนี้</p>
+          <p className="text-sm text-text-muted">เปลี่ยนแนวเรื่อง/สไตล์การเขียน มีผลกับตอนที่แปลหลังจากนี้</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="translator" onClick={saveSeries} disabled={!editing.name.trim()}>
               บันทึก
@@ -251,17 +251,17 @@ function SeriesPage({ seriesId, mode, route }) {
       )}
 
       {translator && !editing && series.styleSuggestion && (
-        <section aria-label="โน้ตสไตล์ที่ระบบเสนอ" className="space-y-2 rounded-xl border border-info/30 bg-info-soft p-4 text-sm">
+        <section aria-label="สไตล์การเขียนที่ระบบเสนอ" className="space-y-2 rounded-xl border border-info/30 bg-info-soft p-4 text-sm">
           <h2 className="flex items-center gap-1 font-semibold">
-            <Sparkles size={16} aria-hidden="true" /> ระบบเสนอโน้ตสไตล์ให้เรื่องนี้
+            <Sparkles size={16} aria-hidden="true" /> ระบบเสนอสไตล์การเขียนให้เรื่องนี้
           </h2>
           <p className="text-text-muted">
-            AI สรุปจากตอนแรกที่แปลว่าใครใช้สรรพนามแบบไหน ถ้ากด “ใช้” จะส่งให้ AI ทุกครั้งที่แปลตอนถัดไป (แก้ทีหลังได้ที่ปุ่มแก้ข้อมูลเรื่อง)
+            AI ดูจากตอนแรกที่แปลว่าเรื่องนี้บรรยายแบบไหน บรรยากาศเป็นอย่างไร ถ้ากด “ใช้” จะส่งให้ AI ทุกครั้งที่แปลตอนถัดไป (แก้ทีหลังได้ที่ปุ่มแก้ข้อมูลเรื่อง)
           </p>
           <p className="whitespace-pre-line rounded-md bg-surface p-3 text-text">{series.styleSuggestion}</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="translator" icon={Check} onClick={() => answerStyleSuggestion(true)}>
-              ใช้เป็นโน้ตสไตล์
+              ใช้สไตล์นี้
             </Button>
             <Button size="sm" onClick={() => answerStyleSuggestion(false)}>
               ทิ้ง
