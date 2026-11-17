@@ -128,7 +128,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                         className={cellInput}
                       />
                     ) : (
-                      entry.avoid
+                      entry.avoid || <span className="text-text-muted/50">—</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-text-muted">
