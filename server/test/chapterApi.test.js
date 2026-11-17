@@ -197,6 +197,74 @@ test('โมเดลถูกบล็อกกลางทาง → stream �
   });
 });
 
+test('แก้คำแปล: ทีละย่อหน้า → ป้ายแก้แล้ว → ย้อนย่อหน้าเป็น AI · ทั้งตอน (ย่อหน้าต้องเท่าต้นฉบับ) · กลับเป็น AI', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Paragraph Edit Story' });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: Start\n\nOne.\n\nTwo.' }] });
+  const id = saved.added[0].id;
+  await withFakeGemini('บทที่ 1: เริ่ม\n\nหนึ่ง\n\nสอง', async () => {
+    await readNdjson(`/chapters/${id}/translate/stream`);
+  });
+
+  let r = await call('PUT', `/chapters/${id}/paragraphs/1`, { text: '  หนึ่ง (แก้)  ' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.text, 'บทที่ 1: เริ่ม\n\nหนึ่ง (แก้)\n\nสอง');
+  assert.equal(r.data.aiTranslation, 'บทที่ 1: เริ่ม\n\nหนึ่ง\n\nสอง');
+  assert.deepEqual(r.data.editedParagraphs, [1]);
+  assert.equal((await call('GET', `/series/${series.id}/chapters`)).data[0].hasEdit, true);
+
+  assert.equal((await call('PUT', `/chapters/${id}/paragraphs/9`, { text: 'x' })).status, 400);
+  assert.equal((await call('PUT', `/chapters/${id}/paragraphs/1`, { text: 'สอง\nบรรทัด' })).status, 400);
+
+  // ย้อนย่อหน้าเดียวจนเหมือน AI ทุกตัว → ไม่นับว่าแก้แล้ว
+  r = await call('PUT', `/chapters/${id}/paragraphs/1`, { revert: true });
+  assert.equal(r.data.editedTranslation, null);
+  assert.deepEqual(r.data.editedParagraphs, []);
+
+  // แก้ทั้งตอน: ชื่อตอนไทยตามฉบับแก้ · ย่อหน้าไม่เท่าต้นฉบับ = 400
+  assert.equal((await call('PUT', `/chapters/${id}/translation`, { text: 'บทที่ 1: เริ่ม\n\nหนึ่ง' })).status, 400);
+  r = await call('PUT', `/chapters/${id}/translation`, { text: 'บทที่ 1: จุดเริ่ม\r\n\r\nหนึ่ง\r\n\r\nสอง' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.titleTh, 'บทที่ 1: จุดเริ่ม');
+  assert.equal(r.data.text, 'บทที่ 1: จุดเริ่ม\n\nหนึ่ง\n\nสอง');
+
+  // แปลใหม่ไม่ทับฉบับแก้
+  await withFakeGemini('บทที่ 1: เริ่มใหม่\n\nหนึ่ง\n\nสอง', async () => {
+    await readNdjson(`/chapters/${id}/translate/stream?force=1`);
+  });
+  assert.equal((await call('GET', `/chapters/${id}`)).data.text, 'บทที่ 1: จุดเริ่ม\n\nหนึ่ง\n\nสอง');
+
+  r = await call('DELETE', `/chapters/${id}/translation`);
+  assert.equal(r.data.text, 'บทที่ 1: เริ่มใหม่\n\nหนึ่ง\n\nสอง');
+  assert.equal(r.data.titleTh, 'บทที่ 1: เริ่มใหม่');
+});
+
+test('แจ้งว่าแปลแปลก: แจ้ง → ขึ้นในตอน/เรื่อง/ห้องสมุด → แก้ย่อหน้านั้นแล้วปิดเอง · ปิดเองได้', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Flag Story' });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1\n\nOne.\n\nTwo.' }] });
+  const id = saved.added[0].id;
+  await withFakeGemini('ตอน 1\n\nหนึ่ง\n\nสอง', async () => {
+    await readNdjson(`/chapters/${id}/translate/stream`);
+  });
+
+  assert.equal((await call('POST', `/chapters/${id}/flags`, { paragraphIndex: 1, reason: 'weird' })).status, 400);
+  assert.equal((await call('POST', `/chapters/${id}/flags`, { paragraphIndex: 7, reason: 'name' })).status, 400);
+  const a = await call('POST', `/chapters/${id}/flags`, { paragraphIndex: 1, reason: 'confusing', note: 'อ่านไม่รู้เรื่อง' });
+  assert.equal(a.status, 201);
+  assert.equal(a.data.excerpt, 'หนึ่ง');
+  const b = await call('POST', `/chapters/${id}/flags`, { paragraphIndex: 2, reason: 'name' });
+
+  assert.equal((await call('GET', `/chapters/${id}`)).data.flags.length, 2);
+  assert.equal((await call('GET', `/series/${series.id}/flags`)).data.length, 2);
+  assert.equal((await call('GET', `/series/${series.id}/chapters`)).data[0].flagCount, 2);
+  assert.equal((await call('GET', '/series')).data.find((s) => s.id === series.id).flagCount, 2);
+
+  await call('PUT', `/chapters/${id}/paragraphs/1`, { text: 'หนึ่งที่แก้แล้ว' });
+  assert.deepEqual((await call('GET', `/chapters/${id}`)).data.flags.map((f) => f.id), [b.data.id]);
+  assert.equal((await call('POST', `/flags/${b.data.id}/resolve`)).status, 200);
+  assert.equal((await call('POST', `/flags/${b.data.id}/resolve`)).status, 404);
+  assert.equal((await call('GET', '/series')).data.find((s) => s.id === series.id).flagCount, 0);
+});
+
 test('จำตำแหน่งที่อ่าน: เก็บใน DB, อ่านถึง 90% = อ่านแล้ว, ตอนต้องอยู่ในเรื่อง', async () => {
   const { data: series } = await call('POST', '/series', { name: 'Read Story' });
   const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: THREE_CHAPTERS }] });

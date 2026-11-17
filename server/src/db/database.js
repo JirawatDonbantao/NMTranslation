@@ -139,6 +139,22 @@ db.exec(`
 const chapterColumns = db.prepare('PRAGMA table_info(chapters)').all().map((c) => c.name);
 if (!chapterColumns.includes('title_th')) db.exec('ALTER TABLE chapters ADD COLUMN title_th TEXT');
 
+// แจ้งว่าแปลแปลก (เฟส 2b): นักอ่านแตะย่อหน้าแล้วเลือกเหตุผล → ขึ้นที่โต๊ะนักแปลจนกว่าจะกด "แก้แล้ว"
+// excerpt = คำแปลของย่อหน้านั้นตอนที่แจ้ง (เผื่อย่อหน้าเลื่อนภายหลัง) · resolved_at = null คือยังค้าง
+db.exec(`
+  CREATE TABLE IF NOT EXISTS chapter_flags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+    paragraph_index INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    excerpt TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_chapter_flags_chapter ON chapter_flags (chapter_id, resolved_at);
+`);
+
 // server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า
 db.exec(`
   UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END

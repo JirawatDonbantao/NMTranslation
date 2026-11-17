@@ -7,7 +7,8 @@ const { splitParagraphs } = require('../utils/paragraphs');
 const LIST_COLUMNS = `id, series_id AS seriesId, position, title, title_th AS titleTh, status, error, model,
   translated_at AS translatedAt, read_at AS readAt, created_at AS createdAt,
   (ai_translation IS NOT NULL) AS hasTranslation, (edited_translation IS NOT NULL) AS hasEdit,
-  LENGTH(source_text) AS sourceLength`;
+  LENGTH(source_text) AS sourceLength,
+  (SELECT COUNT(*) FROM chapter_flags f WHERE f.chapter_id = chapters.id AND f.resolved_at IS NULL) AS flagCount`;
 
 const toListItem = (row) =>
   row && { ...row, hasTranslation: Boolean(row.hasTranslation), hasEdit: Boolean(row.hasEdit) };
@@ -122,6 +123,21 @@ function saveTranslation(id, translation, model) {
   ).run(paragraphWarning(source, translation), translation, model ?? null, Date.now(), translatedTitleOf(source, translation), id);
 }
 
+// ฉบับที่ผู้ใช้แก้ (null = ทิ้งฉบับแก้ กลับไปใช้ฉบับ AI) · ฉบับ AI ไม่ถูกแตะ
+// ชื่อตอนภาษาไทยคิดใหม่จากฉบับที่ใช้แสดง · ถ้าฉบับแก้เหมือนฉบับ AI ทุกตัวอักษร เก็บเป็น null (ไม่นับว่าแก้)
+function saveEdited(id, text) {
+  const row = db.prepare('SELECT source_text AS source, ai_translation AS ai FROM chapters WHERE id = ?').get(id);
+  if (!row) return null;
+  const edited = text === null || text === row.ai ? null : text;
+  const shown = edited ?? row.ai ?? '';
+  db.prepare('UPDATE chapters SET edited_translation = ?, title_th = ? WHERE id = ?').run(
+    edited,
+    shown ? translatedTitleOf(row.source, shown) : null,
+    id
+  );
+  return getChapter(id);
+}
+
 // ล้ม/ยกเลิก: ถ้าเคยแปลสำเร็จแล้ว ให้กลับเป็น done (คำแปลเดิมยังอยู่) ไม่งั้น failed/draft
 function markFailed(id, error) {
   db.prepare(
@@ -159,6 +175,7 @@ module.exports = {
   updateChapter,
   setStatus,
   saveTranslation,
+  saveEdited,
   markFailed,
   markCancelled,
   markRead,

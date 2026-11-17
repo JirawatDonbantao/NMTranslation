@@ -4,7 +4,8 @@ const chapterRepo = require('../db/chapterRepo');
 const seriesRepo = require('../db/glossaryRepo');
 const { translateChapter, toErrorResponse } = require('../services/translationService');
 const { splitItems } = require('../utils/chapters');
-const { alignParagraphs } = require('../utils/paragraphs');
+const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
+const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { streamNdjson } = require('../utils/ndjson');
 
@@ -69,16 +70,116 @@ router.put('/series/:id/progress', (req, res) => {
 
 // ---------- ตอนเดียว ----------
 // คืนตอน + คำแปลที่ใช้แสดง (ฉบับแก้ถ้ามี ไม่งั้นฉบับ AI) + ย่อหน้าที่จับคู่กับต้นฉบับ + คำหลุด (คำนวณใหม่ทุกครั้ง ไม่เก็บ)
-router.get('/chapters/:id', (req, res) => {
-  const chapter = chapterRepo.getChapter(toId(req.params.id));
-  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+function chapterView(chapter) {
   const text = chapter.editedTranslation ?? chapter.aiTranslation;
-  return res.json({
+  return {
     ...chapter,
     text,
     paragraphs: text ? alignParagraphs(chapter.sourceText, text) : null,
+    editedParagraphs: editedParagraphIndexes(chapter.aiTranslation, chapter.editedTranslation),
     leftovers: text ? findLeftovers(text) : [],
-  });
+    flags: flagRepo.listForChapter(chapter.id),
+  };
+}
+
+// เลขย่อหน้าที่ฉบับแก้ต่างจากฉบับ AI (ป้าย "แก้แล้ว") · จำนวนย่อหน้าไม่เท่ากัน = เทียบรายย่อหน้าไม่ได้ คืน null
+function editedParagraphIndexes(ai, edited) {
+  if (!edited) return [];
+  const a = splitParagraphs(ai ?? '');
+  const e = splitParagraphs(edited);
+  if (a.length !== e.length) return null;
+  return e.flatMap((p, i) => (p.text.trim() === a[i].text.trim() ? [] : [i]));
+}
+
+router.get('/chapters/:id', (req, res) => {
+  const chapter = chapterRepo.getChapter(toId(req.params.id));
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  return res.json(chapterView(chapter));
+});
+
+// แก้คำแปลทั้งตอน body: { text } → เก็บเป็นฉบับแก้ (ฉบับ AI ยังอยู่) · ย่อหน้าต้องเท่าต้นฉบับ ไม่งั้นจับคู่ "ดูต้นฉบับ" ไม่ได้
+router.put('/chapters/:id/translation', (req, res) => {
+  const id = toId(req.params.id);
+  const row = id ? chapterRepo.getChapterRow(id) : null;
+  if (!row) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const text = req.body?.text;
+  if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'กรุณาส่งคำแปล (text)' });
+  if (text.length > MAX_CHARS) return res.status(400).json({ error: 'คำแปลยาวเกินไป' });
+  const sourceCount = splitParagraphs(row.sourceText).length;
+  const count = splitParagraphs(text).length;
+  if (count !== sourceCount && !req.body?.allowMismatch) {
+    return res.status(400).json({ error: `จำนวนย่อหน้าไม่ตรงต้นฉบับ (ต้นฉบับ ${sourceCount} → คำแปล ${count})`, sourceCount, count });
+  }
+  return res.json(chapterView(chapterRepo.saveEdited(id, text.replace(/\r\n/g, '\n'))));
+});
+
+// ทิ้งฉบับแก้ทั้งตอน กลับไปใช้ฉบับ AI
+router.delete('/chapters/:id/translation', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  return res.json(chapterView(chapterRepo.saveEdited(id, null)));
+});
+
+// แก้ทีละย่อหน้า body: { text } หรือ { revert: true } (ย้อนย่อหน้านี้เป็นฉบับ AI)
+// index = ลำดับย่อหน้า (นับเฉพาะบรรทัดที่มีเนื้อหา เริ่ม 0) ของฉบับที่แสดงอยู่
+router.put('/chapters/:id/paragraphs/:index', (req, res) => {
+  const id = toId(req.params.id);
+  const chapter = id ? chapterRepo.getChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const current = chapter.editedTranslation ?? chapter.aiTranslation;
+  if (!current) return res.status(409).json({ error: 'ตอนนี้ยังไม่มีคำแปล' });
+  const paragraphs = splitParagraphs(current);
+  const index = Number(req.params.index);
+  if (!Number.isInteger(index) || index < 0 || index >= paragraphs.length) {
+    return res.status(400).json({ error: 'ไม่พบย่อหน้านี้' });
+  }
+
+  let next;
+  if (req.body?.revert) {
+    const ai = splitParagraphs(chapter.aiTranslation ?? '');
+    if (ai.length !== paragraphs.length) return res.status(409).json({ error: 'ย้อนทีละย่อหน้าไม่ได้ เพราะจำนวนย่อหน้าต่างจากฉบับ AI' });
+    next = ai[index].text.trim();
+  } else {
+    const text = req.body?.text;
+    if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'ย่อหน้าห้ามว่าง' });
+    if (/[\r\n]/.test(text.trim())) return res.status(400).json({ error: 'หนึ่งย่อหน้าต้องเป็นบรรทัดเดียว' });
+    next = text.trim();
+  }
+
+  const lines = current.split(/\r?\n/);
+  lines[paragraphs[index].index] = next;
+  const saved = chapterRepo.saveEdited(id, lines.join('\n'));
+  if (!req.body?.revert) flagRepo.resolveParagraph(id, index); // แก้ย่อหน้าแล้ว = จัดการเรื่องที่แจ้งไว้แล้ว
+  return res.json(chapterView(saved));
+});
+
+// ---------- แจ้งว่าแปลแปลก ----------
+// body: { paragraphIndex, reason (name|confusing|leftover|meaning|other), note? }
+router.post('/chapters/:id/flags', (req, res) => {
+  const id = toId(req.params.id);
+  const chapter = id ? chapterRepo.getChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const text = chapter.editedTranslation ?? chapter.aiTranslation ?? '';
+  const paragraphs = splitParagraphs(text);
+  const index = Number(req.body?.paragraphIndex);
+  if (!Number.isInteger(index) || index < 0 || index >= paragraphs.length) return res.status(400).json({ error: 'ไม่พบย่อหน้านี้' });
+  const reason = req.body?.reason;
+  if (!flagRepo.REASONS.includes(reason)) return res.status(400).json({ error: 'เหตุผลไม่ถูกต้อง' });
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+  const flag = flagRepo.addFlag({ chapterId: id, paragraphIndex: index, reason, note, excerpt: paragraphs[index].text.trim().slice(0, 300) });
+  return res.status(201).json(flag);
+});
+
+router.get('/series/:id/flags', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(flagRepo.listOpenForSeries(id));
+});
+
+router.post('/flags/:id/resolve', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !flagRepo.resolveFlag(id)) return res.status(404).json({ error: 'ไม่พบเรื่องที่แจ้ง หรือจัดการไปแล้ว' });
+  return res.json({ ok: true });
 });
 
 router.put('/chapters/:id', (req, res) => {
