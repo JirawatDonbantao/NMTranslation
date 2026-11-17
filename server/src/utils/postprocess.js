@@ -36,6 +36,12 @@ function normalizeSingleQuotes(text) {
     .join('\n');
 }
 
+// ภาษาไทยไม่ใช้จุด (.) ปิดประโยค: ลบจุดเดี่ยวท้ายบรรทัดที่ต่อจากอักษรไทย (เช่น "ระดับ: ผู้ท้าชิง.")
+// ไม่แตะ ... / … และจุดหลังตัวเลขหรือภาษาอังกฤษ
+function removeThaiTrailingPeriods(text) {
+  return text.replace(/([฀-๿])\.(?!\.)(\s*)$/gm, '$1$2');
+}
+
 // ภาษาไทยไม่ใส่ : ท้ายบรรทัดบรรยายก่อนบทพูด ("เขาพูดต่อ:" แล้วขึ้นบรรทัดใหม่เป็น “...”) ลบออก
 function removeColonBeforeDialogue(text) {
   const lines = text.split('\n');
@@ -140,7 +146,7 @@ function restoreQuestionMarks(sourceText, translation) {
 
 // sourceText (ถ้าส่งมา) ใช้เติม ? คืนตามต้นฉบับ
 function postprocessTranslation(text, sourceText = '') {
-  const normalized = removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(text)));
+  const normalized = removeThaiTrailingPeriods(removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(text))));
   const { text: withQuestions, restored } = restoreQuestionMarks(sourceText, normalized);
   return { text: withQuestions, leftovers: findLeftovers(withQuestions), questionMarksRestored: restored };
 }
@@ -149,6 +155,7 @@ module.exports = {
   normalizeQuotes,
   normalizeSingleQuotes,
   removeColonBeforeDialogue,
+  removeThaiTrailingPeriods,
   findLeftovers,
   restoreQuestionMarks,
   postprocessTranslation,

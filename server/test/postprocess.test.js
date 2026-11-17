@@ -99,3 +99,9 @@ test('อังกฤษในวงเล็บที่กำกับคำ�
   assert.deepEqual(findLeftovers('● หลับใหล (Dormant)\n● ทรราช (Tyrant)'), []);
   assert.deepEqual(findLeftovers('เขาใช้ Hollow Sight (ดวงตา)').map((l) => l.text), ['Hollow', 'Sight']);
 });
+
+test('ลบจุดท้ายบรรทัดภาษาไทย แต่ไม่แตะ ... ตัวเลข หรือภาษาอังกฤษ', () => {
+  const { removeThaiTrailingPeriods } = require('../src/utils/postprocess');
+  assert.equal(removeThaiTrailingPeriods('ระดับ: ผู้ท้าชิง.\nก้าว. ก้าว. อีกก้าว.'), 'ระดับ: ผู้ท้าชิง\nก้าว. ก้าว. อีกก้าว');
+  assert.equal(removeThaiTrailingPeriods('แต่ว่า...\nรุ่น 2.\nOK.'), 'แต่ว่า...\nรุ่น 2.\nOK.');
+});
