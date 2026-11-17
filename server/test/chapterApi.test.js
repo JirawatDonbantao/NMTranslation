@@ -238,6 +238,25 @@ test('แก้คำแปล: ทีละย่อหน้า → ป้า�
   assert.equal(r.data.titleTh, 'บทที่ 1: เริ่มใหม่');
 });
 
+test('คำเตือนย่อหน้าหาย: ฉบับแก้ครบ = หายเตือน · ทิ้งฉบับแก้ = กลับมาเตือน', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Missing Fix Story' });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: Gap\n\nOne.\n\nTwo.' }] });
+  const id = saved.added[0].id;
+  await withFakeGemini('หนึ่ง\n\nสอง', async () => {
+    await readNdjson(`/chapters/${id}/translate/stream`);
+  });
+  assert.match((await call('GET', `/chapters/${id}`)).data.error, /^ย่อหน้าหาย 1/);
+
+  // ฉบับ AI ขาดย่อหน้า → แก้ทั้งตอนต้องยอมให้บันทึกได้แม้ ai ไม่ครบ (ฉบับแก้ครบตามต้นฉบับ)
+  let r = await call('PUT', `/chapters/${id}/translation`, { text: 'บทที่ 1: ช่องว่าง\n\nหนึ่ง\n\nสอง' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.error, null);
+  assert.equal((await call('GET', '/series')).data.find((s) => s.id === series.id).warnCount, 0);
+
+  r = await call('DELETE', `/chapters/${id}/translation`);
+  assert.match(r.data.error, /^ย่อหน้าหาย 1/);
+});
+
 test('แจ้งว่าแปลแปลก: แจ้ง → ขึ้นในตอน/เรื่อง/ห้องสมุด → แก้ย่อหน้านั้นแล้วปิดเอง · ปิดเองได้', async () => {
   const { data: series } = await call('POST', '/series', { name: 'Flag Story' });
   const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1\n\nOne.\n\nTwo.' }] });

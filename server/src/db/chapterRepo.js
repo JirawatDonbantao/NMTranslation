@@ -126,13 +126,19 @@ function saveTranslation(id, translation, model) {
 // ฉบับที่ผู้ใช้แก้ (null = ทิ้งฉบับแก้ กลับไปใช้ฉบับ AI) · ฉบับ AI ไม่ถูกแตะ
 // ชื่อตอนภาษาไทยคิดใหม่จากฉบับที่ใช้แสดง · ถ้าฉบับแก้เหมือนฉบับ AI ทุกตัวอักษร เก็บเป็น null (ไม่นับว่าแก้)
 function saveEdited(id, text) {
-  const row = db.prepare('SELECT source_text AS source, ai_translation AS ai FROM chapters WHERE id = ?').get(id);
+  const row = db
+    .prepare('SELECT source_text AS source, ai_translation AS ai, status, error FROM chapters WHERE id = ?')
+    .get(id);
   if (!row) return null;
   const edited = text === null || text === row.ai ? null : text;
   const shown = edited ?? row.ai ?? '';
-  db.prepare('UPDATE chapters SET edited_translation = ?, title_th = ? WHERE id = ?').run(
+  // คำเตือน "ย่อหน้าหาย" คิดจากฉบับที่ใช้แสดง (แก้ครบแล้ว = หายเตือน, ทิ้งฉบับแก้ = เตือนตามฉบับ AI) · ข้อความ error แบบอื่นไม่แตะ
+  const isWarning = row.error === null || row.error.startsWith('ย่อหน้าหาย');
+  const error = row.status === 'done' && isWarning && shown ? paragraphWarning(row.source, shown) : row.error;
+  db.prepare('UPDATE chapters SET edited_translation = ?, title_th = ?, error = ? WHERE id = ?').run(
     edited,
     shown ? translatedTitleOf(row.source, shown) : null,
+    error,
     id
   );
   return getChapter(id);

@@ -100,6 +100,19 @@ test('อังกฤษในวงเล็บที่กำกับคำ�
   assert.deepEqual(findLeftovers('เขาใช้ Hollow Sight (ดวงตา)').map((l) => l.text), ['Hollow', 'Sight']);
 });
 
+test('จับคำหลุดอักษรอื่น (รัสเซีย กรีก อาหรับ)', () => {
+  assert.deepEqual(
+    findLeftovers('ไม่มีแม้แต่ оружие ที่จะใช้').map((l) => [l.type, l.text]),
+    [['อักษรอื่น', 'оружие']]
+  );
+});
+
+test('ลบบรรทัด (จบ) ที่โมเดลเติมเอง แต่เก็บไว้ถ้าต้นฉบับจบด้วย end', () => {
+  assert.equal(postprocessTranslation('หนึ่ง\n\nสอง\n\n(จบ)\n', 'One.\n\nTwo.').text, 'หนึ่ง\n\nสอง');
+  assert.equal(postprocessTranslation('หนึ่ง\n\n(จบ)', 'One.\n\n(The End)').text, 'หนึ่ง\n\n(จบ)');
+  assert.equal(postprocessTranslation('จบแล้วจริงๆ', 'Done.').text, 'จบแล้วจริงๆ');
+});
+
 test('ลบจุดท้ายบรรทัดภาษาไทย แต่ไม่แตะ ... ตัวเลข หรือภาษาอังกฤษ', () => {
   const { removeThaiTrailingPeriods } = require('../src/utils/postprocess');
   assert.equal(removeThaiTrailingPeriods('ระดับ: ผู้ท้าชิง.\nก้าว. ก้าว. อีกก้าว.'), 'ระดับ: ผู้ท้าชิง\nก้าว. ก้าว. อีกก้าว');

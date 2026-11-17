@@ -58,7 +58,19 @@ const LEFTOVER_PATTERNS = [
   { type: 'อังกฤษ', regex: /[A-Za-z][A-Za-z'’-]*[A-Za-z]/g },
   { type: 'ญี่ปุ่น/จีน', regex: /[぀-ヿ㐀-䶿一-鿿]+/g },
   { type: 'เกาหลี', regex: /[가-힯ᄀ-ᇿ]+/g },
+  // เคยเจอจริง: Gemini หลุดคำรัสเซีย "оружие" (= อาวุธ) กลางประโยคไทย
+  { type: 'อักษรอื่น', regex: /[Ͱ-ϿЀ-ӿ֐-׿؀-ۿऀ-ॿ]+/g },
 ];
+
+// โมเดลบางตัวเติมบรรทัด "(จบ)" ท้ายตอนเอง ทำให้ย่อหน้าเกินต้นฉบับ → ลบทิ้ง ถ้าต้นฉบับไม่ได้จบด้วยคำว่า end/จบ
+const END_MARKER = /^\s*[([]?\s*(?:จบ(?:ตอน|บท)?|the end|end)\s*[)\]]?\s*$/i;
+function removeAddedEndMarker(text, sourceText = '') {
+  const sourceLast = sourceText.split('\n').filter((l) => l.trim()).pop() ?? '';
+  if (END_MARKER.test(sourceLast) || /\bend\b|จบ/i.test(sourceLast)) return text;
+  const lines = text.replace(/\s+$/, '').split('\n');
+  if (lines.length > 1 && END_MARKER.test(lines[lines.length - 1])) lines.pop();
+  return lines.join('\n').replace(/\s+$/, '');
+}
 
 const MAX_WARNINGS = 20;
 
@@ -146,7 +158,10 @@ function restoreQuestionMarks(sourceText, translation) {
 
 // sourceText (ถ้าส่งมา) ใช้เติม ? คืนตามต้นฉบับ
 function postprocessTranslation(text, sourceText = '') {
-  const normalized = removeThaiTrailingPeriods(removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(text))));
+  const normalized = removeAddedEndMarker(
+    removeThaiTrailingPeriods(removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(text)))),
+    sourceText
+  );
   const { text: withQuestions, restored } = restoreQuestionMarks(sourceText, normalized);
   return { text: withQuestions, leftovers: findLeftovers(withQuestions), questionMarksRestored: restored };
 }
@@ -156,6 +171,7 @@ module.exports = {
   normalizeSingleQuotes,
   removeColonBeforeDialogue,
   removeThaiTrailingPeriods,
+  removeAddedEndMarker,
   findLeftovers,
   restoreQuestionMarks,
   postprocessTranslation,
