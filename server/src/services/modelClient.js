@@ -6,8 +6,17 @@ const { GoogleGenAI } = require('@google/genai');
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
+// นิยายมีทุกแนว (ต่อสู้เลือดสาด สยองขวัญ ฉากผู้ใหญ่) → ปิดตัวกรอง 4 หมวดที่ปรับได้ ไม่ให้บล็อกคำแปล
+// หมวดที่ Google ไม่ให้ปิด (PROHIBITED_CONTENT, SPII ฯลฯ) ยังบล็อกได้อยู่ → ระบบสลับโมเดล/แปลต่อจากที่ค้างจัดการต่อ
+const SAFETY_SETTINGS = [
+  'HARM_CATEGORY_HARASSMENT',
+  'HARM_CATEGORY_HATE_SPEECH',
+  'HARM_CATEGORY_SEXUALLY_EXPLICIT',
+  'HARM_CATEGORY_DANGEROUS_CONTENT',
+].map((category) => ({ category, threshold: 'BLOCK_NONE' }));
+
 async function callModel({ model, systemInstruction, text, onChunk, signal }) {
-  const config = { systemInstruction, abortSignal: signal };
+  const config = { systemInstruction, abortSignal: signal, safetySettings: SAFETY_SETTINGS };
   if (model.thinking) config.thinkingConfig = { thinkingLevel: model.thinking };
   const request = { model: model.id, contents: text, config };
 
@@ -46,4 +55,4 @@ async function callModel({ model, systemInstruction, text, onChunk, signal }) {
   return { text: fullText, finishReason, blockReason, usage, chunksEmitted };
 }
 
-module.exports = { callModel };
+module.exports = { callModel, SAFETY_SETTINGS };

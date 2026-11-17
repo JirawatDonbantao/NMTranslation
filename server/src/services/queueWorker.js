@@ -150,6 +150,15 @@ async function runOnce(seriesId) {
       console.log(`⏳ คิว: โควตาหมด รอถึง ${new Date(until).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' })}`);
       return 'wait';
     }
+    // ทุกโมเดลถูกพักเพราะเพิ่งตอบว่าคนใช้เยอะ (ยังไม่ได้ยิงคำขอ) → รอจนพ้นช่วงพัก ไม่นับเป็นครั้งที่ล้ม
+    if (error.code === 'ALL_BUSY') {
+      run.requests -= 1;
+      picked.forEach((c) => chapterRepo.requeue(c.id));
+      const until = Math.max(Date.now() + 30_000, error.busyUntil ?? 0);
+      state.waiting = { seriesId, until, reason: 'busy' };
+      run.lastError = response.error;
+      return 'wait';
+    }
     // ล่มชั่วคราว/ขาดการเชื่อมต่อ → รอแล้วลองใหม่ (ติดกันเกินกำหนด = ถือว่าตอนนั้นล้ม)
     const transient = response.status === 503 || /เชื่อมต่อ/.test(response.error);
     run.transient = (run.transient ?? 0) + 1;

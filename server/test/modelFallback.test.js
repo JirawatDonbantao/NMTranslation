@@ -27,7 +27,10 @@ function fakeModels(behaviour) {
   return called;
 }
 
-test.beforeEach(() => db.exec('DELETE FROM api_usage; DELETE FROM model_state;'));
+test.beforeEach(() => {
+  db.exec('DELETE FROM api_usage; DELETE FROM model_state;');
+  gemini.resetBusy();
+});
 test.after(() => {
   modelClient.callModel = original;
 });
@@ -244,4 +247,78 @@ test('สรุปโควตา: นับที่ใช้วันนี้
   assert.equal(snapshot.remainingInChain, 18 + 0 + 20);
   assert.equal(snapshot.limitInChain, 60);
   assert.ok(snapshot.resetAt > Date.now());
+});
+
+test('โมเดลตอบ 503 → พักไว้ คำขอถัดไปข้ามตัวนั้นโดยไม่ต้องยิง (ไม่เสียเวลา/โควตาซ้ำ)', async () => {
+  let calls = fakeModels({
+    'gemini-3.6-flash': () => {
+      throw httpError(503, 'The model is overloaded');
+    },
+    'gemini-3.8-flash': () => ok('ตัวสำรองแปลได้'),
+    'gemini-4-hydrogen': () => ok('ไม่ควรถึง'),
+  });
+  await gemini.translateText('Hi', 'novel');
+  assert.deepEqual(calls, ['gemini-3.6-flash', 'gemini-3.8-flash']);
+  const skipped = gemini.availableModels().skipped;
+  assert.deepEqual(skipped.map((s) => [s.model.id, s.reason]), [['gemini-3.6-flash', 'busy']]);
+  assert.ok(skipped[0].until > Date.now() + 9 * 60_000);
+
+  calls = fakeModels({ 'gemini-3.8-flash': () => ok('รอบสอง') });
+  assert.equal(await gemini.translateText('Hello again', 'novel'), 'รอบสอง');
+  assert.deepEqual(calls, ['gemini-3.8-flash']);
+});
+
+test('เงียบจนหมดเวลา → พักโมเดลนั้นไว้เหมือนกัน', async () => {
+  process.env.NMT_FIRST_CHUNK_MS = '30';
+  try {
+    fakeModels({
+      'gemini-3.6-flash': ({ signal }) =>
+        new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))),
+      'gemini-3.8-flash': ({ onChunk }) => {
+        onChunk('ได้');
+        return ok('ได้');
+      },
+    });
+    await gemini.translateText('Hi', 'novel', { onChunk: () => {} });
+    assert.deepEqual(gemini.availableModels().skipped.map((s) => s.reason), ['busy']);
+  } finally {
+    delete process.env.NMT_FIRST_CHUNK_MS;
+  }
+});
+
+test('ทุกโมเดลที่เหลือถูกพัก → ALL_BUSY พร้อมเวลาที่ลองได้ ไม่ยิงคำขอเลย', async () => {
+  fakeModels({
+    'gemini-3.6-flash': () => {
+      throw httpError(503, 'overloaded');
+    },
+    'gemini-3.8-flash': () => {
+      throw httpError(500, 'internal');
+    },
+    'gemini-4-hydrogen': () => {
+      throw httpError(503, 'overloaded');
+    },
+  });
+  await assert.rejects(gemini.translateText('Hi', 'novel'), (e) => e.status === 503 && e.code !== 'ALL_BUSY');
+  const calls = fakeModels({});
+  await assert.rejects(gemini.translateText('Hi again', 'novel'), (e) => e.code === 'ALL_BUSY' && e.busyUntil > Date.now());
+  assert.deepEqual(calls, []);
+  const { toErrorResponse } = require('../src/services/translationService');
+  assert.match(toErrorResponse({ code: 'ALL_BUSY', status: 503, busyUntil: Date.now() + 5 * 60_000 }).error, /5 นาที/);
+});
+
+test('error เครือข่ายฝั่งเรา (fetch failed) ไม่พักโมเดล', async () => {
+  fakeModels({
+    'gemini-3.6-flash': () => {
+      throw new Error('fetch failed');
+    },
+    'gemini-3.8-flash': () => ok('ได้'),
+  });
+  await gemini.translateText('Hi', 'novel');
+  assert.deepEqual(gemini.availableModels().skipped, []);
+});
+
+test('ส่งค่าปิดตัวกรอง 4 หมวดที่ปรับได้ไปกับทุกคำขอ', () => {
+  const { SAFETY_SETTINGS } = modelClient;
+  assert.equal(SAFETY_SETTINGS.length, 4);
+  assert.ok(SAFETY_SETTINGS.every((s) => s.threshold === 'BLOCK_NONE'));
 });

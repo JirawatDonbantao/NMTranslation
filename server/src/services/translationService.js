@@ -175,6 +175,10 @@ function toErrorResponse(error) {
     const at = new Date(error.resetAt).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
     return { status: 429, error: `โควตาฟรีของทุกโมเดลหมดแล้ว ใช้ได้อีกครั้งราว ${at} น.` };
   }
+  if (error.code === 'ALL_BUSY') {
+    const minutes = Math.max(1, Math.ceil((error.busyUntil - Date.now()) / 60_000));
+    return { status: 503, error: `ทุกโมเดลที่ยังมีโควตากำลังมีคนใช้เยอะ (พักไว้ไม่ให้เปลืองโควตา) ลองใหม่ในอีกราว ${minutes} นาที` };
+  }
   if (error.status === 503) return { status: 503, error: 'Gemini คนใช้เยอะ ให้ลองใหม่ในสักครู่' };
   // โควตาหมด: Google บอกเวลาที่ต้องรอใน message เช่น "Please retry in 5h32m16s"
   // โควตาฟรีรายวันรีเซ็ตตอนเที่ยงคืนเวลาแปซิฟิก (ราว 14:00–15:00 เวลาไทย)

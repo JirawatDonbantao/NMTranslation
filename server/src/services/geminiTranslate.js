@@ -90,8 +90,22 @@ function legacyContextHashFor(systemInstruction) {
 }
 
 // โมเดลรับงานแล้วเงียบนานเท่านี้ (ยังไม่มีข้อความแรก) → ตัดแล้วไปโมเดลถัดไป · ปรับได้ด้วย env NMT_FIRST_CHUNK_MS
-// รวดหลายตอนของ Hydrogen ข้อความแรกมาราว 20–40 วิ จึงเผื่อไว้ 90 วิ
-const FIRST_CHUNK_MS = 90_000;
+// แปลทีละตอนรอ 45 วิ (ตอนเดียวข้อความแรกมักมาใน 5–20 วิ) · รวดหลายตอน (hiddenStream) ของ Hydrogen ข้อความแรกมาราว 20–40 วิ จึงเผื่อไว้ 90 วิ
+const FIRST_CHUNK_MS = 45_000;
+const FIRST_CHUNK_BATCH_MS = 90_000;
+
+// โมเดลที่เพิ่งตอบ 5xx (คนใช้เยอะ) หรือเงียบจนหมดเวลา → จำไว้แล้วข้ามชั่วคราว ไม่ต้องรอมันซ้ำทุกคำขอ
+// (503 แต่ละครั้งใช้เวลา 20–50 วิกว่าจะตอบกลับ และนับโควตาด้วย) · เก็บในหน่วยความจำ รีสตาร์ต server = ลืม
+const BUSY_COOLDOWN_MS = 10 * 60_000;
+const busyUntil = new Map();
+const busyCooldownMs = () => Number(process.env.NMT_BUSY_COOLDOWN_MS) || BUSY_COOLDOWN_MS;
+function markBusy(modelId, now = Date.now()) {
+  busyUntil.set(modelId, now + busyCooldownMs());
+}
+// สำหรับ test
+function resetBusy() {
+  busyUntil.clear();
+}
 
 const makeError = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra);
 
@@ -121,7 +135,9 @@ function availableModels(now = Date.now()) {
   const skipped = [];
   for (const model of getModelChain()) {
     const until = usageRepo.exhaustedUntil(model.id);
+    const busy = busyUntil.get(model.id);
     if (until && until > now) skipped.push({ model, reason: 'exhausted', until });
+    else if (busy && busy > now) skipped.push({ model, reason: 'busy', until: busy });
     else if (usageRepo.countToday(model.id, now) >= model.rpd) skipped.push({ model, reason: 'daily', until: nextQuotaReset(now) });
     else if (usageRepo.countLastMinute(model.id, now) >= model.rpm) skipped.push({ model, reason: 'minute', until: now + 60_000 });
     else usable.push(model);
@@ -149,7 +165,7 @@ async function translateText(text, profile = 'novel', options = {}) {
 
   // เหตุผลที่โมเดลก่อนหน้าไม่สำเร็จ (บอกผู้ใช้ตอนเปลี่ยนโมเดล): quota | unavailable | blocked | timeout
   let previous = null;
-  const firstChunkMs = Number(process.env.NMT_FIRST_CHUNK_MS) || FIRST_CHUNK_MS;
+  const firstChunkMs = Number(process.env.NMT_FIRST_CHUNK_MS) || (options.hiddenStream ? FIRST_CHUNK_BATCH_MS : FIRST_CHUNK_MS);
 
   for (const model of usable) {
     if (options.signal?.aborted) throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
@@ -192,6 +208,7 @@ async function translateText(text, profile = 'novel', options = {}) {
     } catch (error) {
       if (timedOut && !options.signal?.aborted) {
         usageRepo.recordCall({ model: model.id, ok: false, status: 'timeout', durationMs: Date.now() - startedAt });
+        markBusy(model.id);
         console.log(`⏱️ ${model.id} ไม่ตอบภายใน ${Math.round(firstChunkMs / 1000)} วิ → ลองโมเดลถัดไป`);
         lastError = makeError(`${model.label} ไม่ตอบกลับภายใน ${Math.round(firstChunkMs / 1000)} วินาที`, 'MODEL_TIMEOUT', { status: 504 });
         previous = { id: model.id, label: model.label, reason: 'timeout' };
@@ -213,6 +230,8 @@ async function translateText(text, profile = 'novel', options = {}) {
         continue;
       }
       if (isTransient(error) || isModelUnavailable(error)) {
+        // 5xx จาก Google = โมเดลนี้คนใช้เยอะ → พักไว้ 10 นาที (error เครือข่ายฝั่งเราไม่นับ)
+        if ([500, 502, 503, 504].includes(error.status)) markBusy(model.id);
         console.log(`⚠️ ${model.id} ใช้ไม่ได้ตอนนี้ (${error.status ?? error.message}) → ลองโมเดลถัดไป`);
         lastError = error;
         previous = { id: model.id, label: model.label, reason: 'unavailable' };
@@ -276,6 +295,12 @@ async function translateText(text, profile = 'novel', options = {}) {
   }
 
   // ไม่มีโมเดลไหนแปลสำเร็จ
+  // ไม่มีโมเดลให้ลองเลย และมีบางตัวแค่พักเพราะคนใช้เยอะ → บอกให้รอสักครู่ (ไม่ใช่โควตาหมด)
+  const busySkipped = skipped.filter((s) => s.reason === 'busy');
+  if (usable.length === 0 && busySkipped.length > 0) {
+    const until = Math.min(...busySkipped.map((s) => s.until));
+    throw makeError('ทุกโมเดลที่ยังมีโควตาไม่ว่างชั่วคราว', 'ALL_BUSY', { status: 503, busyUntil: until });
+  }
   const allQuotaGone = usable.length === 0 || lastError?.status === 429;
   if (allQuotaGone) {
     const { skipped: nowSkipped } = availableModels();
@@ -291,6 +316,7 @@ module.exports = {
   contextHashFor,
   legacyContextHashFor,
   availableModels,
+  resetBusy,
   retryDelayMs,
   PROFILE_NAMES: Object.keys(PROFILES),
 };
