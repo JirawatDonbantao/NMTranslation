@@ -18,6 +18,7 @@ function TranslatePage() {
   const [fromCache, setFromCache] = useState(false)
   // คำ/อักษรต้นฉบับที่หลุดมาในคำแปล (server ตรวจให้) [{ type, text, line, count }]
   const [leftovers, setLeftovers] = useState([])
+  const [avoidHits, setAvoidHits] = useState([])
   // จำนวนย่อหน้าที่หายจากคำแปล (AI ตกย่อหน้าได้โดยไม่มี error)
   const [missingParagraphs, setMissingParagraphs] = useState(null)
   const [attempt, setAttempt] = useState(null) // กำลังแปลด้วยโมเดลไหน / เปลี่ยนโมเดลเพราะอะไร (event จาก server)
@@ -69,6 +70,7 @@ function TranslatePage() {
     setElapsedMs(null)
     setFromCache(false)
     setLeftovers([])
+    setAvoidHits([])
     setMissingParagraphs(null)
     setGlossaryUsed(0)
     setGlossaryMissing([])
@@ -94,6 +96,7 @@ function TranslatePage() {
       setTranslation(data.translation)
       setFromCache(data.fromCache === true)
       setLeftovers(Array.isArray(data.leftovers) ? data.leftovers : [])
+      setAvoidHits(Array.isArray(data.avoidHits) ? data.avoidHits : [])
       setMissingParagraphs(data.paragraphs?.missing > 0 ? data.paragraphs : null)
       setGlossaryUsed(data.glossaryUsed ?? 0)
       setGlossaryMissing(Array.isArray(data.glossaryMissing) ? data.glossaryMissing : [])
@@ -300,6 +303,18 @@ function TranslatePage() {
                 ย่อหน้าหาย {missingParagraphs.missing} ย่อหน้า (ต้นฉบับ {missingParagraphs.sourceCount} → คำแปล{' '}
                 {missingParagraphs.translationCount}) กดแปลอีกครั้งได้ ระบบไม่ได้เก็บฉบับนี้ลงแคช
               </p>
+            </div>
+          )}
+          {avoidHits.length > 0 && (
+            <div className="mb-3 rounded-lg border border-accent/60 bg-accent-soft p-3 text-sm text-text">
+              <p className="font-medium">คำแปลใช้คำต้องห้ามใน Glossary {avoidHits.length} คำ</p>
+              <ul className="mt-1 list-inside list-disc text-text-muted">
+                {avoidHits.map((h) => (
+                  <li key={h.word}>
+                    “{h.word}”{h.count > 1 && ` ×${h.count}`} → ควรเป็น “{h.target}” ({h.source})
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {leftovers.length > 0 && (

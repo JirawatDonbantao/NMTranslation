@@ -1,7 +1,13 @@
 const { ThinkingLevel } = require('@google/genai');
 const crypto = require('crypto');
 const { buildGlossaryBlock } = require('./glossary');
-const { TERMS_INSTRUCTION } = require('./termExtraction');
+const {
+  TERMS_INSTRUCTION,
+  SUMMARY_INSTRUCTION,
+  STYLE_INSTRUCTION,
+  PREVIOUS_SUMMARY_LABEL,
+  batchSummaryInstruction,
+} = require('./termExtraction');
 // เรียกผ่าน object ของโมดูล (ไม่ destructure) เพื่อให้ test แทนที่ด้วยตัวปลอมได้
 const modelClient = require('./modelClient');
 const usageRepo = require('../db/usageRepo');
@@ -47,14 +53,28 @@ if (THINKING_OVERRIDE && !Object.values(ThinkingLevel).includes(THINKING_OVERRID
 
 // ประกอบ systemInstruction = กฎของ profile + โน้ตสไตล์ประจำเรื่อง + Glossary เฉพาะศัพท์ที่อยู่ในบทนี้
 // collectTerms = ขอให้ Gemini ต่อท้ายคำแปลด้วยรายการศัพท์ใหม่ (Glossary อัตโนมัติ ใช้เมื่อเลือกเรื่องไว้)
+// เฟส 3: previousSummary = สรุปตอนก่อน (บริบท) · summaryParts = ขอสรุปท้ายคำตอบ (0 ไม่ขอ, 1 แปลเดี่ยว, ≥2 แปลรวด n ตอน)
+// collectStyle = ขอโน้ตสไตล์ที่เสนอ (เรื่องที่ยังไม่มีโน้ต) · ไม่ส่งตัวเลือกใหม่ = prompt เหมือนเดิมทุกตัวอักษร
 function buildSystemInstruction(
   profile = 'novel',
-  { glossaryEntries = [], styleNote = '', genres = [], collectTerms = false } = {}
+  {
+    glossaryEntries = [],
+    styleNote = '',
+    genres = [],
+    collectTerms = false,
+    previousSummary = '',
+    summaryParts = 0,
+    collectStyle = false,
+  } = {}
 ) {
   const parts = [PROFILES[profile] || PROFILES.novel];
   const block = buildGlossaryBlock(glossaryEntries, styleNote, genres);
   if (block) parts.push(block);
+  if (previousSummary.trim()) parts.push(`${PREVIOUS_SUMMARY_LABEL}\n${previousSummary.trim()}`);
   if (collectTerms) parts.push(TERMS_INSTRUCTION);
+  if (summaryParts === 1) parts.push(SUMMARY_INSTRUCTION);
+  else if (summaryParts > 1) parts.push(batchSummaryInstruction(summaryParts));
+  if (collectStyle) parts.push(STYLE_INSTRUCTION);
   return parts.join('\n\n');
 }
 

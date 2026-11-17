@@ -16,8 +16,79 @@ const TERMS_INSTRUCTION = [
   'If there is nothing new, output []. The translation itself must not mention this list.',
 ].join(' ');
 
-// ตัดคำแปลออกจากส่วนศัพท์ระหว่าง stream: ส่งต่อเฉพาะข้อความก่อนเส้นแบ่ง
+// ---------- ส่วนท้ายคำตอบ (เฟส 3): สรุปตอน + โน้ตสไตล์ที่เสนอ ----------
+// คำตอบหนึ่งครั้ง = คำแปล → <<<NMT_TERMS>>> JSON → <<<NMT_SUMMARY>>> สรุป → (<<<NMT_STYLE>>> โน้ตสไตล์)
+// แปลรวดหลายตอน: สรุปทีละส่วน <<<NMT_SUMMARY 1>>>, <<<NMT_SUMMARY 2>>> ...
+const SUMMARY_MARKER = '<<<NMT_SUMMARY>>>';
+const STYLE_MARKER = '<<<NMT_STYLE>>>';
+const MAX_SUMMARY = 1000;
+const MAX_STYLE = 1000;
+// เส้นแบ่งที่บอกว่า "คำแปลจบแล้ว" (เจออันไหนก่อนก็ตัดตรงนั้น เผื่อโมเดลข้ามส่วนศัพท์ไปเลย)
+const TAIL_STARTS = [TERMS_MARKER, '<<<NMT_SUMMARY', STYLE_MARKER];
+// เก็บท้ายไว้ไม่ส่งขึ้นจอเท่าความยาวเส้นแบ่งที่ยาวที่สุด − 1 (พอสำหรับเส้นแบ่งที่ถูกตัดคร่อมสองก้อน)
+const HOLDBACK = Math.max(...TAIL_STARTS.map((m) => m.length)) - 1;
+
+const SUMMARY_INSTRUCTION = [
+  `Then output a new line containing exactly ${SUMMARY_MARKER} followed by a short summary of THIS chapter in Thai (3–5 sentences, plain text, no Markdown).`,
+  'It will be given to the translator of the next chapter as context, so state: who is in the scene and their situation, how the main characters address each other (Thai pronouns you used), what happened, and where the chapter ends.',
+  'Use the same Thai names and terms as in your translation.',
+].join(' ');
+
+const batchSummaryInstruction = (count) =>
+  [
+    `Then, for each chapter in order, output a new line containing exactly <<<NMT_SUMMARY n>>> (n = 1 to ${count}) followed by a short summary of that chapter in Thai (3–5 sentences, plain text).`,
+    'Each summary states who is in the scene, how the main characters address each other (Thai pronouns you used), what happened, and where the chapter ends.',
+  ].join(' ');
+
+const STYLE_INSTRUCTION = [
+  `Finally output a new line containing exactly ${STYLE_MARKER} followed by a proposed style note for translating this series into Thai (plain text, in Thai, at most 8 short lines):`,
+  'the narrator\'s point of view and voice, the overall tone, and for each main character one line: name — the Thai pronouns they use for themselves and others, and how they speak.',
+  'Base it only on what the translated text shows.',
+].join(' ');
+
+const PREVIOUS_SUMMARY_LABEL = 'PREVIOUS CHAPTER SUMMARY (context only; do not translate or repeat it). Keep the same names, terms, and each character\'s pronouns:';
+
+// แยกส่วนท้ายเป็น { termsRaw, summaries: Map(เลขส่วน → ข้อความ, 0 = แปลเดี่ยว), style }
+// ไม่บังคับให้เส้นแบ่งอยู่บรรทัดเดียว (โมเดลบางทีต่อ JSON ไว้บรรทัดเดียวกัน เช่น "<<<NMT_TERMS>>> [...]")
+const TAIL_LINE = /<<<NMT_(TERMS|SUMMARY|STYLE)(?:[ \t]+(\d+))?>>>/g;
+function parseTail(tailRaw) {
+  const result = { termsRaw: null, summaries: new Map(), style: '' };
+  if (!tailRaw) return result;
+  // tailRaw เริ่มที่เส้นแบ่งแรก (รวมเส้นแบ่ง) · แต่ละส่วนยาวถึงเส้นแบ่งถัดไป
+  const matches = [...tailRaw.matchAll(TAIL_LINE)];
+  matches.forEach((match, i) => {
+    const end = i + 1 < matches.length ? matches[i + 1].index : tailRaw.length;
+    const body = tailRaw.slice(match.index + match[0].length, end).trim();
+    if (match[1] === 'TERMS' && result.termsRaw === null) result.termsRaw = body;
+    else if (match[1] === 'SUMMARY' && body) {
+      const n = match[2] ? Number(match[2]) : 0;
+      if (!result.summaries.has(n)) result.summaries.set(n, cleanTailText(body, MAX_SUMMARY));
+    } else if (match[1] === 'STYLE' && body && !result.style) result.style = cleanTailText(body, MAX_STYLE);
+  });
+  return result;
+}
+
+// ตัด code fence / Markdown หัวข้อที่โมเดลอาจใส่มา และจำกัดความยาว
+function cleanTailText(text, max) {
+  return text
+    .replace(/^```[a-z]*\s*/i, '')
+    .replace(/```\s*$/, '')
+    .replace(/^#+\s*/gm, '')
+    .trim()
+    .slice(0, max);
+}
+
+// ตัดคำแปลออกจากส่วนท้าย (ศัพท์/สรุป/โน้ตสไตล์) ระหว่าง stream: ส่งต่อเฉพาะข้อความก่อนเส้นแบ่งแรก
 // เก็บท้ายข้อความไว้ (holdback) เผื่อเส้นแบ่งถูกตัดคร่อมระหว่างสองก้อน เช่น "<<<NMT_" + "TERMS>>>"
+function findTailStart(buffer, from) {
+  let best = -1;
+  for (const marker of TAIL_STARTS) {
+    const index = buffer.indexOf(marker, from);
+    if (index !== -1 && (best === -1 || index < best)) best = index;
+  }
+  return best;
+}
+
 function createTermsSplitter() {
   let buffer = '';
   let markerIndex = -1;
@@ -27,8 +98,8 @@ function createTermsSplitter() {
     // รับก้อนใหม่ คืนข้อความที่ส่งให้ผู้ใช้เห็นได้แล้ว (อาจเป็น '' )
     push(chunk) {
       buffer += chunk;
-      if (markerIndex === -1) markerIndex = buffer.indexOf(TERMS_MARKER, Math.max(0, emitted - TERMS_MARKER.length));
-      const safeEnd = markerIndex !== -1 ? markerIndex : Math.max(emitted, buffer.length - (TERMS_MARKER.length - 1));
+      if (markerIndex === -1) markerIndex = findTailStart(buffer, Math.max(0, emitted - HOLDBACK));
+      const safeEnd = markerIndex !== -1 ? markerIndex : Math.max(emitted, buffer.length - HOLDBACK);
       const out = buffer.slice(emitted, safeEnd);
       emitted = safeEnd;
       return out;
@@ -38,10 +109,16 @@ function createTermsSplitter() {
       const end = markerIndex !== -1 ? markerIndex : buffer.length;
       const rest = buffer.slice(emitted, end);
       emitted = end;
+      // tail = ส่วนท้ายทั้งก้อน (รวมเส้นแบ่ง) · termsRaw/summaries/style = แยกแล้ว
+      const tail = markerIndex !== -1 ? buffer.slice(markerIndex) : null;
+      const { termsRaw, summaries, style } = parseTail(tail);
       return {
         rest,
         translation: buffer.slice(0, end).trimEnd(),
-        termsRaw: markerIndex !== -1 ? buffer.slice(markerIndex + TERMS_MARKER.length) : null,
+        termsRaw,
+        summaries,
+        summary: summaries.get(0) ?? '',
+        style,
       };
     },
   };
@@ -125,6 +202,13 @@ function validateNewTerms(candidates, { sourceText, translation, existingSources
 module.exports = {
   TERMS_MARKER,
   TERMS_INSTRUCTION,
+  SUMMARY_MARKER,
+  STYLE_MARKER,
+  SUMMARY_INSTRUCTION,
+  STYLE_INSTRUCTION,
+  PREVIOUS_SUMMARY_LABEL,
+  batchSummaryInstruction,
+  parseTail,
   MAX_NEW_TERMS,
   createTermsSplitter,
   splitTranslationAndTerms,

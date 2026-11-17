@@ -81,7 +81,10 @@ function buildGlossaryBlock(entries, styleNote = '', genres = []) {
     const lines = entries.map((entry) => {
       const label = KIND_LABELS[entry.kind] || entry.kind;
       const note = entry.note?.trim() ? ` — ${entry.note.trim()}` : '';
-      return `- ${entry.source} → ${entry.target} [${label}]${note}`;
+      // คำต้องห้าม (ไม่มี = บรรทัดเหมือนเดิมทุกตัวอักษร คีย์แคชเดิมยังใช้ได้)
+      const avoid = parseAvoid(entry.avoid);
+      const never = avoid.length ? ` (never write: ${avoid.join(', ')})` : '';
+      return `- ${entry.source} → ${entry.target} [${label}]${note}${never}`;
     });
     parts.push(
       'MANDATORY GLOSSARY for this series. Whenever a source term below appears (including plural or possessive forms), ' +
@@ -94,10 +97,34 @@ function buildGlossaryBlock(entries, styleNote = '', genres = []) {
   return parts.join('\n\n');
 }
 
+// คำต้องห้ามของศัพท์หนึ่งคำ เก็บเป็นข้อความคั่นด้วยจุลภาค เช่น "คาราวาน, รถลาก" → ['คาราวาน', 'รถลาก']
+const MAX_AVOID_LENGTH = 200;
+function parseAvoid(value) {
+  if (typeof value !== 'string') return [];
+  return [...new Set(value.split(/[,，\n]/).map((w) => w.trim()).filter(Boolean))];
+}
+// ทำให้เป็นรูปแบบเดียว ("คาราวาน, รถลาก") ก่อนบันทึก
+const normalizeAvoid = (value) => parseAvoid(value).join(', ').slice(0, MAX_AVOID_LENGTH);
+
+// หาคำต้องห้ามที่โผล่ในคำแปล (เตือนผู้ใช้ ไม่แก้เอง) คืน [{ source, target, word, count }]
+// ตรวจกับศัพท์ทุกคำของเรื่อง ไม่ใช่แค่คำที่อยู่ในบทนี้ เพราะ AI ชอบใช้คำต้องห้ามแทนคำพ้องความหมาย (creature → อสุรกาย)
+function findAvoidHits(translation, entries) {
+  if (!translation) return [];
+  const hits = [];
+  for (const entry of entries) {
+    for (const word of parseAvoid(entry.avoid)) {
+      const count = translation.split(word).length - 1;
+      if (count > 0) hits.push({ source: entry.source, target: entry.target, word, count });
+    }
+  }
+  return hits;
+}
+
 // แปลงข้อความที่วางทีละหลายบรรทัดเป็นรายการศัพท์
-// รูปแบบต่อบรรทัด:  source = target | ประเภท | โน้ต   (ประเภทกับโน้ตใส่หรือไม่ใส่ก็ได้)
+// รูปแบบต่อบรรทัด:  source = target | ประเภท | โน้ต | ห้ามใช้: คำ1, คำ2   (ช่องหลัง target ใส่หรือไม่ใส่ก็ได้)
 // ประเภทใช้ภาษาไทย (ตัวละคร/ศัพท์/สถานที่/ทักษะ/ไอเทม/อื่นๆ) หรืออังกฤษ (character/term/...) ก็ได้
 // บรรทัดว่างและบรรทัดที่ขึ้นต้นด้วย # ถูกข้าม
+const AVOID_PREFIX = /^ห้ามใช้\s*[:：]?/;
 function parseImport(text) {
   const entries = [];
   const errors = [];
@@ -113,14 +140,20 @@ function parseImport(text) {
       return;
     }
     const source = line.slice(0, eq).trim();
-    const [target = '', kindRaw = '', ...noteParts] = line.slice(eq + 1).split('|').map((s) => s.trim());
+    const segments = line.slice(eq + 1).split('|').map((s) => s.trim());
+    const avoidIndex = segments.findIndex((part, i) => i > 0 && AVOID_PREFIX.test(part));
+    const avoidPart = avoidIndex > 0 ? segments.splice(avoidIndex, 1)[0] : null;
+    const [target = '', kindRaw = '', ...noteParts] = segments;
     if (!source || !target) {
       errors.push({ line: index + 1, message: 'ต้องมีทั้งคำต้นฉบับและคำแปล' });
       return;
     }
     const kindKey = kindRaw.toLowerCase();
     const kind = KINDS.includes(kindKey) ? kindKey : labelToKind[kindRaw] || 'term';
-    entries.push({ source, target, kind, note: noteParts.join(' | ') });
+    const note = noteParts.join(' | ');
+    const entry = { source, target, kind, note };
+    if (avoidPart) entry.avoid = normalizeAvoid(avoidPart.replace(AVOID_PREFIX, ''));
+    entries.push(entry);
   });
 
   return { entries, errors };
@@ -133,4 +166,15 @@ function findMissingTerms(translation, usedEntries) {
     .map((entry) => ({ source: entry.source, target: entry.target }));
 }
 
-module.exports = { KINDS, KIND_LABELS, matchEntries, buildGlossaryBlock, parseImport, findMissingTerms, singularize };
+module.exports = {
+  KINDS,
+  KIND_LABELS,
+  matchEntries,
+  buildGlossaryBlock,
+  parseImport,
+  findMissingTerms,
+  singularize,
+  parseAvoid,
+  normalizeAvoid,
+  findAvoidHits,
+};

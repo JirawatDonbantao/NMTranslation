@@ -93,3 +93,38 @@ test('ชั้น 1: ไม่จดศัพท์ที่มีแค่ใ�
   );
   assert.deepEqual(result.map((t) => t.source), ['Rin']);
 });
+
+// ---------- เฟส 3: สรุปตอน + โน้ตสไตล์ในส่วนท้าย ----------
+const { parseTail } = require('../src/services/termExtraction');
+
+test('แยกส่วนท้าย: ศัพท์ + สรุป + โน้ตสไตล์ ไม่โผล่บนจอ แม้เส้นแบ่งถูกตัดกลาง chunk', () => {
+  const raw = 'คำแปลบรรทัดเดียว\n<<<NMT_TERMS>>>\n[]\n<<<NMT_SUMMARY>>>\nซันนี่ตื่น\n<<<NMT_STYLE>>>\nใช้ "ฉัน"';
+  const chunks = [];
+  for (let i = 0; i < raw.length; i += 5) chunks.push(raw.slice(i, i + 5));
+  const splitter = createTermsSplitter();
+  let shown = '';
+  for (const chunk of chunks) shown += splitter.push(chunk);
+  const result = splitter.finish();
+  shown += result.rest;
+  assert.equal(shown.trim(), 'คำแปลบรรทัดเดียว');
+  assert.equal(result.translation, 'คำแปลบรรทัดเดียว');
+  assert.equal(result.summary, 'ซันนี่ตื่น');
+  assert.equal(result.style, 'ใช้ "ฉัน"');
+  assert.equal(result.termsRaw.trim(), '[]');
+});
+
+test('โมเดลข้ามส่วนศัพท์ไปส่งสรุปเลย → ยังตัดคำแปลถูกที่', () => {
+  const splitter = createTermsSplitter();
+  splitter.push('สวัสดี\n<<<NMT_SUMMARY>>>\nสรุปสั้น');
+  const result = splitter.finish();
+  assert.equal(result.translation, 'สวัสดี');
+  assert.equal(result.summary, 'สรุปสั้น');
+  assert.equal(result.style, '');
+});
+
+test('แปลรวด: สรุปแยกตามเลขส่วน', () => {
+  const { summaries, termsRaw } = parseTail('<<<NMT_TERMS>>> []\n<<<NMT_SUMMARY 1>>>\nหนึ่ง\n<<<NMT_SUMMARY 2>>>\nสอง');
+  assert.equal(termsRaw.trim(), '[]');
+  assert.equal(summaries.get(1), 'หนึ่ง');
+  assert.equal(summaries.get(2), 'สอง');
+});

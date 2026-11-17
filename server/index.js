@@ -30,7 +30,10 @@ function saveAsChapter(input, result) {
     hash: hashSource(input.text),
     words: countWords(input.text),
   });
-  if (chapterId) chapterRepo.saveTranslation(chapterId, result.translation, result.model?.id);
+  if (chapterId) {
+    chapterRepo.saveTranslation(chapterId, result.translation, result.model?.id);
+    chapterRepo.saveSummary(chapterId, result.summary);
+  }
   return chapterId;
 }
 

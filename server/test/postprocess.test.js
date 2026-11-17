@@ -118,3 +118,28 @@ test('ลบจุดท้ายบรรทัดภาษาไทย แต�
   assert.equal(removeThaiTrailingPeriods('ระดับ: ผู้ท้าชิง.\nก้าว. ก้าว. อีกก้าว.'), 'ระดับ: ผู้ท้าชิง\nก้าว. ก้าว. อีกก้าว');
   assert.equal(removeThaiTrailingPeriods('แต่ว่า...\nรุ่น 2.\nOK.'), 'แต่ว่า...\nรุ่น 2.\nOK.');
 });
+
+// ---------- เฟส 3: ":" กลางประโยค ----------
+const { removeMidSentenceColons } = require('../src/utils/postprocess');
+
+test('ตัด ":" กลางประโยคบรรยายไทย เมื่อต้นฉบับย่อหน้านั้นไม่มี ":"', () => {
+  const source = 'He took a step forward without hesitating.\n\nAttribute: "Fated".';
+  const text = 'เขาก้าวไปข้างหน้าหนึ่งก้าว: โดยไม่ลังเล\n\nคุณลักษณะ: “ลิขิต”';
+  assert.equal(removeMidSentenceColons(text, source), 'เขาก้าวไปข้างหน้าหนึ่งก้าว โดยไม่ลังเล\n\nคุณลักษณะ: “ลิขิต”');
+});
+
+test('ไม่แตะ : ที่ต้นฉบับมี / ข้อความระบบ [ ] / เวลา / ไม่มีต้นฉบับ', () => {
+  assert.equal(removeMidSentenceColons('ระดับ: ผู้หลับใหล', 'Rank: Dormant'), 'ระดับ: ผู้หลับใหล');
+  assert.equal(removeMidSentenceColons('[ระดับ: ผู้หลับใหล]', 'You have received a rank.'), '[ระดับ: ผู้หลับใหล]');
+  assert.equal(removeMidSentenceColons('เวลา 12:30 น.', 'At 12.30.'), 'เวลา 12:30 น.');
+  assert.equal(removeMidSentenceColons('ก้าว: โดย', ''), 'ก้าว: โดย');
+});
+
+test('จับคู่ย่อหน้าไม่ได้: ตัดเฉพาะเมื่อทั้งต้นฉบับไม่มี ":"', () => {
+  assert.equal(removeMidSentenceColons('หนึ่ง: สอง\n\nสาม', 'One two three.'), 'หนึ่ง สอง\n\nสาม');
+  assert.equal(removeMidSentenceColons('หนึ่ง: สอง\n\nสาม', 'Rank: one.\n\nTwo.\n\nThree.'), 'หนึ่ง: สอง\n\nสาม');
+});
+
+test('postprocess รวมขั้นตอนตัด ":" กลางประโยคไว้แล้ว', () => {
+  assert.equal(postprocessTranslation('เขาเดินไป: อย่างช้าๆ', 'He walked slowly.').text, 'เขาเดินไป อย่างช้าๆ');
+});

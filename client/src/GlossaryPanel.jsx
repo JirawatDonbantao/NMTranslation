@@ -11,7 +11,7 @@ const buttonClass =
 const ghostButtonClass =
   'cursor-pointer rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-2'
 
-const EMPTY_FORM = { source: '', target: '', kind: 'term', note: '' }
+const EMPTY_FORM = { source: '', target: '', kind: 'term', note: '', avoid: '' }
 
 const PASTE_EXAMPLE = [
   'Nightmare Spell = มนต์ฝันร้าย',
@@ -261,7 +261,8 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
             {stepTitle(2, `ใส่ศัพท์ของ "${series.name}"`)}
             <p className="mb-2 text-xs text-text-muted">
               วางได้ทีละหลายคำ บรรทัดละคำ แบบนี้ <span className="font-mono text-text">คำต้นฉบับ = คำแปล</span>{' '}
-              (ถ้าเป็นชื่อคน ต่อท้ายด้วย <span className="font-mono text-text">| ตัวละคร | โน้ต</span> ได้)
+              (ถ้าเป็นชื่อคน ต่อท้ายด้วย <span className="font-mono text-text">| ตัวละคร | โน้ต</span> ได้ · คำที่ไม่อยากให้ AI ใช้ ต่อท้ายด้วย{' '}
+              <span className="font-mono text-text">| ห้ามใช้: คำ1, คำ2</span>)
             </p>
             <textarea
               value={pasteText}
@@ -303,6 +304,12 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
                   value={form.note}
                   onChange={(e) => setForm({ ...form, note: e.target.value })}
                   placeholder="โน้ต (ถ้ามี) เช่น ผู้ชาย พูดสุภาพกับผู้ใหญ่ ใช้ ผม/ครับ"
+                  className={`${inputClass} sm:col-span-2`}
+                />
+                <input
+                  value={form.avoid}
+                  onChange={(e) => setForm({ ...form, avoid: e.target.value })}
+                  placeholder="ห้ามใช้ (ถ้ามี) เช่น คาราวาน, กองคาราวาน"
                   className={`${inputClass} sm:col-span-2`}
                 />
                 <button type="submit" disabled={!form.source.trim() || !form.target.trim()} className={buttonClass}>

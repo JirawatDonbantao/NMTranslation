@@ -90,7 +90,10 @@ test('แปล: แคชแยกตาม Glossary และรายงา�
 
   // ใส่คำแปลลงแคชด้วยคีย์เดียวกับที่ server จะคำนวณ (จำลองว่าเคยแปลแล้ว ไม่ต้องเรียก Gemini)
   const glossaryEntries = matchEntries(text, repo.listEntries(series.id));
-  const hash = contextHashFor(buildSystemInstruction('novel', { glossaryEntries, styleNote: '', collectTerms: true }));
+  // เลือกเรื่องไว้ = ขอศัพท์ + สรุปตอน · เรื่องใหม่ที่ยังไม่มีโน้ตสไตล์ = ขอโน้ตสไตล์ที่เสนอด้วย (เฟส 3)
+  const hash = contextHashFor(
+    buildSystemInstruction('novel', { glossaryEntries, styleNote: '', collectTerms: true, summaryParts: 1, collectStyle: true })
+  );
   saveTranslation(text, 'novel', hash, '"ตรวจแง่มุมของแกก่อน"');
 
   const hit = await call('POST', '/translate', { text, profile: 'novel', seriesId: series.id });

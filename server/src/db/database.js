@@ -58,6 +58,10 @@ if (!glossaryColumns.includes('origin')) {
   db.exec("ALTER TABLE glossary_entries ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'");
 }
 // status = 'trial' (ระบบจดแล้วแต่ยังไม่พิสูจน์) | 'confirmed' (เจอซ้ำในตอนอื่นแล้วใช้ตรง หรือผู้ใช้ยืนยัน/ใส่เอง)
+// คำต้องห้ามต่อศัพท์ (เฟส 3) เช่น caravan → ห้ามใช้ "คาราวาน" · คั่นด้วยจุลภาค
+if (!glossaryColumns.includes('avoid')) {
+  db.exec("ALTER TABLE glossary_entries ADD COLUMN avoid TEXT NOT NULL DEFAULT ''");
+}
 if (!glossaryColumns.includes('status')) {
   db.exec("ALTER TABLE glossary_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'");
   db.exec("UPDATE glossary_entries SET status = 'trial' WHERE origin = 'auto'");
@@ -113,6 +117,11 @@ if (!seriesColumns.includes('synopsis')) db.exec("ALTER TABLE series ADD COLUMN 
 if (!seriesColumns.includes('cover')) db.exec('ALTER TABLE series ADD COLUMN cover BLOB');
 if (!seriesColumns.includes('cover_type')) db.exec('ALTER TABLE series ADD COLUMN cover_type TEXT');
 if (!seriesColumns.includes('cover_updated_at')) db.exec('ALTER TABLE series ADD COLUMN cover_updated_at INTEGER');
+// โน้ตสไตล์ที่ระบบเสนอ (เฟส 3): ขอจาก AI ครั้งเดียวตอนแปลบทแรกของเรื่องที่ยังไม่มีโน้ต · style_suggested = ขอไปแล้ว ไม่ขอซ้ำ
+if (!seriesColumns.includes('style_suggestion')) db.exec('ALTER TABLE series ADD COLUMN style_suggestion TEXT');
+if (!seriesColumns.includes('style_suggested')) {
+  db.exec('ALTER TABLE series ADD COLUMN style_suggested INTEGER NOT NULL DEFAULT 0');
+}
 
 // ตอน: เก็บทั้งต้นฉบับ คำแปลของ AI และคำแปลที่ผู้ใช้แก้ (แยกกัน ย้อนกลับได้)
 // status: draft (ยังไม่แปล) | translating | done | failed · เวลาทั้งหมดเป็น ms

@@ -255,3 +255,32 @@ test('กดแปลตอนเองระหว่างรอคิว = �
     await call('DELETE', `/series/${series.id}/queue`);
   });
 });
+
+test('แปลรวด: สรุปแต่ละตอนเก็บแยก · รวดถัดไปได้สรุปของตอนก่อนหน้า · โน้ตสไตล์เสนอครั้งเดียว', async () => {
+  const series = await makeSeries('Summary Batch', 4);
+  await withFakeGemini(
+    (text) => {
+      const numbers = [...text.matchAll(/^<<<NMT_PART (\d+)>>>$/gm)].map((m) => Number(m[1]));
+      const firstChapter = Number(/Chapter (\d+)/.exec(text)[1]);
+      const summaries = numbers.length
+        ? numbers.map((n) => `<<<NMT_SUMMARY ${n}>>>\nสรุปตอน ${firstChapter + n - 1}`).join('\n')
+        : `<<<NMT_SUMMARY>>>\nสรุปตอน ${firstChapter}`;
+      return `${fakeTranslate(text)}\n${summaries}\n<<<NMT_STYLE>>>\nซันนี่ใช้ ฉัน`;
+    },
+    async (calls) => {
+      await call('POST', `/series/${series.id}/queue`, {});
+      await queueWorker.whenIdle();
+      assert.equal(calls.length, 2);
+      assert.match(calls[0].systemInstruction, /<<<NMT_SUMMARY n>>> \(n = 1 to 3\)/);
+      assert.match(calls[0].systemInstruction, /<<<NMT_STYLE>>>/);
+      assert.doesNotMatch(calls[0].systemInstruction, /PREVIOUS CHAPTER SUMMARY/);
+      assert.match(calls[1].systemInstruction, /PREVIOUS CHAPTER SUMMARY[\s\S]*สรุปตอน 3/);
+      assert.doesNotMatch(calls[1].systemInstruction, /<<<NMT_STYLE>>>/);
+    }
+  );
+  const list = await chapters(series.id);
+  const summaries = [];
+  for (const c of list) summaries.push((await call('GET', `/chapters/${c.id}`)).data.summary);
+  assert.deepEqual(summaries, ['สรุปตอน 1', 'สรุปตอน 2', 'สรุปตอน 3', 'สรุปตอน 4']);
+  assert.equal((await call('GET', `/series/${series.id}`)).data.styleSuggestion, 'ซันนี่ใช้ ฉัน');
+});

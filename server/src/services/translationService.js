@@ -4,7 +4,7 @@ const gemini = require('./geminiTranslate');
 const { MODELS } = require('../config/models');
 const { getCached, saveTranslation } = require('../db/translationMemory');
 const glossaryRepo = require('../db/glossaryRepo');
-const { matchEntries, findMissingTerms } = require('./glossary');
+const { matchEntries, findMissingTerms, findAvoidHits } = require('./glossary');
 const { createTermsSplitter, parseTermsJson, validateNewTerms } = require('./termExtraction');
 const { postprocessTranslation } = require('../utils/postprocess');
 const { splitParagraphs } = require('../utils/paragraphs');
@@ -27,23 +27,40 @@ function validateTranslateRequest(body) {
 }
 
 // systemInstruction + คีย์แคช จากสถานะ Glossary ตอนนี้
-function buildContext({ text, profile, series }) {
+// previousSummary = สรุปของตอนก่อนหน้า (เฟส 3) แนบเป็นบริบท · ขอสรุปตอนนี้ + โน้ตสไตล์ (ครั้งแรก) เฉพาะตอนเลือกเรื่อง
+function buildContext({ text, profile, series, previousSummary = '' }) {
   const allEntries = series ? glossaryRepo.listEntries(series.id) : [];
   const glossaryEntries = matchEntries(text, allEntries);
+  const collectStyle = wantsStyleSuggestion(series);
   const systemInstruction = gemini.buildSystemInstruction(profile, {
     glossaryEntries,
     styleNote: series?.styleNote ?? '',
     genres: series?.genres ?? [],
     collectTerms: Boolean(series), // จดศัพท์อัตโนมัติเฉพาะตอนเลือกเรื่อง
+    previousSummary: series ? previousSummary : '',
+    summaryParts: series ? 1 : 0,
+    collectStyle,
   });
   return {
     allEntries,
     glossaryEntries,
+    collectStyle,
     systemInstruction,
     contextHash: gemini.contextHashFor(systemInstruction),
     // คีย์แบบก่อนมีโมเดลสำรอง ใช้ค้นแคชเก่าเท่านั้น
     legacyHash: gemini.legacyContextHashFor(systemInstruction),
   };
+}
+
+// เรื่องที่ยังไม่มีโน้ตสไตล์ และยังไม่เคยขอข้อเสนอ → ขอให้ AI เสนอโน้ตสไตล์มาด้วย (ครั้งเดียวต่อเรื่อง)
+const wantsStyleSuggestion = (series) => Boolean(series && !series.styleNote?.trim() && !series.styleSuggested);
+
+// บันทึกข้อเสนอโน้ตสไตล์ที่ได้มา (ถ้าขอไว้) · ไม่ได้มา = ไม่บันทึก รอบหน้าจะขอใหม่
+function saveStyleSuggestion(series, style) {
+  if (!wantsStyleSuggestion(series) || !style) return null;
+  console.log('🎨 ได้โน้ตสไตล์ที่ระบบเสนอ รอผู้ใช้กดใช้/ทิ้ง');
+  glossaryRepo.setStyleSuggestion(series.id, style);
+  return style;
 }
 
 // จำนวนย่อหน้าต้นฉบับ/คำแปล · missing > 0 = AI ตกย่อหน้า (เกิดได้โดยไม่มี error)
@@ -53,7 +70,8 @@ function paragraphCounts(sourceText, translation) {
   return { sourceCount, translationCount, missing: Math.max(0, sourceCount - translationCount) };
 }
 
-function buildResult(sourceText, translation, fromCache, glossaryEntries, newTerms, model = null) {
+// allEntries = ศัพท์ทั้งเรื่อง ใช้ตรวจคำต้องห้าม (ไม่ส่ง = ไม่ตรวจ)
+function buildResult(sourceText, translation, fromCache, glossaryEntries, newTerms, model = null, allEntries = []) {
   const { text, leftovers, questionMarksRestored } = postprocessTranslation(translation, sourceText);
   return {
     translation: text,
@@ -62,6 +80,9 @@ function buildResult(sourceText, translation, fromCache, glossaryEntries, newTer
     questionMarksRestored,
     glossaryUsed: glossaryEntries.length,
     glossaryMissing: findMissingTerms(text, glossaryEntries),
+    avoidHits: findAvoidHits(text, allEntries),
+    summary: '', // สรุปตอนนี้ (มีเมื่อแปลใหม่และเลือกเรื่องไว้)
+    styleSuggestion: null,
     newTerms,
     termsConfirmed: 0,
     model, // { id, label, fallback } หรือ null (แคชเก่าที่ไม่รู้ว่าแปลด้วยอะไร)
@@ -82,7 +103,7 @@ async function translateChapter(input, onChunk, signal, onEvent) {
   const cached = input.force ? null : getCached(text, profile, [context.contextHash, context.legacyHash]);
   if (cached !== null) {
     console.log('✅ ดึงจาก Cache');
-    return buildResult(text, cached.text, true, context.glossaryEntries, [], modelInfo(cached.model));
+    return buildResult(text, cached.text, true, context.glossaryEntries, [], modelInfo(cached.model), context.allEntries);
   }
 
   console.log(`🔄 ยิง Gemini ใหม่ (Glossary ${context.glossaryEntries.length} คำ${series ? ', จดศัพท์ใหม่' : ''})`);
@@ -108,12 +129,15 @@ async function translateChapter(input, onChunk, signal, onEvent) {
       : undefined,
   });
   if (!onChunk) splitter.push(raw);
-  const { rest, translation: rawTranslation, termsRaw } = splitter.finish();
+  const { rest, translation: rawTranslation, termsRaw, summary, style } = splitter.finish();
   if (onChunk && rest) onChunk(rest);
 
-  const result = buildResult(text, rawTranslation, false, context.glossaryEntries, [], usedModel);
+  const result = buildResult(text, rawTranslation, false, context.glossaryEntries, [], usedModel, context.allEntries);
 
   if (series) {
+    result.summary = summary;
+    if (!summary) console.log('ℹ️ Gemini ไม่ได้ส่งสรุปตอนมา');
+    result.styleSuggestion = context.collectStyle ? saveStyleSuggestion(series, style) : null;
     // ชั้นที่ 2 (เดิม: ยืนยันอัตโนมัติเมื่อ AI ใช้คำเดิมซ้ำ) ถูกยกเลิก 17 พ.ย. — AI ใช้คำของตัวเองซ้ำได้เสมอ
     // แต่ไม่ได้แปลว่าคำนั้นดี (เช่น มหาเวทฝันร้าย ถูกล็อกตั้งแต่ตอน 0) → ศัพท์ทดลองยังถูกใช้ต่อเพื่อความสม่ำเสมอ
     // แต่จะเป็น "ยืนยันแล้ว" ได้ก็ต่อเมื่อผู้ใช้กด ✓ หรือแก้เอง
@@ -182,4 +206,12 @@ function toErrorResponse(error) {
   return { status: 500, error: 'แปลไม่สำเร็จ' };
 }
 
-module.exports = { validateTranslateRequest, translateChapter, toErrorResponse, buildResult, modelInfo };
+module.exports = {
+  validateTranslateRequest,
+  translateChapter,
+  toErrorResponse,
+  buildResult,
+  modelInfo,
+  wantsStyleSuggestion,
+  saveStyleSuggestion,
+};

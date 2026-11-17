@@ -90,3 +90,35 @@ test('ศัพท์ที่มีตัวพิมพ์ใหญ่ ไม�
 test('บล็อก Glossary บอกให้ใช้ศัพท์เฉพาะตอนเป็นคำในโลกนิยาย', () => {
   assert.match(buildGlossaryBlock([entries[0]], ''), /ordinary lowercase uses/);
 });
+
+// ---------- เฟส 3: คำต้องห้าม ----------
+const { parseAvoid, normalizeAvoid, findAvoidHits } = require('../src/services/glossary');
+
+test('คำต้องห้าม: แยกด้วย , ตัดซ้ำ · prompt มี never write เฉพาะศัพท์ที่ตั้งไว้', () => {
+  assert.deepEqual(parseAvoid(' คาราวาน, ,กองคาราวาน，คาราวาน '), ['คาราวาน', 'กองคาราวาน']);
+  assert.equal(normalizeAvoid('a,b\nc'), 'a, b, c');
+  assert.deepEqual(parseAvoid(undefined), []);
+  const block = buildGlossaryBlock([
+    { source: 'caravan', target: 'ขบวนทาส', kind: 'term', note: '', avoid: 'คาราวาน' },
+    { source: 'Echo', target: 'เสียงสะท้อน', kind: 'term', note: '', avoid: '' },
+  ]);
+  assert.match(block, /caravan → ขบวนทาส \[[^\]]+\] \(never write: คาราวาน\)/);
+  assert.doesNotMatch(block, /Echo[^\n]*never write/);
+});
+
+test('หาคำต้องห้ามในคำแปล นับจำนวนครั้ง', () => {
+  const hits = findAvoidHits('คาราวานเดินไป คาราวานหยุด รถม้า', [
+    { source: 'caravan', target: 'ขบวนทาส', avoid: 'คาราวาน' },
+    { source: 'wagon', target: 'เกวียน', avoid: 'รถม้า, วากอน' },
+  ]);
+  assert.deepEqual(hits.map((h) => [h.source, h.word, h.count]), [['caravan', 'คาราวาน', 2], ['wagon', 'รถม้า', 1]]);
+  assert.deepEqual(findAvoidHits('', [{ avoid: 'x' }]), []);
+});
+
+test('นำเข้า: ช่อง ห้ามใช้: อยู่ตรงไหนก็ได้หลัง target', () => {
+  const { entries, errors } = parseImport('monster = อสูร | ห้ามใช้: อสุรกาย, สัตว์ประหลาด\nwagon = เกวียน | term | ล้อไม้ | ห้ามใช้: รถม้า');
+  assert.deepEqual(errors, []);
+  assert.equal(entries[0].avoid, 'อสุรกาย, สัตว์ประหลาด');
+  assert.equal(entries[1].avoid, 'รถม้า');
+  assert.equal(entries[1].note, 'ล้อไม้');
+});

@@ -35,7 +35,7 @@ function getChapter(id) {
   const row = db
     .prepare(
       `SELECT ${LIST_COLUMNS}, source_text AS sourceText, ai_translation AS aiTranslation,
-        edited_translation AS editedTranslation
+        edited_translation AS editedTranslation, summary
        FROM chapters WHERE id = ?`
     )
     .get(id);
@@ -65,6 +65,33 @@ function listTexts(seriesId) {
 // ตอนเดียวสำหรับใช้ภายใน server (มีต้นฉบับ)
 function getChapterRow(id) {
   return db.prepare('SELECT id, series_id AS seriesId, source_text AS sourceText, status FROM chapters WHERE id = ?').get(id) || null;
+}
+
+// ---------- สรุปตอน (เฟส 3) ----------
+// สรุปที่ AI เขียนท้ายคำแปล ใช้เป็นบริบทตอนแปลตอนถัดไป · ว่าง = ไม่แตะของเดิม (เช่น ดึงจากแคช)
+const MAX_SUMMARY = 1000;
+function saveSummary(id, summary) {
+  const text = typeof summary === 'string' ? summary.trim().slice(0, MAX_SUMMARY) : '';
+  if (text) db.prepare('UPDATE chapters SET summary = ? WHERE id = ?').run(text, id);
+}
+
+// ผู้ใช้แก้สรุปเอง ('' = ลบสรุป)
+function setSummary(id, summary) {
+  const text = typeof summary === 'string' ? summary.trim().slice(0, MAX_SUMMARY) : '';
+  db.prepare('UPDATE chapters SET summary = ? WHERE id = ?').run(text || null, id);
+}
+
+// สรุปของตอนก่อนหน้า (ตามลำดับตอน) · ตอนก่อนหน้าไม่มีสรุป = '' (ไม่ข้ามไปใช้สรุปที่เก่ากว่า เพราะเนื้อเรื่องอาจไม่ต่อกัน)
+function previousSummaryFor(id) {
+  const row = db.prepare('SELECT series_id AS seriesId, position FROM chapters WHERE id = ?').get(id);
+  if (!row) return '';
+  const prev = db
+    .prepare(
+      `SELECT summary FROM chapters WHERE series_id = ? AND (position < ? OR (position = ? AND id < ?))
+       ORDER BY position DESC, id DESC LIMIT 1`
+    )
+    .get(row.seriesId, row.position, row.position, id);
+  return prev?.summary ?? '';
 }
 
 // hash ต้นฉบับของทุกตอนในเรื่อง (ใช้บอกว่าตอนไหนซ้ำก่อนบันทึก)
@@ -297,6 +324,9 @@ function deleteChapter(id) {
 
 module.exports = {
   listChapters,
+  saveSummary,
+  setSummary,
+  previousSummaryFor,
   getChapter,
   getChapterRow,
   listTexts,

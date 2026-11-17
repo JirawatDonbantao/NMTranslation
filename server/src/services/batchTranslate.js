@@ -5,9 +5,10 @@
 // เรียก gemini ผ่าน object ของโมดูล (ไม่ destructure) เพื่อให้ test แทนที่ด้วย Gemini ปลอมได้
 const gemini = require('./geminiTranslate');
 const glossaryRepo = require('../db/glossaryRepo');
+const chapterRepo = require('../db/chapterRepo');
 const { matchEntries } = require('./glossary');
 const { createTermsSplitter, parseTermsJson, validateNewTerms } = require('./termExtraction');
-const { buildResult } = require('./translationService');
+const { buildResult, wantsStyleSuggestion, saveStyleSuggestion } = require('./translationService');
 
 const PART_MARKER = (n) => `<<<NMT_PART ${n}>>>`;
 const PART_LINE = /^[ \t]*<<<NMT_PART (\d+)>>>[ \t]*$/gm;
@@ -19,7 +20,9 @@ const multiPartInstruction = (count) =>
     `In your output, put the same marker line (for example ${PART_MARKER(1)}) on its own line right before each translated chapter. Copy the markers exactly; never translate, merge, renumber, or skip them, and output nothing before the first marker.`,
   ].join(' ');
 
-const TERMS_ONCE = 'Output the term list only once, after the last chapter, covering all chapters together.';
+const TERMS_ONCE =
+  'Output the term list only once, after the last chapter, covering all chapters together, then the per-chapter summaries. ' +
+  'Every chapter must be fully in Thai: never leave an English word untranslated in the middle of a Thai sentence, and do not add a colon (:) inside Thai narration.';
 
 // รวมต้นฉบับหลายตอนเป็นข้อความเดียว
 function buildBatchInput(chapters) {
@@ -45,12 +48,17 @@ async function translateBatch(chapters, series, signal) {
   const text = buildBatchInput(chapters);
   const allEntries = glossaryRepo.listEntries(series.id);
   const glossaryEntries = matchEntries(text, allEntries);
+  const collectStyle = wantsStyleSuggestion(series);
   const systemInstruction = [
     gemini.buildSystemInstruction('novel', {
       glossaryEntries,
       styleNote: series.styleNote ?? '',
       genres: series.genres ?? [],
       collectTerms: true,
+      // สรุปของตอนก่อนตอนแรกในรวด (ตอนอื่นในรวดอยู่ในคำขอเดียวกันอยู่แล้ว)
+      previousSummary: chapters[0].id ? chapterRepo.previousSummaryFor(chapters[0].id) : '',
+      summaryParts: chapters.length,
+      collectStyle,
     }),
     TERMS_ONCE,
     multiPartInstruction(chapters.length),
@@ -72,7 +80,7 @@ async function translateBatch(chapters, series, signal) {
 
   const splitter = createTermsSplitter();
   splitter.push(raw);
-  const { translation, termsRaw } = splitter.finish();
+  const { translation, termsRaw, summaries, style } = splitter.finish();
   const parts = splitParts(translation);
 
   const results = chapters.map((chapter, i) => {
@@ -81,7 +89,8 @@ async function translateBatch(chapters, series, signal) {
     // เส้นแบ่งของส่วนถัดไปหลุดเข้ามาในคำแปล (เช่น โมเดลแปลเส้นแบ่ง) = เชื่อไม่ได้
     if (part.includes('NMT_PART')) return { id: chapter.id, ok: false, reason: 'marker' };
     const matched = glossaryEntries.filter((entry) => matchEntries(chapter.sourceText, [entry]).length);
-    const result = buildResult(chapter.sourceText, part, false, matched, [], usedModel);
+    const result = buildResult(chapter.sourceText, part, false, matched, [], usedModel, allEntries);
+    result.summary = summaries.get(i + 1) ?? '';
     if (result.paragraphs.missing > 0) return { id: chapter.id, ok: false, reason: 'paragraphs', result };
     return { id: chapter.id, ok: true, result };
   });
@@ -98,6 +107,7 @@ async function translateBatch(chapters, series, signal) {
     });
     newTerms = glossaryRepo.addAutoEntries(series.id, candidates);
   }
+  if (collectStyle && passed.length) saveStyleSuggestion(series, style);
   console.log(`📦 แปลรวดผ่าน ${passed.length}/${chapters.length} ตอน · ศัพท์ใหม่ ${newTerms.length} คำ`);
   return { model: usedModel, newTerms, results };
 }

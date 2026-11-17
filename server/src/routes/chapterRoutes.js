@@ -7,6 +7,7 @@ const { splitItems } = require('../utils/chapters');
 const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
 const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
+const { findAvoidHits } = require('../services/glossary');
 const { streamNdjson } = require('../utils/ndjson');
 const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
 const queueWorker = require('../services/queueWorker');
@@ -80,6 +81,7 @@ function chapterView(chapter) {
     paragraphs: text ? alignParagraphs(chapter.sourceText, text) : null,
     editedParagraphs: editedParagraphIndexes(chapter.aiTranslation, chapter.editedTranslation),
     leftovers: text ? findLeftovers(text) : [],
+    avoidHits: text ? findAvoidHits(text, seriesRepo.listEntries(chapter.seriesId)) : [],
     flags: flagRepo.listForChapter(chapter.id),
   };
 }
@@ -276,6 +278,15 @@ router.put('/chapters/:id', (req, res) => {
     return res.status(400).json({ error: err.message });
   }
   if (name === '' && (number ?? null) === null) return res.status(400).json({ error: 'ตอนนำต้องมีชื่อต้นฉบับ' });
+  // สรุปตอน (เฟส 3): แก้ได้ เพราะสรุปผิด = ตอนถัดไปแปลเพี้ยน · '' = ลบ
+  if (req.body?.summary !== undefined) {
+    if (typeof req.body.summary !== 'string' || req.body.summary.length > 1000) {
+      return res.status(400).json({ error: 'สรุปตอนต้องเป็นข้อความไม่เกิน 1,000 ตัว' });
+    }
+    chapterRepo.setSummary(id, req.body.summary);
+  }
+  const touchesTitle = [title, position, number, name, nameTh].some((v) => v !== undefined);
+  if (!touchesTitle) return res.json(chapterRepo.getChapter(id));
   return res.json(chapterRepo.updateChapter(id, { title, position, number, name: name || undefined, nameTh }));
 });
 
@@ -299,12 +310,19 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
   return streamNdjson(res, async (send, signal) => {
     try {
       const result = await translateChapter(
-        { text: chapter.sourceText, profile: 'novel', series, force: req.query.force === '1' },
+        {
+          text: chapter.sourceText,
+          profile: 'novel',
+          series,
+          force: req.query.force === '1',
+          previousSummary: chapterRepo.previousSummaryFor(id),
+        },
         (text) => send(text === null ? { type: 'restart' } : { type: 'chunk', text }),
         signal,
         send
       );
       chapterRepo.saveTranslation(id, result.translation, result.model?.id);
+      chapterRepo.saveSummary(id, result.summary);
       return { ...result, chapter: chapterRepo.getChapter(id) };
     } catch (err) {
       if (err.code === 'ABORTED') chapterRepo.markCancelled(id);

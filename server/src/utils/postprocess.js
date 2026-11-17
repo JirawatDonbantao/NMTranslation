@@ -54,6 +54,28 @@ function removeColonBeforeDialogue(text) {
     .join('\n');
 }
 
+// ":" ที่ AI แทรกกลางประโยคบรรยายไทย (เจอในแปลรวด เช่น "ก้าวไปข้างหน้าหนึ่งก้าว: โดยไม่…") → เปลี่ยนเป็นเว้นวรรค
+// ตัดเฉพาะ อักษรไทย + : + อักษรไทย และเฉพาะย่อหน้าที่ต้นฉบับไม่มี ":" (ถ้าต้นฉบับมี เช่น "Attribute: X" ถือว่าตั้งใจ)
+// ไม่แตะ ข้อความระบบ [ ... ], เวลา/ตัวเลข (12:30), : ก่อนเครื่องหมายคำพูด
+const THAI_COLON = /([฀-๿])\s*[:：]\s+(?=[฀-๿])/g;
+const hasColon = (s) => /[A-Za-z฀-๿)\]'"”’]\s*[:：]/.test(s);
+function removeMidSentenceColons(text, sourceText = '') {
+  if (!sourceText) return text;
+  const lines = text.split('\n');
+  const sourceLines = splitParagraphs(sourceText).map((p) => p.text);
+  const contentIndexes = splitParagraphs(text).map((p) => p.index);
+  const aligned = sourceLines.length === contentIndexes.length;
+  // จับคู่ย่อหน้าไม่ได้: ตัดเฉพาะเมื่อทั้งต้นฉบับไม่มี ":" เลย
+  if (!aligned && hasColon(sourceText)) return text;
+  contentIndexes.forEach((lineIndex, pairIndex) => {
+    const line = lines[lineIndex];
+    if (line.trimStart().startsWith('[')) return;
+    if (aligned && hasColon(sourceLines[pairIndex])) return;
+    lines[lineIndex] = line.replace(THAI_COLON, '$1 ');
+  });
+  return lines.join('\n');
+}
+
 const LEFTOVER_PATTERNS = [
   { type: 'อังกฤษ', regex: /[A-Za-z][A-Za-z'’-]*[A-Za-z]/g },
   { type: 'ญี่ปุ่น/จีน', regex: /[぀-ヿ㐀-䶿一-鿿]+/g },
@@ -158,8 +180,11 @@ function restoreQuestionMarks(sourceText, translation) {
 
 // sourceText (ถ้าส่งมา) ใช้เติม ? คืนตามต้นฉบับ
 function postprocessTranslation(text, sourceText = '') {
-  const normalized = removeAddedEndMarker(
-    removeThaiTrailingPeriods(removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(text)))),
+  const normalized = removeMidSentenceColons(
+    removeAddedEndMarker(
+      removeThaiTrailingPeriods(removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(text)))),
+      sourceText
+    ),
     sourceText
   );
   const { text: withQuestions, restored } = restoreQuestionMarks(sourceText, normalized);
@@ -170,6 +195,7 @@ module.exports = {
   normalizeQuotes,
   normalizeSingleQuotes,
   removeColonBeforeDialogue,
+  removeMidSentenceColons,
   removeThaiTrailingPeriods,
   removeAddedEndMarker,
   findLeftovers,

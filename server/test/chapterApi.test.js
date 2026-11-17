@@ -466,3 +466,109 @@ test('เรื่องย่อ + รูปปก: ตั้ง/ดู/ลบ 
   assert.equal((await call('DELETE', `/series/${series.id}/cover`)).data.coverVersion, null);
   assert.equal((await fetch(`${base}/series/${series.id}/cover`)).status, 404);
 });
+
+// ---------- เฟส 3 ก้อน A ----------
+const tail = (summary, style) =>
+  ['', '<<<NMT_TERMS>>>', '[]', '<<<NMT_SUMMARY>>>', summary, ...(style ? ['<<<NMT_STYLE>>>', style] : [])].join('\n');
+
+test('สรุปตอน: เก็บหลังแปล · ส่งเป็นบริบทให้ตอนถัดไป · แก้/ลบเองได้ · สรุปว่างไม่ทับของเดิม', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Summary Story' });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: THREE_CHAPTERS }] });
+  const [first, second] = saved.added;
+
+  await withFakeGemini('บทที่ 1: เริ่ม\n\nซันนี่ตื่นขึ้น\n\n"ใคร"' + tail('ซันนี่ตื่นขึ้นมาในที่แปลก'), async (calls) => {
+    const { events } = await readNdjson(`/chapters/${first.id}/translate/stream`);
+    const done = events.at(-1);
+    assert.equal(done.type, 'done');
+    assert.doesNotMatch(done.translation, /NMT_|ซันนี่ตื่นขึ้นมาในที่แปลก/);
+    assert.doesNotMatch(calls[0].systemInstruction, /PREVIOUS CHAPTER SUMMARY/);
+    assert.match(calls[0].systemInstruction, /<<<NMT_SUMMARY>>>/);
+  });
+  assert.equal((await call('GET', `/chapters/${first.id}`)).data.summary, 'ซันนี่ตื่นขึ้นมาในที่แปลก');
+
+  await withFakeGemini('บทที่ 2: ถนน\n\nถนนยาวไกล' + tail(''), async (calls) => {
+    await readNdjson(`/chapters/${second.id}/translate/stream`);
+    assert.match(calls[0].systemInstruction, /PREVIOUS CHAPTER SUMMARY[^\n]*\n?[\s\S]*ซันนี่ตื่นขึ้นมาในที่แปลก/);
+  });
+  assert.equal((await call('GET', `/chapters/${second.id}`)).data.summary ?? '', '');
+
+  const edited = await call('PUT', `/chapters/${first.id}`, { summary: '  สรุปที่แก้เอง  ' });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.data.summary, 'สรุปที่แก้เอง');
+  assert.equal((await call('PUT', `/chapters/${first.id}`, { summary: 'x'.repeat(1001) })).status, 400);
+
+  // แปลใหม่แล้วโมเดลไม่ส่งสรุป → สรุปเดิมยังอยู่
+  await withFakeGemini('บทที่ 1: เริ่ม\n\nซันนี่ตื่น\n\n"ใคร"', async () => {
+    await readNdjson(`/chapters/${first.id}/translate/stream?force=1`);
+  });
+  assert.equal((await call('GET', `/chapters/${first.id}`)).data.summary, 'สรุปที่แก้เอง');
+  assert.equal((await call('PUT', `/chapters/${first.id}`, { summary: '' })).data.summary ?? '', '');
+});
+
+test('โน้ตสไตล์ที่ระบบเสนอ: ขอครั้งเดียวเมื่อยังไม่มีโน้ต · ใช้ / ทิ้ง', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Style Story', genres: ['สไตล์'] });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: THREE_CHAPTERS }] });
+  const [first, second, third] = saved.added;
+
+  await withFakeGemini('บทที่ 1\n\nซันนี่ตื่นขึ้น\n\n"ใคร"' + tail('สรุป', 'ซันนี่ใช้ "ฉัน"'), async (calls) => {
+    await readNdjson(`/chapters/${first.id}/translate/stream`);
+    assert.match(calls[0].systemInstruction, /<<<NMT_STYLE>>>/);
+  });
+  let current = (await call('GET', `/series/${series.id}`)).data;
+  assert.equal(current.styleSuggestion, 'ซันนี่ใช้ "ฉัน"');
+  assert.equal(current.styleSuggested, true);
+
+  // เสนอแล้ว = ไม่ขออีก
+  await withFakeGemini('บทที่ 2\n\nถนนยาวไกล' + tail('สรุป 2', 'อย่างอื่น'), async (calls) => {
+    await readNdjson(`/chapters/${second.id}/translate/stream`);
+    assert.doesNotMatch(calls[0].systemInstruction, /<<<NMT_STYLE>>>/);
+  });
+  assert.equal((await call('GET', `/series/${series.id}`)).data.styleSuggestion, 'ซันนี่ใช้ "ฉัน"');
+
+  const accepted = await call('POST', `/series/${series.id}/style-suggestion/accept`);
+  assert.equal(accepted.data.styleNote, 'ซันนี่ใช้ "ฉัน"');
+  assert.equal(accepted.data.styleSuggestion ?? null, null);
+  assert.equal((await call('POST', `/series/${series.id}/style-suggestion/accept`)).status, 400);
+
+  // มีโน้ตแล้ว = ไม่ขอ
+  await withFakeGemini('บทที่ 3\n\nจบแล้ว' + tail('สรุป 3'), async (calls) => {
+    await readNdjson(`/chapters/${third.id}/translate/stream`);
+    assert.doesNotMatch(calls[0].systemInstruction, /<<<NMT_STYLE>>>/);
+  });
+
+  // ทิ้ง
+  const { data: other } = await call('POST', '/series', { name: 'Style Dismiss', genres: ['ทิ้ง'] });
+  const { data: otherSaved } = await call('POST', `/series/${other.id}/chapters`, { items: [{ text: 'Chapter 1\n\nHello.' }] });
+  await withFakeGemini('ตอน 1\n\nสวัสดี' + tail('สรุป', 'โน้ต'), async () => {
+    await readNdjson(`/chapters/${otherSaved.added[0].id}/translate/stream`);
+  });
+  const dismissed = await call('DELETE', `/series/${other.id}/style-suggestion`);
+  assert.equal(dismissed.data.styleSuggestion ?? null, null);
+  assert.equal(dismissed.data.styleSuggested, true);
+  assert.equal(dismissed.data.styleNote ?? '', '');
+});
+
+test('คำต้องห้าม: ตั้งในศัพท์ · อยู่ใน prompt · เตือนในตอนที่ใช้คำต้องห้าม', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Avoid Story', genres: ['ห้าม'] });
+  const { data: entry } = await call('POST', `/series/${series.id}/glossary`, { source: 'caravan', target: 'ขบวนทาส' });
+  assert.equal(entry.avoid, '');
+  const updated = await call('PUT', `/glossary/${entry.id}`, { avoid: ' คาราวาน ,  กองคาราวาน,คาราวาน ' });
+  assert.equal(updated.data.avoid, 'คาราวาน, กองคาราวาน');
+  assert.equal((await call('PUT', `/glossary/${entry.id}`, { avoid: 5 })).status, 400);
+
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1\n\nThe caravan moved.' }] });
+  const id = saved.added[0].id;
+  await withFakeGemini('ตอน 1\n\nคาราวานเคลื่อนไป คาราวานช้า', async (calls) => {
+    const { events } = await readNdjson(`/chapters/${id}/translate/stream`);
+    assert.match(calls[0].systemInstruction, /never write: คาราวาน, กองคาราวาน/);
+    assert.equal(events.at(-1).avoidHits?.[0]?.word, 'คาราวาน');
+  });
+  const chapter = (await call('GET', `/chapters/${id}`)).data;
+  assert.deepEqual(chapter.avoidHits.map((h) => [h.source, h.word, h.count]), [['caravan', 'คาราวาน', 2]]);
+
+  // นำเข้าพร้อมคำต้องห้าม
+  const imported = await call('POST', `/series/${series.id}/glossary/import`, { text: 'wagon = เกวียน | term | ห้ามใช้: รถม้า, วากอน' });
+  assert.equal(imported.status, 200);
+  const wagon = (await call('GET', `/series/${series.id}/glossary`)).data.find((e) => e.source === 'wagon');
+  assert.equal(wagon.avoid, 'รถม้า, วากอน');
+});

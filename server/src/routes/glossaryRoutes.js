@@ -1,6 +1,6 @@
 const express = require('express');
 const repo = require('../db/glossaryRepo');
-const { KINDS, parseImport } = require('../services/glossary');
+const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
 
 const router = express.Router();
 
@@ -16,6 +16,10 @@ function validateEntry(body, { partial = false } = {}) {
   const entry = {};
   for (const field of ['source', 'target', 'note']) {
     if (body?.[field] !== undefined) entry[field] = cleanText(body[field]);
+  }
+  if (body?.avoid !== undefined) {
+    if (typeof body.avoid !== 'string') return { error: 'คำต้องห้าม (avoid) ต้องเป็นข้อความ' };
+    entry.avoid = normalizeAvoid(body.avoid);
   }
   if (body?.kind !== undefined) {
     if (!KINDS.includes(body.kind)) return { error: `kind ต้องเป็นหนึ่งใน: ${KINDS.join(', ')}` };
@@ -122,6 +126,21 @@ router.delete('/series/:id', (req, res) => {
   const id = toId(req.params.id);
   if (!id || !repo.deleteSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   return res.status(204).end();
+});
+
+// โน้ตสไตล์ที่ระบบเสนอ (เฟส 3): POST accept = ใช้เป็นโน้ตสไตล์ของเรื่อง · DELETE = ทิ้ง (ไม่ขอใหม่)
+router.post('/series/:id/style-suggestion/accept', (req, res) => {
+  const id = toId(req.params.id);
+  const series = id ? repo.getSeries(id) : null;
+  if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!series.styleSuggestion) return res.status(400).json({ error: 'ไม่มีโน้ตสไตล์ที่ระบบเสนอ' });
+  return res.json(repo.acceptStyleSuggestion(id));
+});
+
+router.delete('/series/:id/style-suggestion', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(repo.dismissStyleSuggestion(id));
 });
 
 // ---------- ศัพท์ ----------

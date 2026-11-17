@@ -16,7 +16,9 @@ const STATUS_FILTERS = [
 // ส่งออกเป็นไฟล์รูปแบบเดียวกับช่องวาง (นำกลับเข้ามาได้)
 function exportEntries(seriesName, entries) {
   const kindLabel = (k) => KIND_LABEL[k] ?? k
-  const lines = entries.map((e) => [`${e.source} = ${e.target}`, kindLabel(e.kind), e.note].filter(Boolean).join(' | '))
+  const lines = entries.map((e) =>
+    [`${e.source} = ${e.target}`, kindLabel(e.kind), e.note, e.avoid ? `ห้ามใช้: ${e.avoid}` : ''].filter(Boolean).join(' | ')
+  )
   const text = [`# Glossary: ${seriesName} (${entries.length} คำ)`, ...lines].join('\n')
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
   const link = document.createElement('a')
@@ -30,14 +32,14 @@ function exportEntries(seriesName, entries) {
 function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [editing, setEditing] = useState(null) // { id, target, kind, note }
+  const [editing, setEditing] = useState(null) // { id, target, kind, note, avoid }
 
   const counts = entries.reduce((acc, e) => ({ ...acc, [statusOf(e).key]: (acc[statusOf(e).key] ?? 0) + 1 }), {})
   const q = query.trim().toLowerCase()
   const visible = entries.filter(
     (e) =>
       (statusFilter === 'all' || statusOf(e).key === statusFilter) &&
-      (!q || e.source.toLowerCase().includes(q) || e.target.includes(query.trim()) || e.note.toLowerCase().includes(q))
+      (!q || e.source.toLowerCase().includes(q) || e.target.includes(query.trim()) || e.note.toLowerCase().includes(q) || (e.avoid ?? '').includes(query.trim()))
   )
 
   const saveEdit = async () => {
@@ -84,11 +86,12 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
       </div>
 
       <div className="max-h-[28rem] overflow-auto rounded-md border border-border">
-        <table className="w-full min-w-[42rem] text-left text-sm">
+        <table className="w-full min-w-[50rem] text-left text-sm">
           <thead className="sticky top-0 bg-surface-2 text-text-muted">
             <tr>
               <th className="px-3 py-2 font-medium">ต้นฉบับ</th>
               <th className="px-3 py-2 font-medium">คำแปล</th>
+              <th className="px-3 py-2 font-medium" title="คำที่ไม่อยากให้ AI ใช้แทนคำแปลนี้ คั่นด้วย ,">ห้ามใช้</th>
               <th className="px-3 py-2 font-medium">ประเภท</th>
               <th className="px-3 py-2 font-medium">โน้ต</th>
               <th className="px-3 py-2 font-medium">สถานะ</th>
@@ -113,6 +116,19 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                       />
                     ) : (
                       entry.target
+                    )}
+                  </td>
+                  <td className="px-3 py-1.5 text-danger">
+                    {isEditing ? (
+                      <input
+                        value={editing.avoid}
+                        placeholder="คำ1, คำ2"
+                        onChange={(e) => setEditing({ ...editing, avoid: e.target.value })}
+                        onKeyDown={(e) => e.key === 'Enter' && saveEdit()}
+                        className={cellInput}
+                      />
+                    ) : (
+                      entry.avoid
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-text-muted">
@@ -176,7 +192,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                         )}
                         <button
                           type="button"
-                          onClick={() => setEditing({ id: entry.id, target: entry.target, kind: entry.kind, note: entry.note })}
+                          onClick={() => setEditing({ id: entry.id, target: entry.target, kind: entry.kind, note: entry.note, avoid: entry.avoid ?? '' })}
                           aria-label={`แก้ ${entry.source}`}
                           className="cursor-pointer rounded px-2 py-1.5 text-translator hover:bg-surface-2"
                         >
@@ -203,7 +219,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
       </div>
       <p className="mt-2 text-xs text-text-muted">
         ทดลอง = ระบบจดให้ รอคุณตรวจ (ถูกแล้วกด ✓) · ยืนยันแล้ว = ยืนยันไว้ตั้งแต่ระบบเดิม · ของคุณ = คุณใส่/แก้/กด ✓ เอง ·
-        ลบแล้วระบบจะไม่จดคำนั้นให้อีก · มือถือเลื่อนตารางไปทางขวาเพื่อดูโน้ตและปุ่ม
+        ห้ามใช้ = คำที่ AI ห้ามเขียนแทน (เจอในคำแปลจะเตือน) · ลบแล้วระบบจะไม่จดคำนั้นให้อีก · มือถือเลื่อนตารางไปทางขวาเพื่อดูโน้ตและปุ่ม
       </p>
     </div>
   )

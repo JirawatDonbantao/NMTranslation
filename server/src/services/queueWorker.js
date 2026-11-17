@@ -97,11 +97,18 @@ async function runOnce(seriesId) {
       const chapter = picked[0];
       // stream แม้ไม่แสดงบนจอ (กัน Node ตัดการเชื่อมต่อที่ 300 วิ เมื่อโมเดลช้าอย่าง Hydrogen)
       const result = await translateChapter(
-        { text: chapter.sourceText, profile: 'novel', series, hiddenStream: true },
+        {
+          text: chapter.sourceText,
+          profile: 'novel',
+          series,
+          hiddenStream: true,
+          previousSummary: chapterRepo.previousSummaryFor(chapter.id),
+        },
         () => {},
         state.abort.signal
       );
       chapterRepo.saveTranslation(chapter.id, result.translation, result.model?.id);
+      chapterRepo.saveSummary(chapter.id, result.summary);
       state.singleOnly.delete(chapter.id);
       run.done += 1;
     } else {
@@ -109,6 +116,7 @@ async function runOnce(seriesId) {
       for (const item of results) {
         if (item.ok) {
           chapterRepo.saveTranslation(item.id, item.result.translation, model?.id);
+          chapterRepo.saveSummary(item.id, item.result.summary);
           run.done += 1;
         } else {
           console.log(`↩️ ตอน ${item.id} รวดแล้วไม่ผ่าน (${item.reason}) → แปลเดี่ยวอีกรอบ`);

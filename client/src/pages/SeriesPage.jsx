@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BookA,
   BookOpen,
+  Check,
   Download,
   Flag,
   Loader2,
@@ -156,6 +157,18 @@ function SeriesPage({ seriesId, mode, route }) {
     }
   }
 
+  // โน้ตสไตล์ที่ระบบเสนอ (เฟส 3): ใช้ = ตั้งเป็นโน้ตสไตล์ของเรื่อง · ทิ้ง = ไม่ขอใหม่
+  const answerStyleSuggestion = async (accept) => {
+    try {
+      const updated = await apiRequest(`/series/${seriesId}/style-suggestion${accept ? '/accept' : ''}`, {
+        method: accept ? 'POST' : 'DELETE',
+      })
+      setSeries((s) => ({ ...s, ...updated }))
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   const deleteSeries = async () => {
     if (!window.confirm(`ลบเรื่อง “${series.name}” ทั้งเรื่อง? ตอน คำแปล และศัพท์ทั้งหมดจะหายถาวร`)) return
     try {
@@ -235,6 +248,26 @@ function SeriesPage({ seriesId, mode, route }) {
             {series.lastRead?.chapterId === resume.id ? 'อ่านต่อ' : 'เริ่มอ่าน'}: {resume.titleTh ?? resume.title}
           </span>
         </Button>
+      )}
+
+      {translator && !editing && series.styleSuggestion && (
+        <section aria-label="โน้ตสไตล์ที่ระบบเสนอ" className="space-y-2 rounded-xl border border-info/30 bg-info-soft p-4 text-sm">
+          <h2 className="flex items-center gap-1 font-semibold">
+            <Sparkles size={16} aria-hidden="true" /> ระบบเสนอโน้ตสไตล์ให้เรื่องนี้
+          </h2>
+          <p className="text-text-muted">
+            AI สรุปจากตอนแรกที่แปลว่าใครใช้สรรพนามแบบไหน ถ้ากด “ใช้” จะส่งให้ AI ทุกครั้งที่แปลตอนถัดไป (แก้ทีหลังได้ที่ปุ่มแก้ข้อมูลเรื่อง)
+          </p>
+          <p className="whitespace-pre-line rounded-md bg-surface p-3 text-text">{series.styleSuggestion}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="translator" icon={Check} onClick={() => answerStyleSuggestion(true)}>
+              ใช้เป็นโน้ตสไตล์
+            </Button>
+            <Button size="sm" onClick={() => answerStyleSuggestion(false)}>
+              ทิ้ง
+            </Button>
+          </div>
+        </section>
       )}
 
       {translator && (

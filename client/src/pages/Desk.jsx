@@ -5,6 +5,7 @@ import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Monitor, Pe
 import { apiRequest } from '../api'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
+import SummaryEditor from '../components/SummaryEditor'
 import { Button, Notice, Spinner } from '../components/ui'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
@@ -296,7 +297,7 @@ function Desk({ seriesId, route }) {
           <div className="space-y-5">
             <section>
               <h2 className="mb-2 font-semibold">จุดที่ต้องตรวจ</h2>
-              {chapter.flags?.length || chapter.leftovers?.length || chapter.error ? (
+              {chapter.flags?.length || chapter.leftovers?.length || chapter.avoidHits?.length || chapter.error ? (
                 <ul className="space-y-2">
                   {chapter.error && (
                     <li className="flex gap-1 text-danger">
@@ -315,6 +316,14 @@ function Desk({ seriesId, route }) {
                       <Button size="sm" variant="ghost" icon={Check} className="mt-1" disabled={busy} onClick={() => resolveFlag(f)}>
                         ดูแล้ว ไม่ต้องแก้
                       </Button>
+                    </li>
+                  ))}
+                  {chapter.avoidHits?.map((h) => (
+                    <li key={`avoid:${h.word}`} className="flex gap-1">
+                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
+                      <span>
+                        ใช้คำต้องห้าม “{h.word}”{h.count > 1 ? ` ×${h.count}` : ''} · Glossary ให้ใช้ “{h.target}” ({h.source})
+                      </span>
                     </li>
                   ))}
                   {chapter.leftovers?.map((l) => (
@@ -355,6 +364,13 @@ function Desk({ seriesId, route }) {
                 เปิดตาราง Glossary
               </a>
             </section>
+
+            <SummaryEditor
+              key={chapter.id}
+              chapter={chapter}
+              onSaved={(summary) => setChapter((c) => ({ ...c, summary }))}
+              onError={setError}
+            />
 
             {chapter.model && (
               <section className="text-text-muted">
