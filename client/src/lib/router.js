@@ -35,3 +35,11 @@ export function navigate(to, { replace = false } = {}) {
   if (replace) window.location.replace(`#${to}`)
   else window.location.hash = to
 }
+
+// ย้อนกลับไปหน้าก่อนหน้าในเว็บนี้ ถ้าเปิดหน้านี้ตรงๆ (ไม่มีหน้าก่อนในเว็บ) ไปที่ fallback แทน
+let inAppSteps = 0
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => inAppSteps++)
+export function goBack(fallback = '/') {
+  if (inAppSteps > 0 && window.history.length > 1) window.history.back()
+  else navigate(fallback, { replace: true })
+}

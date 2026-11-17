@@ -26,6 +26,7 @@ import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { attemptText } from '../lib/attempt'
 import { hasNumber, shortLabel } from '../lib/chapters'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
+import { saveCoverChange } from '../lib/cover'
 
 // 02 หน้าเรื่อง: นักอ่าน = ปุ่มอ่านต่อ + ตอนที่พร้อมอ่าน · นักแปล = ทุกตอน + สั่งแปล + จัดการเรื่อง
 function SeriesPage({ seriesId, mode, route }) {
@@ -34,6 +35,7 @@ function SeriesPage({ seriesId, mode, route }) {
   const [editingId, setEditingId] = useState(null) // ตอนที่กำลังแก้ชื่อ
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(null) // ฟอร์มแก้เรื่อง หรือ null
+  const [synopsisOpen, setSynopsisOpen] = useState(false)
   const translator = mode === 'translator'
 
   const load = useCallback(
@@ -144,9 +146,10 @@ function SeriesPage({ seriesId, mode, route }) {
     try {
       const updated = await apiRequest(`/series/${seriesId}`, {
         method: 'PUT',
-        body: { name: editing.name.trim(), genres: editing.genres, styleNote: editing.styleNote },
+        body: { name: editing.name.trim(), genres: editing.genres, styleNote: editing.styleNote, synopsis: editing.synopsis },
       })
-      setSeries((s) => ({ ...s, ...updated }))
+      const withCover = await saveCoverChange(seriesId, editing.cover)
+      setSeries((s) => ({ ...s, ...updated, ...withCover }))
       setEditing(null)
     } catch (err) {
       setError(err.message)
@@ -175,7 +178,7 @@ function SeriesPage({ seriesId, mode, route }) {
       {editing ? (
         <section className="space-y-4 rounded-xl border border-translator/40 bg-surface p-4">
           <h1 className="text-lg font-semibold">แก้ข้อมูลเรื่อง</h1>
-          <SeriesForm value={editing} onChange={setEditing} />
+          <SeriesForm value={editing} onChange={setEditing} series={series} />
           <p className="text-sm text-text-muted">เปลี่ยนแนวเรื่อง/โน้ตสไตล์ มีผลกับตอนที่แปลหลังจากนี้</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="translator" onClick={saveSeries} disabled={!editing.name.trim()}>
@@ -189,7 +192,7 @@ function SeriesPage({ seriesId, mode, route }) {
         </section>
       ) : (
         <section className="flex gap-4">
-          <Cover series={series} className="size-20 text-2xl sm:size-24" />
+          <Cover series={series} className="w-20 text-2xl sm:w-28" />
           <div className="min-w-0 flex-1">
             <div className="flex items-start gap-2">
               <h1 className="min-w-0 flex-1 text-xl font-semibold break-words sm:text-2xl">{series.name}</h1>
@@ -197,7 +200,9 @@ function SeriesPage({ seriesId, mode, route }) {
                 <IconButton
                   label="แก้ข้อมูลเรื่อง"
                   icon={Pencil}
-                  onClick={() => setEditing({ name: series.name, genres: series.genres, styleNote: series.styleNote ?? '' })}
+                  onClick={() =>
+                    setEditing({ name: series.name, genres: series.genres, styleNote: series.styleNote ?? '', synopsis: series.synopsis ?? '' })
+                  }
                 />
               )}
             </div>
@@ -206,6 +211,21 @@ function SeriesPage({ seriesId, mode, route }) {
               {translator ? `แปลแล้ว ${ready.length}/${chapters.length} ตอน · ศัพท์ ${series.entryCount} คำ` : `${ready.length} ตอน`}
             </p>
           </div>
+        </section>
+      )}
+
+      {!editing && series.synopsis && (
+        <section aria-label="เรื่องย่อ">
+          <p className={`text-[0.95rem] leading-relaxed whitespace-pre-line text-text ${synopsisOpen ? '' : 'line-clamp-3'}`}>{series.synopsis}</p>
+          {(series.synopsis.length > 160 || series.synopsis.split(/\n/).length > 3) && (
+            <button
+              type="button"
+              onClick={() => setSynopsisOpen((v) => !v)}
+              className="mt-1 min-h-9 cursor-pointer text-sm text-text-muted underline hover:text-text"
+            >
+              {synopsisOpen ? 'ย่อลง' : 'แสดงเพิ่มเติม'}
+            </button>
+          )}
         </section>
       )}
 

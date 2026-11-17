@@ -1,6 +1,7 @@
 // ชิ้นส่วนหน้าเว็บที่ใช้ซ้ำ (ปุ่ม, ปก, ป้ายสถานะ, กล่องแจ้ง) — สีทั้งหมดมาจากโทเคนใน index.css
 import { AlertTriangle, CheckCircle2, Circle, Clock, Loader2, X } from 'lucide-react'
 import { ICON } from '../lib/styles'
+import { coverUrl } from '../lib/cover'
 
 const BUTTON_VARIANTS = {
   brand: 'bg-brand text-bg hover:opacity-90',
@@ -39,22 +40,27 @@ export function IconButton({ label, icon: Icon, className = '', ...props }) {
   )
 }
 
-// ปกนิยาย: สีพื้นเรียบ + อักษรย่อ 2 ตัว (ไม่ใช้ภาพ)
+// ปกนิยาย (สัดส่วน 3:4): รูปที่ผู้ใช้ใส่ ถ้าไม่มีใช้สีพื้นเรียบ + อักษรย่อ 2 ตัว
+// src = ภาพตัวอย่างในฟอร์ม (ก่อนบันทึก) · className กำหนดความกว้างและขนาดตัวอักษร
 const COVER_COLORS = ['#1E7A5A', '#6B4FC8', '#9A6B12', '#B4372C', '#2F5D8A', '#5E5E58']
 function initialsOf(name) {
-  const words = name.trim().split(/\s+/).filter(Boolean)
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean)
   if (words.length >= 2 && /^[A-Za-z]/.test(words[0])) return (words[0][0] + words[1][0]).toUpperCase()
-  return Array.from(name.trim()).slice(0, 2).join('').toUpperCase()
+  return Array.from((name ?? '').trim()).slice(0, 2).join('').toUpperCase() || '?'
 }
-export function Cover({ series, className = 'size-16 text-xl' }) {
-  const color = COVER_COLORS[series.id % COVER_COLORS.length]
+export function Cover({ series, src, className = 'w-16 text-xl' }) {
+  const image = src === undefined ? coverUrl(series) : src
+  if (image) {
+    return <img src={image} alt="" className={`aspect-[3/4] shrink-0 rounded-lg border border-border object-cover ${className}`} />
+  }
+  const color = COVER_COLORS[(series?.id ?? 0) % COVER_COLORS.length]
   return (
     <div
       aria-hidden="true"
-      className={`flex shrink-0 items-center justify-center rounded-lg font-semibold text-white ${className}`}
+      className={`flex aspect-[3/4] shrink-0 items-center justify-center rounded-lg font-semibold text-white ${className}`}
       style={{ backgroundColor: color }}
     >
-      {initialsOf(series.name)}
+      {initialsOf(series?.name)}
     </div>
   )
 }

@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
-import { Chip } from './ui'
+import { ImagePlus, Plus, Trash2 } from 'lucide-react'
+import { Chip, Cover } from './ui'
 import { inputClass } from '../lib/styles'
+import { coverUrl, resizeCover } from '../lib/cover'
 
 // แนวเรื่องที่เลือกได้ (เพิ่มเองได้) — ส่งเข้า prompt ให้ AI เลือกน้ำเสียง/คำศัพท์ให้เข้าแนว
 const GENRES = [
@@ -22,9 +23,11 @@ const GENRES = [
 ]
 
 // ฟอร์มข้อมูลเรื่อง (ใช้ทั้งหน้าเพิ่มเรื่องใหม่และแก้เรื่อง)
-// value = { name, genres, styleNote } · onChange(ค่าใหม่ทั้งก้อน)
-function SeriesForm({ value, onChange }) {
+// value = { name, genres, styleNote, synopsis, cover? } · onChange(ค่าใหม่ทั้งก้อน)
+// cover: undefined = ไม่เปลี่ยน, data URL = รูปใหม่, 'remove' = เอารูปออก · series = เรื่องเดิม (ไว้แสดงรูปปกเดิม)
+function SeriesForm({ value, onChange, series }) {
   const [custom, setCustom] = useState('')
+  const [coverError, setCoverError] = useState('')
   const set = (patch) => onChange({ ...value, ...patch })
   const toggle = (genre) =>
     set({ genres: value.genres.includes(genre) ? value.genres.filter((g) => g !== genre) : [...value.genres, genre] })
@@ -34,9 +37,48 @@ function SeriesForm({ value, onChange }) {
     setCustom('')
   }
   const options = [...GENRES, ...value.genres.filter((g) => !GENRES.includes(g))]
+  const preview = value.cover === 'remove' ? null : value.cover || coverUrl(series)
+  const pickCover = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setCoverError('')
+    try {
+      set({ cover: await resizeCover(file) })
+    } catch (err) {
+      setCoverError(err.message)
+    }
+  }
 
   return (
     <div className="space-y-5">
+      <div className="flex items-start gap-4">
+        <Cover series={{ id: series?.id ?? 0, name: value.name }} src={preview} className="w-20 text-2xl" />
+        <div className="min-w-0 space-y-2">
+          <span className="block font-medium">
+            รูปปก <span className="text-sm font-normal text-text-muted">(ไม่บังคับ)</span>
+          </span>
+          <div className="flex flex-wrap gap-2">
+            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm hover:bg-surface-2 focus-within:outline-2">
+              <ImagePlus size={16} aria-hidden="true" />
+              {preview ? 'เปลี่ยนรูป' : 'เลือกรูป'}
+              <input type="file" accept="image/*" className="sr-only" onChange={pickCover} />
+            </label>
+            {preview && (
+              <button
+                type="button"
+                onClick={() => set({ cover: series?.coverVersion ? 'remove' : undefined })}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-3 text-sm text-danger hover:bg-danger-soft"
+              >
+                <Trash2 size={16} aria-hidden="true" /> เอารูปออก
+              </button>
+            )}
+          </div>
+          <p className="text-sm text-text-muted">ระบบย่อรูปให้เป็นแนวตั้ง 3:4 เอง</p>
+          {coverError && <p className="text-sm text-danger">{coverError}</p>}
+        </div>
+      </div>
+
       <label className="block">
         <span className="mb-1 block font-medium">ชื่อเรื่อง</span>
         <input
@@ -84,6 +126,19 @@ function SeriesForm({ value, onChange }) {
           </button>
         </div>
       </fieldset>
+
+      <label className="block">
+        <span className="mb-1 block font-medium">
+          เรื่องย่อ <span className="text-sm font-normal text-text-muted">(ไม่บังคับ · ไว้อ่านเอง ไม่ส่งให้ AI)</span>
+        </span>
+        <textarea
+          className={`${inputClass} h-32`}
+          value={value.synopsis ?? ''}
+          maxLength={3000}
+          onChange={(e) => set({ synopsis: e.target.value })}
+          placeholder="เรื่องย่อหรือคำโปรย"
+        />
+      </label>
 
       <label className="block">
         <span className="mb-1 block font-medium">

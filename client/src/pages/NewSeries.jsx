@@ -5,10 +5,11 @@ import SeriesForm from '../components/SeriesForm'
 import { Button, Notice } from '../components/ui'
 import { inputClass } from '../lib/styles'
 import { navigate } from '../lib/router'
+import { saveCoverChange } from '../lib/cover'
 
 // 07 เพิ่มเรื่องใหม่: ชื่อ + แนวเรื่อง + น้ำเสียง + ศัพท์เริ่มต้น (ไม่บังคับ) → ไปหน้าเพิ่มตอนต่อ
 function NewSeries() {
-  const [form, setForm] = useState({ name: '', genres: [], styleNote: '' })
+  const [form, setForm] = useState({ name: '', genres: [], styleNote: '', synopsis: '' })
   const [terms, setTerms] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -19,14 +20,16 @@ function NewSeries() {
     setError('')
     let created = null
     try {
-      created = await apiRequest('/series', { method: 'POST', body: { ...form, name: form.name.trim() } })
+      const { cover, ...fields } = form
+      created = await apiRequest('/series', { method: 'POST', body: { ...fields, name: form.name.trim() } })
+      await saveCoverChange(created.id, cover)
       if (terms.trim()) await apiRequest(`/series/${created.id}/glossary/import`, { method: 'POST', body: { text: terms } })
       navigate(`/s/${created.id}/add`, { replace: true })
     } catch (err) {
       const lines = err.details?.map((d) => `บรรทัด ${d.line}: ${d.message}`).join(', ')
       if (created) {
         // สร้างเรื่องแล้ว แต่ศัพท์มีบรรทัดผิด → ไปแก้ศัพท์ทีหลังในหน้า Glossary ได้
-        setError(`สร้างเรื่องแล้ว แต่ยังไม่ได้บันทึกศัพท์ — ${lines || err.message}`)
+        setError(`สร้างเรื่องแล้ว แต่ยังบันทึกไม่ครบ — ${lines || err.message}`)
         setForm((f) => ({ ...f, createdId: created.id }))
       } else setError(err.message)
     } finally {

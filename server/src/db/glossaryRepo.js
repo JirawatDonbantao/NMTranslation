@@ -25,7 +25,8 @@ function toSeries(row) {
 
 // ตัวนับต่อเรื่อง: จำนวนศัพท์, ตอนทั้งหมด, แปลแล้ว, แปลแล้วยังไม่อ่าน, ล้ม, ศัพท์ทดลอง
 const SERIES_SELECT = `
-  SELECT s.id, s.name, s.style_note AS styleNote, s.genres AS genresRaw,
+  SELECT s.id, s.name, s.style_note AS styleNote, s.synopsis, s.genres AS genresRaw,
+    CASE WHEN s.cover IS NULL THEN NULL ELSE s.cover_updated_at END AS coverVersion,
     s.last_read_chapter_id AS lastReadChapterId, s.last_read_percent AS lastReadPercent, s.last_read_at AS lastReadAt,
     COALESCE(lc.title_th, lc.title) AS lastReadTitle, lc.position AS lastReadPosition,
     (SELECT COUNT(*) FROM glossary_entries g WHERE g.series_id = s.id) AS entryCount,
@@ -48,18 +49,35 @@ function getSeries(id) {
   return toSeries(db.prepare(`${SERIES_SELECT} WHERE s.id = ?`).get(id));
 }
 
-function createSeries(name, styleNote = '', genres = []) {
+function createSeries(name, styleNote = '', genres = [], synopsis = '') {
   const info = db
-    .prepare('INSERT INTO series (name, style_note, genres) VALUES (?, ?, ?)')
-    .run(name, styleNote, JSON.stringify(genres));
+    .prepare('INSERT INTO series (name, style_note, genres, synopsis) VALUES (?, ?, ?, ?)')
+    .run(name, styleNote, JSON.stringify(genres), synopsis);
   return getSeries(info.lastInsertRowid);
 }
 
-function updateSeries(id, { name, styleNote, genres }) {
+function updateSeries(id, { name, styleNote, genres, synopsis }) {
   db.prepare(
-    'UPDATE series SET name = COALESCE(?, name), style_note = COALESCE(?, style_note), genres = COALESCE(?, genres) WHERE id = ?'
-  ).run(name ?? null, styleNote ?? null, genres ? JSON.stringify(genres) : null, id);
+    `UPDATE series SET name = COALESCE(?, name), style_note = COALESCE(?, style_note), genres = COALESCE(?, genres),
+       synopsis = COALESCE(?, synopsis) WHERE id = ?`
+  ).run(name ?? null, styleNote ?? null, genres ? JSON.stringify(genres) : null, synopsis ?? null, id);
   return getSeries(id);
+}
+
+// รูปปก: { data: Buffer, type: 'image/webp' } · null = ลบรูป (กลับไปใช้ปกตัวอักษร)
+function setCover(id, cover) {
+  db.prepare('UPDATE series SET cover = ?, cover_type = ?, cover_updated_at = ? WHERE id = ?').run(
+    cover?.data ?? null,
+    cover?.type ?? null,
+    cover ? Date.now() : null,
+    id
+  );
+  return getSeries(id);
+}
+
+function getCover(id) {
+  const row = db.prepare('SELECT cover AS data, cover_type AS type FROM series WHERE id = ?').get(id);
+  return row?.data ? row : null;
 }
 
 // จำตำแหน่งที่อ่านล่าสุดของเรื่อง (percent 0–1)
@@ -187,6 +205,8 @@ module.exports = {
   getSeries,
   createSeries,
   updateSeries,
+  setCover,
+  getCover,
   setLastRead,
   deleteSeries,
   listEntries,

@@ -42,7 +42,7 @@ function Library({ mode }) {
         <section aria-label="อ่านต่อจากที่ค้าง" className="rounded-xl border border-border bg-surface p-4 sm:p-5">
           <p className="mb-3 text-sm text-text-muted">อ่านต่อจากที่ค้าง</p>
           <div className="flex items-center gap-4">
-            <Cover series={continuing} className="size-16 text-xl" />
+            <Cover series={continuing} className="w-14 text-lg" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-lg font-semibold">{continuing.name}</p>
               <p className="truncate text-sm text-text-muted">
@@ -154,7 +154,7 @@ function Library({ mode }) {
                   href={`#/s/${s.id}`}
                   className="flex min-h-20 items-center gap-3 rounded-lg border border-border bg-surface p-3 hover:bg-surface-2"
                 >
-                  <Cover series={s} className="size-14 text-lg" />
+                  <Cover series={s} className="w-12 text-base" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{s.name}</p>
                     {s.genres.length > 0 && <p className="truncate text-xs text-text-muted">{s.genres.join(' · ')}</p>}

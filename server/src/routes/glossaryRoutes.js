@@ -35,6 +35,25 @@ function validateGenres(value) {
   return { genres };
 }
 
+// เรื่องย่อ: ข้อความไม่เกิน 3,000 ตัว · undefined = ไม่ได้ส่งมา
+const MAX_SYNOPSIS = 3000;
+function validateSynopsis(value) {
+  if (value === undefined) return { synopsis: undefined };
+  if (typeof value !== 'string' || value.length > MAX_SYNOPSIS) return { error: `เรื่องย่อต้องเป็นข้อความไม่เกิน ${MAX_SYNOPSIS.toLocaleString()} ตัว` };
+  return { synopsis: value.trim() };
+}
+
+// รูปปก: หน้าเว็บย่อรูปแล้วส่งมาเป็น data URL (webp/jpeg/png) ไม่เกิน ~600KB
+const COVER_TYPES = ['image/webp', 'image/jpeg', 'image/png'];
+const MAX_COVER_BYTES = 600 * 1024;
+function parseCover(dataUrl) {
+  const match = typeof dataUrl === 'string' ? /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl) : null;
+  if (!match || !COVER_TYPES.includes(match[1])) return { error: 'รูปปกต้องเป็นไฟล์รูป webp / jpeg / png' };
+  const data = Buffer.from(match[2], 'base64');
+  if (!data.length || data.length > MAX_COVER_BYTES) return { error: 'รูปปกใหญ่เกินไป (ไม่เกิน 600KB หลังย่อ)' };
+  return { cover: { data, type: match[1] } };
+}
+
 // ---------- เรื่อง ----------
 router.get('/series', (req, res) => res.json(repo.listSeries()));
 
@@ -49,8 +68,10 @@ router.post('/series', (req, res) => {
   if (!name) return res.status(400).json({ error: 'กรุณาใส่ชื่อเรื่อง' });
   const { genres, error } = validateGenres(req.body?.genres);
   if (error) return res.status(400).json({ error });
+  const { synopsis, error: synopsisError } = validateSynopsis(req.body?.synopsis);
+  if (synopsisError) return res.status(400).json({ error: synopsisError });
   try {
-    return res.status(201).json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? []));
+    return res.status(201).json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? [], synopsis ?? ''));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
@@ -64,12 +85,37 @@ router.put('/series/:id', (req, res) => {
   if (name === '') return res.status(400).json({ error: 'ชื่อเรื่องห้ามว่าง' });
   const { genres, error } = validateGenres(req.body?.genres);
   if (error) return res.status(400).json({ error });
+  const { synopsis, error: synopsisError } = validateSynopsis(req.body?.synopsis);
+  if (synopsisError) return res.status(400).json({ error: synopsisError });
   try {
-    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres }));
+    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres, synopsis }));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
   }
+});
+
+// รูปปก: GET = ไฟล์รูป (หน้าเว็บใส่ ?v=coverVersion ให้เบราว์เซอร์แคชได้นาน) · PUT { dataUrl } = ตั้งรูป · DELETE = ลบรูป
+router.get('/series/:id/cover', (req, res) => {
+  const cover = repo.getCover(toId(req.params.id));
+  if (!cover) return res.status(404).json({ error: 'เรื่องนี้ไม่มีรูปปก' });
+  res.setHeader('Content-Type', cover.type);
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  return res.send(cover.data);
+});
+
+router.put('/series/:id/cover', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  const { cover, error } = parseCover(req.body?.dataUrl);
+  if (error) return res.status(400).json({ error });
+  return res.json(repo.setCover(id, cover));
+});
+
+router.delete('/series/:id/cover', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(repo.setCover(id, null));
 });
 
 router.delete('/series/:id', (req, res) => {

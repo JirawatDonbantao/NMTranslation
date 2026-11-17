@@ -436,3 +436,33 @@ test('แปลด่วนจากหน้าแปลที่เลือ�
     assert.equal(events.at(-1).chapterId, null);
   });
 });
+
+test('เรื่องย่อ + รูปปก: ตั้ง/ดู/ลบ · ตรวจชนิดและขนาดไฟล์', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Cover Story', synopsis: '  ซันนี่เติบโตมาในความยากไร้  ' });
+  assert.equal(series.synopsis, 'ซันนี่เติบโตมาในความยากไร้');
+  assert.equal(series.coverVersion, null);
+  assert.equal((await call('PUT', `/series/${series.id}`, { synopsis: 'x'.repeat(3001) })).status, 400);
+  assert.equal((await call('PUT', `/series/${series.id}`, { synopsis: 'ใหม่' })).data.synopsis, 'ใหม่');
+  // แก้อย่างอื่นโดยไม่ส่งเรื่องย่อ → เรื่องย่อเดิมอยู่
+  assert.equal((await call('PUT', `/series/${series.id}`, { name: 'Cover Story 2' })).data.synopsis, 'ใหม่');
+
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  assert.equal((await call('PUT', `/series/${series.id}/cover`, { dataUrl: 'data:text/html;base64,PGI+' })).status, 400);
+  assert.equal((await call('PUT', `/series/${series.id}/cover`, { dataUrl: 'not a data url' })).status, 400);
+  const big = Buffer.alloc(700 * 1024, 1).toString('base64');
+  assert.equal((await call('PUT', `/series/${series.id}/cover`, { dataUrl: `data:image/png;base64,${big}` })).status, 400);
+
+  const set = await call('PUT', `/series/${series.id}/cover`, { dataUrl: `data:image/png;base64,${png.toString('base64')}` });
+  assert.equal(set.status, 200);
+  assert.ok(set.data.coverVersion > 0);
+  const image = await fetch(`${base}/series/${series.id}/cover?v=${set.data.coverVersion}`);
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+  // รายการเรื่องไม่ส่งข้อมูลรูป (แค่เลขเวอร์ชัน)
+  const listed = (await call('GET', '/series')).data.find((s) => s.id === series.id);
+  assert.equal(listed.cover, undefined);
+  assert.equal(listed.coverVersion, set.data.coverVersion);
+
+  assert.equal((await call('DELETE', `/series/${series.id}/cover`)).data.coverVersion, null);
+  assert.equal((await fetch(`${base}/series/${series.id}/cover`)).status, 404);
+});

@@ -108,6 +108,11 @@ if (!seriesColumns.includes('genres')) db.exec("ALTER TABLE series ADD COLUMN ge
 if (!seriesColumns.includes('last_read_chapter_id')) db.exec('ALTER TABLE series ADD COLUMN last_read_chapter_id INTEGER');
 if (!seriesColumns.includes('last_read_at')) db.exec('ALTER TABLE series ADD COLUMN last_read_at INTEGER');
 if (!seriesColumns.includes('last_read_percent')) db.exec('ALTER TABLE series ADD COLUMN last_read_percent REAL NOT NULL DEFAULT 0');
+// เรื่องย่อ + รูปปก (2c) · รูปปกเก็บเป็นไฟล์รูปในคอลัมน์ BLOB (ย่อในเบราว์เซอร์มาแล้ว ~300×400) ใช้ได้กับ Postgres (bytea) ตอน deploy
+if (!seriesColumns.includes('synopsis')) db.exec("ALTER TABLE series ADD COLUMN synopsis TEXT NOT NULL DEFAULT ''");
+if (!seriesColumns.includes('cover')) db.exec('ALTER TABLE series ADD COLUMN cover BLOB');
+if (!seriesColumns.includes('cover_type')) db.exec('ALTER TABLE series ADD COLUMN cover_type TEXT');
+if (!seriesColumns.includes('cover_updated_at')) db.exec('ALTER TABLE series ADD COLUMN cover_updated_at INTEGER');
 
 // ตอน: เก็บทั้งต้นฉบับ คำแปลของ AI และคำแปลที่ผู้ใช้แก้ (แยกกัน ย้อนกลับได้)
 // status: draft (ยังไม่แปล) | translating | done | failed · เวลาทั้งหมดเป็น ms

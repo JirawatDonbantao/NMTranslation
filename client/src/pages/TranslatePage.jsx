@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Upload } from 'lucide-react'
+import { ArrowLeft, Upload } from 'lucide-react'
 import { apiRequest, streamTranslate } from '../api'
 import GlossaryPanel from '../GlossaryPanel'
 import { refreshQuota } from '../lib/quota'
 import { attemptText } from '../lib/attempt'
+import { goBack } from '../lib/router'
 
 // หน้าแปลด่วน (โหมดนักแปล): วางข้อความ → แปล · ถ้าเลือกเรื่องไว้ คำแปลจะถูกเก็บเป็นตอนของเรื่องนั้นด้วย
 function TranslatePage() {
@@ -155,6 +156,13 @@ function TranslatePage() {
 
   return (
     <div className="mx-auto max-w-3xl">
+      <button
+        type="button"
+        onClick={() => goBack('/')}
+        className="mb-2 inline-flex min-h-11 cursor-pointer items-center gap-1 text-text-muted hover:text-text"
+      >
+        <ArrowLeft size={18} aria-hidden="true" /> ย้อนกลับ
+      </button>
       <header className="mb-6">
         <h1 className="text-xl font-semibold">แปลด่วน</h1>
         <p className="text-sm text-text-muted">
