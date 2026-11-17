@@ -40,6 +40,18 @@ function getChapter(id) {
   return { ...toListItem(row), prevId: neighbour('<', 'DESC'), nextId: neighbour('>', 'ASC') };
 }
 
+// ข้อความทุกตอนของเรื่อง (ค้น-แทนที่ / ส่งออก) เรียงตามลำดับตอน · text = ฉบับที่ใช้แสดง (แก้ ?? AI)
+function listTexts(seriesId) {
+  return db
+    .prepare(
+      `SELECT id, position, title, title_th AS titleTh, source_text AS sourceText,
+         COALESCE(edited_translation, ai_translation) AS text, (edited_translation IS NOT NULL) AS hasEdit
+       FROM chapters WHERE series_id = ? ORDER BY position, id`
+    )
+    .all(seriesId)
+    .map((row) => ({ ...row, hasEdit: Boolean(row.hasEdit) }));
+}
+
 // ตอนเดียวสำหรับใช้ภายใน server (มีต้นฉบับ)
 function getChapterRow(id) {
   return db.prepare('SELECT id, series_id AS seriesId, source_text AS sourceText, status FROM chapters WHERE id = ?').get(id) || null;
@@ -175,6 +187,7 @@ module.exports = {
   listChapters,
   getChapter,
   getChapterRow,
+  listTexts,
   listHashes,
   addChapters,
   ensureChapter,

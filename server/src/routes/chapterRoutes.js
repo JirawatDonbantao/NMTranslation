@@ -8,6 +8,7 @@ const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
 const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { streamNdjson } = require('../utils/ndjson');
+const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
 
 const router = express.Router();
 
@@ -180,6 +181,69 @@ router.post('/flags/:id/resolve', (req, res) => {
   const id = toId(req.params.id);
   if (!id || !flagRepo.resolveFlag(id)) return res.status(404).json({ error: 'ไม่พบเรื่องที่แจ้ง หรือจัดการไปแล้ว' });
   return res.json({ ok: true });
+});
+
+// ---------- ค้น-แทนที่ทุกตอน (เช่น แก้ศัพท์แล้วอยากเปลี่ยนในตอนที่แปลไปแล้ว) ----------
+// body: { from, to, dryRun? } · dryRun = นับให้ดูก่อน (จำนวนจุด/ตอน + ตัวอย่าง) ยังไม่บันทึก
+// บันทึกเป็นฉบับแก้ของแต่ละตอน (ฉบับ AI ไม่ถูกแตะ ย้อนได้) · คำที่เป็นส่วนของศัพท์ที่ยาวกว่าจะไม่ถูกแตะ
+router.post('/series/:id/replace', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  const from = typeof req.body?.from === 'string' ? req.body.from.trim() : '';
+  const to = typeof req.body?.to === 'string' ? req.body.to.trim() : '';
+  if (!from || !to) return res.status(400).json({ error: 'กรุณาใส่ทั้งคำเดิมและคำใหม่' });
+  if (from === to) return res.status(400).json({ error: 'คำเดิมกับคำใหม่เหมือนกัน' });
+  if ([from, to].some((s) => /[\r\n]/.test(s) || PRIVATE_USE.test(s) || s.length > 100)) {
+    return res.status(400).json({ error: 'คำต้องเป็นบรรทัดเดียว ยาวไม่เกิน 100 ตัว' });
+  }
+
+  const guard = protectedTerms(from, [...seriesRepo.listEntries(id).map((e) => e.target), to]);
+  const chapters = [];
+  let total = 0;
+  for (const chapter of chapterRepo.listTexts(id)) {
+    if (!chapter.text) continue;
+    const result = replaceInText(chapter.text, from, to, guard);
+    if (!result.count) continue;
+    total += result.count;
+    chapters.push({ id: chapter.id, title: chapter.titleTh ?? chapter.title, count: result.count, examples: result.examples, text: result.text });
+  }
+  if (!req.body?.dryRun) for (const chapter of chapters) chapterRepo.saveEdited(chapter.id, chapter.text);
+  return res.json({
+    from,
+    to,
+    total,
+    applied: !req.body?.dryRun,
+    protectedTerms: guard.filter((term) => term !== to),
+    chapters: chapters.map(({ text, ...rest }) => rest),
+  });
+});
+
+// ---------- ส่งออกรวมเล่ม ----------
+// ?format=txt|md · ส่งเฉพาะตอนที่แปลแล้ว (ฉบับแก้ถ้ามี) เรียงตามลำดับตอน · บรรทัดแรกของแต่ละตอน = ชื่อตอน
+router.get('/series/:id/export', (req, res) => {
+  const id = toId(req.params.id);
+  const series = id ? seriesRepo.getSeries(id) : null;
+  if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  const format = req.query.format === 'md' ? 'md' : 'txt';
+  const chapters = chapterRepo.listTexts(id).filter((c) => c.text?.trim());
+  if (!chapters.length) return res.status(409).json({ error: 'เรื่องนี้ยังไม่มีตอนที่แปลแล้ว' });
+
+  const body = chapters.map((chapter) => {
+    const lines = splitParagraphs(chapter.text).map((p) => p.text.trim());
+    if (format === 'md') {
+      const [title, ...rest] = lines;
+      return [`## ${title}`, ...rest.map((line) => line.replace(/^([#>*+-]|\d+\.)/, '\\$1'))].join('\n\n');
+    }
+    return lines.join('\n\n');
+  });
+  const text =
+    format === 'md'
+      ? `# ${series.name}\n\n${body.join('\n\n---\n\n')}\n`
+      : `${series.name}\n\n\n${body.join('\n\n\n* * *\n\n\n')}\n`;
+  const filename = `${series.name} (${chapters.length} ตอน).${format}`;
+  res.set('Content-Type', `${format === 'md' ? 'text/markdown' : 'text/plain'}; charset=utf-8`);
+  res.set('Content-Disposition', `attachment; filename="export.${format}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+  return res.send(text);
 });
 
 router.put('/chapters/:id', (req, res) => {

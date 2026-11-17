@@ -238,6 +238,67 @@ test('แก้คำแปล: ทีละย่อหน้า → ป้า�
   assert.equal(r.data.titleTh, 'บทที่ 1: เริ่มใหม่');
 });
 
+test('ค้น-แทนที่ทุกตอน: dryRun นับ+ตัวอย่าง · ไม่แตะศัพท์ที่ยาวกว่า · บันทึกเป็นฉบับแก้ ย้อนได้', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Replace Story' });
+  await call('POST', `/series/${series.id}/glossary`, { source: 'Nightmare Spell', target: 'มนต์ฝันร้าย' });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, {
+    items: [{ text: 'Chapter 1\n\nSpell one.\n\nThe Nightmare Spell.' }, { text: 'Chapter 2\n\nNo match here.\n\nNone.' }],
+  });
+  const [first, second] = saved.added.map((c) => c.id);
+  await withFakeGemini('ตอน 1\n\nมนต์หนึ่ง มนต์สอง\n\nมนต์ฝันร้าย', async () => {
+    await readNdjson(`/chapters/${first}/translate/stream`);
+  });
+  await withFakeGemini('ตอน 2\n\nไม่มี\n\nไม่มีเลย', async () => {
+    await readNdjson(`/chapters/${second}/translate/stream`);
+  });
+
+  assert.equal((await call('POST', `/series/${series.id}/replace`, { from: 'มนต์', to: 'มนต์' })).status, 400);
+  assert.equal((await call('POST', `/series/${series.id}/replace`, { from: 'มนต์', to: 'a\nb' })).status, 400);
+
+  let r = await call('POST', `/series/${series.id}/replace`, { from: 'มนต์', to: 'คาถา', dryRun: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.total, 2);
+  assert.equal(r.data.applied, false);
+  assert.deepEqual(r.data.protectedTerms, ['มนต์ฝันร้าย']);
+  assert.equal(r.data.chapters.length, 1);
+  assert.deepEqual(r.data.chapters[0].examples[0], { before: '', after: 'หนึ่ง มนต์สอง' });
+  assert.equal((await call('GET', `/chapters/${first}`)).data.hasEdit, false);
+
+  r = await call('POST', `/series/${series.id}/replace`, { from: 'มนต์', to: 'คาถา' });
+  assert.equal(r.data.applied, true);
+  const chapter = (await call('GET', `/chapters/${first}`)).data;
+  assert.equal(chapter.text, 'ตอน 1\n\nคาถาหนึ่ง คาถาสอง\n\nมนต์ฝันร้าย');
+  assert.equal(chapter.aiTranslation, 'ตอน 1\n\nมนต์หนึ่ง มนต์สอง\n\nมนต์ฝันร้าย');
+  assert.equal((await call('GET', `/chapters/${second}`)).data.hasEdit, false);
+
+  // คำใหม่มีคำเดิมอยู่ข้างใน → ไม่แทนที่ซ้ำในจุดที่เป็นคำใหม่อยู่แล้ว
+  r = await call('POST', `/series/${series.id}/replace`, { from: 'คาถา', to: 'คาถาเวท', dryRun: true });
+  assert.equal(r.data.total, 2);
+  await call('POST', `/series/${series.id}/replace`, { from: 'คาถา', to: 'คาถาเวท' });
+  assert.equal((await call('POST', `/series/${series.id}/replace`, { from: 'คาถา', to: 'คาถาเวท', dryRun: true })).data.total, 0);
+});
+
+test('ส่งออกรวมเล่ม: txt/md เฉพาะตอนที่แปลแล้ว ใช้ฉบับแก้', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Export Story' });
+  assert.equal((await call('GET', `/series/${series.id}/export`)).status, 409);
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, {
+    items: [{ text: 'Chapter 1: A\n\nOne.' }, { text: 'Chapter 2: B\n\nTwo.' }],
+  });
+  const [first] = saved.added.map((c) => c.id);
+  await withFakeGemini('บทที่ 1: เอ\n\n- หนึ่ง', async () => {
+    await readNdjson(`/chapters/${first}/translate/stream`);
+  });
+  await call('PUT', `/chapters/${first}/paragraphs/1`, { text: '- หนึ่ง (แก้)' });
+
+  const txt = await fetch(`${base}/series/${series.id}/export?format=txt`);
+  assert.equal(txt.status, 200);
+  assert.match(txt.headers.get('content-disposition'), /attachment/);
+  assert.equal(await txt.text(), 'Export Story\n\n\nบทที่ 1: เอ\n\n- หนึ่ง (แก้)\n');
+
+  const md = await (await fetch(`${base}/series/${series.id}/export?format=md`)).text();
+  assert.equal(md, '# Export Story\n\n## บทที่ 1: เอ\n\n\\- หนึ่ง (แก้)\n');
+});
+
 test('คำเตือนย่อหน้าหาย: ฉบับแก้ครบ = หายเตือน · ทิ้งฉบับแก้ = กลับมาเตือน', async () => {
   const { data: series } = await call('POST', '/series', { name: 'Missing Fix Story' });
   const { data: saved } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: Gap\n\nOne.\n\nTwo.' }] });
