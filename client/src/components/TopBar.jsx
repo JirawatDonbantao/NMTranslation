@@ -11,10 +11,10 @@ function TopBar() {
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg/95 backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4">
+      <div className="mx-auto flex h-14 max-w-5xl items-center gap-1.5 px-4 sm:gap-2">
         <a href="#/" className="mr-auto flex min-h-11 items-center gap-2 font-semibold" aria-label="NMT หน้าห้องสมุด">
           <BookOpen size={22} strokeWidth={1.75} className="text-brand" aria-hidden="true" />
-          <span className="text-lg tracking-wide">NMT</span>
+          <span className={`text-lg tracking-wide ${translator ? 'hidden min-[400px]:inline' : ''}`}>NMT</span>
         </a>
 
         {translator && (
@@ -22,9 +22,13 @@ function TopBar() {
             <QuotaBadge />
             <a
               href="#/translate"
-              className="hidden min-h-9 items-center gap-1 rounded-md px-2 text-sm text-text-muted hover:bg-surface-2 hover:text-text sm:inline-flex"
+              aria-label="แปลด่วน"
+              title="แปลด่วน"
+              className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-sm text-text-muted hover:bg-surface-2 hover:text-text sm:px-2"
             >
-              <Zap size={16} strokeWidth={1.75} aria-hidden="true" /> แปลด่วน
+              <Zap size={16} strokeWidth={1.75} aria-hidden="true" />
+              {/* มือถือ: ไอคอนอย่างเดียว ให้แถบบนพอดีจอ */}
+              <span className="hidden sm:inline">แปลด่วน</span>
             </a>
           </>
         )}

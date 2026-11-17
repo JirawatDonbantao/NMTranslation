@@ -239,7 +239,7 @@ function SeriesPage({ seriesId, mode, route }) {
 
       {translator && (
         <section aria-label="ขั้นตอนนักแปล" className="space-y-3 rounded-xl border border-border bg-surface p-4">
-          <ol className="grid gap-2 text-sm sm:grid-cols-3">
+          <ol className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
             <li className="rounded-md bg-surface-2 p-2">
               <span className="font-medium">1. เพิ่มตอน</span> · มี {chapters.length} ตอน
             </li>
