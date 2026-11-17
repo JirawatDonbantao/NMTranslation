@@ -304,7 +304,7 @@ function Reader({ chapterId, mode }) {
           })}
 
           {translator && (chapter.model || chapter.leftovers?.length > 0 || !aligned) && (
-            <div className="mt-8 space-y-2 rounded-lg border border-translator/40 bg-translator-soft p-3 font-ui text-sm" style={{ lineHeight: 1.5 }}>
+            <div className="mt-8 space-y-2 rounded-lg border border-info/30 bg-info-soft p-3 font-ui text-sm" style={{ lineHeight: 1.5 }}>
               {chapter.model && <p>โมเดล: {chapter.model}</p>}
               {!aligned && (
                 <p>

@@ -17,9 +17,11 @@
   --color-brand-soft: var(--nmt-green-soft);
   --color-translator: var(--nmt-purple);
   --color-translator-soft: var(--nmt-purple-soft);
+  --color-info: var(--nmt-blue);
+  --color-info-soft: var(--nmt-blue-soft);
   --color-accent: var(--nmt-yellow);
   --color-accent-soft: var(--nmt-yellow-soft);
-  --color-on-accent: #141414;
+  --color-on-accent: #111110;
   --color-danger: var(--nmt-red);
   --color-danger-soft: var(--nmt-red-soft);
 
@@ -27,62 +29,78 @@
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-xl: 20px;
+
+  --shadow-lg: var(--nmt-shadow);
 }
 
+/* โทนสี 2c: ฐานจากไฟล์ที่วัฒน์ให้ (เขียว/ม่วงเข้มขึ้น ดูหรูขึ้น) + น้ำเงิน 1 สีสำหรับ "ข้อมูลระบบ"
+   หลัก: 60-30-10 (พื้นกลาง ~60 · ผิว/ขอบ ~30 · สีเน้น ~10) · สีละหนึ่งหน้าที่ (เขียว=นักอ่าน/สำเร็จ,
+   ม่วง=นักแปล/แก้ไข, น้ำเงิน=สถานะระบบ โควตา คิว กำลังแปล, เหลือง=เตือน, แดง=ลบ/ผิดพลาด)
+   ไม่ใช้ดำสนิท/ขาวสนิทคู่กัน · ตัวหนังสือทุกคู่ ≥ 4.5:1 (ตรวจแล้วทั้ง 3 ธีม) */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --nmt-bg: #FAFAF7;
+  --nmt-bg: #F9F9F6;
   --nmt-surface: #FFFFFF;
-  --nmt-surface-2: #F0F0EC;
-  --nmt-border: #E2E2DC;
-  --nmt-text: #141414;
-  --nmt-text-muted: #5E5E58;
-  --nmt-green: #1E7A5A;
-  --nmt-green-soft: #E3F3EC;
-  --nmt-purple: #6B4FC8;
-  --nmt-purple-soft: #EEEAFB;
-  --nmt-yellow: #F5C518;
-  --nmt-yellow-soft: #FFF4C7;
-  --nmt-red: #B4372C;
-  --nmt-red-soft: #FBE5E2;
+  --nmt-surface-2: #F1F0EC;
+  --nmt-border: #E4E2DB;
+  --nmt-text: #1A1A18;
+  --nmt-text-muted: #52514C;
+  --nmt-green: #135E46;
+  --nmt-green-soft: #E2F1EC;
+  --nmt-purple: #563BA8;
+  --nmt-purple-soft: #ECE7FA;
+  --nmt-blue: #1F5FAD;
+  --nmt-blue-soft: #E4EDF9;
+  --nmt-yellow: #E5B217;
+  --nmt-yellow-soft: #FDF3CE;
+  --nmt-red: #A32E24;
+  --nmt-red-soft: #FAE4E1;
+  --nmt-shadow: 0 1px 2px rgb(20 20 18 / 0.05), 0 4px 16px rgb(20 20 18 / 0.06);
 }
 
+/* มืด: พื้นเทาเข้ม #141416 (ไม่ดำสนิท ลดแสงฟุ้งรอบตัวหนังสือ) · สีเน้นเป็นโทนพาสเทลอ่อนลง */
 [data-theme="dark"] {
   color-scheme: dark;
-  --nmt-bg: #121212;
-  --nmt-surface: #1C1C1E;
-  --nmt-surface-2: #262628;
-  --nmt-border: #3A3A3D;
-  --nmt-text: #EDEDEA;
-  --nmt-text-muted: #A6A6A0;
-  --nmt-green: #5FD0A0;
-  --nmt-green-soft: #173A2E;
-  --nmt-purple: #B9A6F6;
-  --nmt-purple-soft: #2C2546;
-  --nmt-yellow: #F5D45A;
-  --nmt-yellow-soft: #3A3216;
-  --nmt-red: #F2A097;
-  --nmt-red-soft: #3E201D;
+  --nmt-bg: #141416;
+  --nmt-surface: #1C1C1F;
+  --nmt-surface-2: #252529;
+  --nmt-border: #313136;
+  --nmt-text: #ECEBE6;
+  --nmt-text-muted: #A3A29C;
+  --nmt-green: #4CC396;
+  --nmt-green-soft: #133327;
+  --nmt-purple: #A994F0;
+  --nmt-purple-soft: #251E3D;
+  --nmt-blue: #7DB0F2;
+  --nmt-blue-soft: #15253B;
+  --nmt-yellow: #ECC846;
+  --nmt-yellow-soft: #332B12;
+  --nmt-red: #EC948B;
+  --nmt-red-soft: #381B18;
+  --nmt-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.35);
 }
 
 /* ธีมที่ 3 "กระดาษ" — ใช้เฉพาะในห้องอ่าน */
 [data-theme="paper"] {
   color-scheme: light;
-  --nmt-bg: #F4ECD8;
-  --nmt-surface: #EFE5CE;
-  --nmt-surface-2: #E6DAC0;
-  --nmt-border: #D5C7A9;
-  --nmt-text: #3A2E1F;
-  --nmt-text-muted: #665741;
-  --nmt-green: #1E7A5A;
-  --nmt-green-soft: #DFECE0;
-  --nmt-purple: #6B4FC8;
-  --nmt-purple-soft: #E6DFF0;
-  --nmt-yellow: #F5C518;
-  --nmt-yellow-soft: #F7E8B4;
-  --nmt-red: #B4372C;
-  --nmt-red-soft: #F2D7CE;
+  --nmt-bg: #F5EFE2;
+  --nmt-surface: #EDE4D3;
+  --nmt-surface-2: #E3D8C3;
+  --nmt-border: #D8CCB5;
+  --nmt-text: #2B2118;
+  --nmt-text-muted: #5C4D3C;
+  --nmt-green: #135E46;
+  --nmt-green-soft: #DCEADF;
+  --nmt-purple: #563BA8;
+  --nmt-purple-soft: #E4DDF2;
+  --nmt-blue: #1F5FAD;
+  --nmt-blue-soft: #DCE5EE;
+  --nmt-yellow: #E5B217;
+  --nmt-yellow-soft: #F6E6AE;
+  --nmt-red: #A32E24;
+  --nmt-red-soft: #F0D5CE;
+  --nmt-shadow: 0 1px 2px rgb(43 33 24 / 0.06), 0 4px 16px rgb(43 33 24 / 0.08);
 }
 
 html {

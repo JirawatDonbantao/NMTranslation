@@ -47,10 +47,10 @@ function QueuePanel({ status, chapters, onCancel, onDismiss }) {
   return (
     <div
       role="status"
-      className="sticky top-16 z-10 space-y-2 rounded-lg border border-translator/40 bg-translator-soft p-3 text-sm"
+      className="sticky top-16 z-10 space-y-2 rounded-lg border border-info/30 bg-info-soft p-3 text-sm"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Icon size={18} className={`text-translator ${Icon === Loader2 ? 'animate-spin' : ''}`} aria-hidden="true" />
+        <Icon size={18} className={`text-info ${Icon === Loader2 ? 'animate-spin' : ''}`} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="font-medium">
             <Layers size={14} className="mr-1 inline" aria-hidden="true" />
@@ -71,7 +71,7 @@ function QueuePanel({ status, chapters, onCancel, onDismiss }) {
         </Button>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-surface" aria-hidden="true">
-        <div className="h-full bg-translator transition-[width]" style={{ width: `${percent}%` }} />
+        <div className="h-full bg-info transition-[width]" style={{ width: `${percent}%` }} />
       </div>
     </div>
   )

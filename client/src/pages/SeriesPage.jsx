@@ -291,9 +291,9 @@ function SeriesPage({ seriesId, mode, route }) {
       {running && (
         <div
           role="status"
-          className="sticky top-16 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-translator/40 bg-translator-soft p-3 text-sm"
+          className="sticky top-16 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-info/30 bg-info-soft p-3 text-sm"
         >
-          <Loader2 size={18} className="animate-spin text-translator" aria-hidden="true" />
+          <Loader2 size={18} className="animate-spin text-info" aria-hidden="true" />
           <span className="min-w-0 flex-1">
             กำลังแปล {shortLabel(runningChapter)}
             {running.ids.length > 1 && ` (${running.index + 1}/${running.ids.length})`} · {elapsed} วิ ·{' '}
