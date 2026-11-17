@@ -4,14 +4,7 @@ import { Button, Notice } from './ui'
 import { timeTH } from '../lib/quota'
 import { useElapsed } from '../lib/useTranslateRunner'
 
-const rangeText = (chapters, ids) => {
-  const positions = ids
-    .map((id) => chapters.find((c) => c.id === id)?.position)
-    .filter((p) => p !== undefined)
-    .sort((a, b) => a - b)
-  if (!positions.length) return ''
-  return positions.length === 1 ? `ตอนที่ ${positions[0]}` : `ตอนที่ ${positions[0]}–${positions[positions.length - 1]}`
-}
+import { rangeLabel as rangeText } from '../lib/chapters'
 
 function QueuePanel({ status, chapters, onCancel, onDismiss }) {
   const elapsed = useElapsed(status.current?.startedAt)

@@ -1,17 +1,27 @@
 // ตอนของแต่ละเรื่อง (ตาราง chapters)
 const db = require('./database');
-const { translatedTitleOf } = require('../utils/chapters');
+const { translatedTitleOf, normalizeTranslatedHeading } = require('../utils/chapters');
+const { parseHeading, formatSourceTitle, formatThaiTitle } = require('../utils/chapterTitle');
 const { splitParagraphs } = require('../utils/paragraphs');
 
 // คอลัมน์สำหรับรายการตอน (ไม่ดึงข้อความยาว)
-const LIST_COLUMNS = `id, series_id AS seriesId, position, title, title_th AS titleTh, status, error, model,
+const LIST_COLUMNS = `id, series_id AS seriesId, position, number, title, title_th AS titleTh, title_custom AS titleCustom, status, error, model,
   translated_at AS translatedAt, read_at AS readAt, created_at AS createdAt,
   (ai_translation IS NOT NULL) AS hasTranslation, (edited_translation IS NOT NULL) AS hasEdit,
   LENGTH(source_text) AS sourceLength,
   (SELECT COUNT(*) FROM chapter_flags f WHERE f.chapter_id = chapters.id AND f.resolved_at IS NULL) AS flagCount`;
 
+// name / nameTh = ชื่อตอนแบบไม่มี "Chapter N:" / "บทที่ N:" นำหน้า (ใช้ในช่องแก้ชื่อ)
+const nameOf = (title) => (title ? (parseHeading(title)?.name ?? title) : '');
 const toListItem = (row) =>
-  row && { ...row, hasTranslation: Boolean(row.hasTranslation), hasEdit: Boolean(row.hasEdit) };
+  row && {
+    ...row,
+    hasTranslation: Boolean(row.hasTranslation),
+    hasEdit: Boolean(row.hasEdit),
+    titleCustom: Boolean(row.titleCustom),
+    name: nameOf(row.title),
+    nameTh: nameOf(row.titleTh),
+  };
 
 function listChapters(seriesId) {
   return db
@@ -69,8 +79,8 @@ const nextPosition = (seriesId) =>
   (db.prepare('SELECT MAX(position) AS max FROM chapters WHERE series_id = ?').get(seriesId).max ?? 0) + 1;
 
 const insertStatement = db.prepare(
-  `INSERT INTO chapters (series_id, position, title, source_text, source_hash, status, created_at)
-   VALUES (?, ?, ?, ?, ?, 'draft', ?)`
+  `INSERT INTO chapters (series_id, position, number, title, source_text, source_hash, status, created_at)
+   VALUES (?, ?, ?, ?, ?, ?, 'draft', ?)`
 );
 
 // เพิ่มหลายตอนต่อท้ายเรื่อง ตอนที่ต้นฉบับซ้ำของเดิมจะถูกข้าม
@@ -87,7 +97,7 @@ const addChaptersTx = db.transaction((seriesId, chapters) => {
       continue;
     }
     seen.add(chapter.hash);
-    const info = insertStatement.run(seriesId, position, chapter.title, chapter.text, chapter.hash, Date.now());
+    const info = insertStatement.run(seriesId, position, chapter.number ?? null, chapter.title, chapter.text, chapter.hash, Date.now());
     position += 1;
     added.push(toListItem(db.prepare(`SELECT ${LIST_COLUMNS} FROM chapters WHERE id = ?`).get(info.lastInsertRowid)));
   }
@@ -105,12 +115,35 @@ function ensureChapter(seriesId, chapter) {
   return addChapters(seriesId, [chapter]).added[0]?.id ?? null;
 }
 
-function updateChapter(id, { title, position }) {
-  db.prepare('UPDATE chapters SET title = COALESCE(?, title), position = COALESCE(?, position) WHERE id = ?').run(
-    title ?? null,
-    position ?? null,
-    id
-  );
+// แก้ข้อมูลตอน · ส่งเฉพาะช่องที่จะแก้
+//   title: ชื่อต้นฉบับเต็ม (แบบเดิม) · position: ลำดับ
+//   number (จำนวนเต็ม ≥ 0 หรือ null = ตอนนำ), name (ชื่ออังกฤษไม่มี "Chapter N:"), nameTh (ชื่อไทยไม่มี "บทที่ N:")
+//   → ระบบประกอบเป็น "Chapter N: name" / "บทที่ N: nameTh" ให้ · nameTh = '' คือเลิกตั้งเอง กลับไปใช้ชื่อจากคำแปล
+function updateChapter(id, { title, position, number, name, nameTh }) {
+  const row = db
+    .prepare(
+      `SELECT number, title, title_th AS titleTh, title_custom AS custom, source_text AS source,
+         COALESCE(edited_translation, ai_translation) AS shown FROM chapters WHERE id = ?`
+    )
+    .get(id);
+  if (!row) return null;
+  const nextNumber = number !== undefined ? number : row.number;
+  let nextTitle = title ?? row.title;
+  if (name !== undefined || number !== undefined) nextTitle = formatSourceTitle(nextNumber, name ?? nameOf(row.title)) || row.title;
+  let nextTh = row.titleTh;
+  let custom = row.custom;
+  if (nameTh !== undefined && nameTh.trim()) {
+    nextTh = formatThaiTitle(nextNumber, nameTh);
+    custom = 1;
+  } else if (nameTh !== undefined) {
+    custom = 0;
+    nextTh = row.shown ? translatedTitleOf(row.source, row.shown, nextNumber) : null;
+  } else if (number !== undefined && row.titleTh) {
+    nextTh = formatThaiTitle(nextNumber, nameOf(row.titleTh));
+  }
+  db.prepare(
+    'UPDATE chapters SET title = ?, number = ?, title_th = ?, title_custom = ?, position = COALESCE(?, position) WHERE id = ?'
+  ).run(nextTitle, nextNumber ?? null, nextTh ?? null, custom, position ?? null, id);
   return getChapter(id);
 }
 
@@ -127,19 +160,28 @@ function paragraphWarning(source, translation) {
   return `ย่อหน้าหาย ${sourceCount - translationCount} ย่อหน้า (ต้นฉบับ ${sourceCount} → คำแปล ${translationCount}) ควรกดแปลใหม่`;
 }
 
-function saveTranslation(id, translation, model) {
-  const source = db.prepare('SELECT source_text AS text FROM chapters WHERE id = ?').get(id)?.text ?? '';
+// บรรทัดหัวตอนของคำแปลถูกจัดเป็น "บทที่ N: ชื่อ" ก่อนเก็บ · ชื่อไทยที่ผู้ใช้ตั้งเอง (title_custom) ไม่ถูกทับ
+function saveTranslation(id, raw, model) {
+  const row = db
+    .prepare('SELECT source_text AS text, number, title_th AS titleTh, title_custom AS custom FROM chapters WHERE id = ?')
+    .get(id);
+  const source = row?.text ?? '';
+  const translation = normalizeTranslatedHeading(source, raw, row?.number ?? null);
+  const titleTh = row?.custom ? row.titleTh : translatedTitleOf(source, translation, row?.number ?? null);
   db.prepare(
     `UPDATE chapters SET status = 'done', error = ?, ai_translation = ?, model = ?, translated_at = ?,
        title_th = ?, queued_at = NULL WHERE id = ?`
-  ).run(paragraphWarning(source, translation), translation, model ?? null, Date.now(), translatedTitleOf(source, translation), id);
+  ).run(paragraphWarning(source, translation), translation, model ?? null, Date.now(), titleTh, id);
 }
 
 // ฉบับที่ผู้ใช้แก้ (null = ทิ้งฉบับแก้ กลับไปใช้ฉบับ AI) · ฉบับ AI ไม่ถูกแตะ
 // ชื่อตอนภาษาไทยคิดใหม่จากฉบับที่ใช้แสดง · ถ้าฉบับแก้เหมือนฉบับ AI ทุกตัวอักษร เก็บเป็น null (ไม่นับว่าแก้)
 function saveEdited(id, text) {
   const row = db
-    .prepare('SELECT source_text AS source, ai_translation AS ai, status, error FROM chapters WHERE id = ?')
+    .prepare(
+      `SELECT source_text AS source, ai_translation AS ai, status, error, number, title_th AS titleTh,
+         title_custom AS custom FROM chapters WHERE id = ?`
+    )
     .get(id);
   if (!row) return null;
   const edited = text === null || text === row.ai ? null : text;
@@ -149,7 +191,7 @@ function saveEdited(id, text) {
   const error = row.status === 'done' && isWarning && shown ? paragraphWarning(row.source, shown) : row.error;
   db.prepare('UPDATE chapters SET edited_translation = ?, title_th = ?, error = ? WHERE id = ?').run(
     edited,
-    shown ? translatedTitleOf(row.source, shown) : null,
+    row.custom ? row.titleTh : shown ? translatedTitleOf(row.source, shown, row.number ?? null) : null,
     error,
     id
   );

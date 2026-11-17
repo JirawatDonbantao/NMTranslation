@@ -1,9 +1,10 @@
 // 05 โต๊ะนักแปล (คอม): ซ้าย = รายการตอน · กลาง = ต้นฉบับคู่คำแปลทีละย่อหน้า คลิกแก้ได้ · ขวา = ศัพท์ในตอน + จุดที่ต้องตรวจ + ข้อมูลโมเดล
 // จอแคบกว่า 1024px: ซ่อนคอลัมน์ซ้าย/ขวา แสดงป้ายแนะนำให้ใช้คอม หรือแก้รายย่อหน้าในห้องอ่านแทน
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Monitor, RotateCcw } from 'lucide-react'
+import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Monitor, Pencil, RotateCcw } from 'lucide-react'
 import { apiRequest } from '../api'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
+import ChapterTitleEditor from '../components/ChapterTitleEditor'
 import { Button, Notice, Spinner } from '../components/ui'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
@@ -52,6 +53,7 @@ function Desk({ seriesId, route }) {
   const [chapters, setChapters] = useState(null)
   const [entries, setEntries] = useState([])
   const [chapter, setChapter] = useState(null)
+  const [editingTitle, setEditingTitle] = useState(false) // เปิดฟอร์มแก้ชื่อตอนอยู่ไหม
   const [editing, setEditing] = useState(null) // เลขย่อหน้าที่กำลังแก้
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -198,6 +200,9 @@ function Desk({ seriesId, route }) {
           <>
             <header className="sticky top-0 z-10 -mx-4 mb-3 flex flex-wrap items-center gap-2 border-b border-border bg-bg/95 px-4 py-3 backdrop-blur">
               <h1 className="mr-auto min-w-0 truncate text-lg font-semibold">{chapterLabel(chapter)}</h1>
+              <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditingTitle(!editingTitle)} aria-expanded={editingTitle}>
+                แก้ชื่อ
+              </Button>
               {chapter.hasTranslation && (
                 <Button size="sm" icon={BookOpen} onClick={() => navigate(`/read/${chapter.id}`)}>
                   ห้องอ่าน
@@ -209,6 +214,20 @@ function Desk({ seriesId, route }) {
                 </Button>
               )}
             </header>
+            {editingTitle && (
+              <div className="mb-3">
+                <ChapterTitleEditor
+                  key={chapter.id}
+                  chapter={chapter}
+                  onCancel={() => setEditingTitle(false)}
+                  onSaved={(saved) => {
+                    setChapter((c) => ({ ...c, ...saved }))
+                    setChapters((list) => list.map((c) => (c.id === saved.id ? { ...c, ...saved } : c)))
+                    setEditingTitle(false)
+                  }}
+                />
+              </div>
+            )}
 
             {!chapter.hasTranslation ? (
               <p className="py-10 text-center text-text-muted">

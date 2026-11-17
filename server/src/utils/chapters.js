@@ -1,5 +1,6 @@
 // แยกข้อความ/ไฟล์ที่ผู้ใช้วาง เป็นตอนๆ (ไม่แตะฐานข้อมูล ทดสอบแบบ offline ได้)
 const crypto = require('crypto');
+const { parseHeading, formatSourceTitle, thaiTitleFromLine, stripExtension } = require('./chapterTitle');
 
 // บรรทัดหัวตอนที่ใช้ตัดข้อความยาว: Chapter 12 / Ch. 12 / Episode 3 / บทที่ 4 / บท 4 / ตอนที่ 5 / Prologue / Epilogue
 const CHAPTER_HEADING =
@@ -27,17 +28,52 @@ function titleOf(text, fallbackName = '') {
   return (name || line).slice(0, MAX_TITLE);
 }
 
-// ชื่อตอนภาษาไทย = บรรทัดแรกของคำแปล เมื่อบรรทัดแรกของต้นฉบับเป็นหัวตอน (ไม่งั้น null = ใช้ชื่อเดิม)
-const firstLine = (text) =>
-  normalizeNewlines(text)
-    .split('\n')
-    .find((line) => line.trim())
-    ?.trim() ?? '';
-function translatedTitleOf(sourceText, translation) {
+// เลขบท + ชื่อ ของตอนหนึ่ง (จากหัวตอนบรรทัดแรก หรือชื่อไฟล์) → ชื่อแบบเดียวกันทั้งเรื่อง "Chapter N: ชื่อ"
+// ตอนที่ไม่มีเลข/เลข 0 = ตอนนำ ใช้ชื่ออย่างเดียว
+function chapterInfoOf(text, fileName = '') {
+  const first = firstLine(text);
+  const file = parseHeading(stripExtension(fileName), { allowBareNumber: true });
+  const fileLabel = file?.name || stripExtension(fileName).trim();
+  const heading = parseHeading(first);
+  let number = null;
+  let name;
+  if (heading) {
+    number = heading.number;
+    // หัวตอนไม่มีชื่อ ("Chapter 1") → ใช้ชื่อจากชื่อไฟล์ (ไฟล์ "1.txt" ไม่มีชื่อ = ไม่ใส่ชื่อ)
+    name = heading.name || (file ? file.name : fileLabel);
+  } else if (first && looksLikeTitle(first)) {
+    number = file?.number ?? null;
+    name = first;
+  } else {
+    number = file?.number ?? null;
+    name = fileLabel || first;
+  }
+  return { number, title: formatSourceTitle(number, name) || first.slice(0, MAX_TITLE) };
+}
+
+// ชื่อตอนภาษาไทย = บรรทัดแรกของคำแปล จัดเป็น "บทที่ N: ชื่อ" เมื่อบรรทัดแรกของต้นฉบับเป็นหัวตอน (ไม่งั้น null = ใช้ชื่อเดิม)
+// number = เลขบทของตอน (ไม่ส่ง = อ่านจากหัวตอนต้นฉบับ)
+function firstLine(text) {
+  return (
+    normalizeNewlines(text ?? '')
+      .split('\n')
+      .find((line) => line.trim())
+      ?.trim() ?? ''
+  );
+}
+function translatedTitleOf(sourceText, translation, number) {
   const source = firstLine(sourceText);
   const thai = firstLine(translation);
   if (!source || !thai || !looksLikeTitle(source) || !looksLikeTitle(thai)) return null;
-  return thai.slice(0, MAX_TITLE);
+  const n = number !== undefined ? number : (parseHeading(source)?.number ?? null);
+  return thaiTitleFromLine(thai, n) || null;
+}
+
+// บรรทัดหัวตอนของคำแปลให้ตรงกับชื่อไทยแบบเดียวกันทั้งเรื่อง ("บท 2: X" / "ตอนที่ 7 - 7: X" → "บทที่ 2: X")
+function normalizeTranslatedHeading(sourceText, translation, number) {
+  const title = translatedTitleOf(sourceText, translation, number);
+  if (!title) return translation;
+  return translation.replace(firstLine(translation), title);
 }
 
 // เลขตอนจากชื่อ (ใช้เรียงไฟล์หลายไฟล์) "Chapter1 Nightmare" → 1, "2 Slave Caravan" → 2, "บท 3: ..." → 3
@@ -79,11 +115,11 @@ function splitItems(items) {
   for (const file of numbered) {
     const parts = splitText(file.text);
     for (const part of parts) {
-      const title = titleOf(part, parts.length === 1 ? file.name : '');
+      const { title, number } = chapterInfoOf(part, parts.length === 1 ? file.name : '');
       chapters.push({
         title,
         text: part,
-        number: chapterNumberOf(title, parts.length === 1 ? file.name : ''),
+        number,
         words: countWords(part),
         hash: hashSource(part),
       });
@@ -92,4 +128,15 @@ function splitItems(items) {
   return chapters;
 }
 
-module.exports = { CHAPTER_HEADING, splitText, splitItems, titleOf, translatedTitleOf, chapterNumberOf, countWords, hashSource };
+module.exports = {
+  CHAPTER_HEADING,
+  splitText,
+  splitItems,
+  titleOf,
+  chapterInfoOf,
+  translatedTitleOf,
+  normalizeTranslatedHeading,
+  chapterNumberOf,
+  countWords,
+  hashSource,
+};

@@ -267,8 +267,9 @@ test('ค้น-แทนที่ทุกตอน: dryRun นับ+ตัว
   r = await call('POST', `/series/${series.id}/replace`, { from: 'มนต์', to: 'คาถา' });
   assert.equal(r.data.applied, true);
   const chapter = (await call('GET', `/chapters/${first}`)).data;
-  assert.equal(chapter.text, 'ตอน 1\n\nคาถาหนึ่ง คาถาสอง\n\nมนต์ฝันร้าย');
-  assert.equal(chapter.aiTranslation, 'ตอน 1\n\nมนต์หนึ่ง มนต์สอง\n\nมนต์ฝันร้าย');
+  // หัวตอนของคำแปลถูกจัดเป็น "บทที่ N" ตอนบันทึก
+  assert.equal(chapter.text, 'บทที่ 1\n\nคาถาหนึ่ง คาถาสอง\n\nมนต์ฝันร้าย');
+  assert.equal(chapter.aiTranslation, 'บทที่ 1\n\nมนต์หนึ่ง มนต์สอง\n\nมนต์ฝันร้าย');
   assert.equal((await call('GET', `/chapters/${second}`)).data.hasEdit, false);
 
   // คำใหม่มีคำเดิมอยู่ข้างใน → ไม่แทนที่ซ้ำในจุดที่เป็นคำใหม่อยู่แล้ว
@@ -380,6 +381,42 @@ test('แก้ชื่อ/ลำดับตอน · ลบเรื่อง
   assert.equal((await call('PUT', `/chapters/${id}`, { position: 1.5 })).status, 400);
   assert.equal((await call('DELETE', `/series/${series.id}`)).status, 204);
   assert.equal((await call('GET', `/chapters/${id}`)).status, 404);
+});
+
+test('แก้เลขบท/ชื่อต้นฉบับ/ชื่อไทย → ประกอบเป็น "Chapter N:" / "บทที่ N:" · ชื่อไทยที่ตั้งเองไม่ถูกแปลใหม่ทับ', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Title Story' });
+  const { data: saved } = await call('POST', `/series/${series.id}/chapters`, {
+    items: [{ name: '7Three Slaves and a Hero.txt', text: 'Chapter 7 - 7: Three Slaves and a Hero\n\nRoll!' }],
+  });
+  const id = saved.added[0].id;
+  assert.deepEqual([saved.added[0].number, saved.added[0].title, saved.added[0].name], [7, 'Chapter 7: Three Slaves and a Hero', 'Three Slaves and a Hero']);
+
+  await withFakeGemini('ตอนที่ 7 - 7: ทาสสามคนกับหนึ่งฮีโร่\n\nเลื่อนไปสิวะ!', async () => {
+    await readNdjson(`/chapters/${id}/translate/stream`);
+  });
+  let chapter = (await call('GET', `/chapters/${id}`)).data;
+  assert.equal(chapter.titleTh, 'บทที่ 7: ทาสสามคนกับหนึ่งฮีโร่');
+  assert.equal(chapter.aiTranslation.split('\n')[0], 'บทที่ 7: ทาสสามคนกับหนึ่งฮีโร่');
+  assert.equal(chapter.nameTh, 'ทาสสามคนกับหนึ่งฮีโร่');
+
+  chapter = (await call('PUT', `/chapters/${id}`, { nameTh: 'ทาสสามกับหนึ่งวีรบุรุษ' })).data;
+  assert.deepEqual([chapter.titleTh, chapter.titleCustom], ['บทที่ 7: ทาสสามกับหนึ่งวีรบุรุษ', true]);
+  // แปลใหม่ → ชื่อที่ตั้งเองยังอยู่
+  await withFakeGemini('บทที่ 7: อีกชื่อ\n\nเลื่อนไป!', async () => {
+    await readNdjson(`/chapters/${id}/translate/stream?force=1`);
+  });
+  assert.equal((await call('GET', `/chapters/${id}`)).data.titleTh, 'บทที่ 7: ทาสสามกับหนึ่งวีรบุรุษ');
+
+  // เปลี่ยนเลขบท → ทั้งสองภาษาเปลี่ยนตาม · เว้นว่าง = ตอนนำ
+  chapter = (await call('PUT', `/chapters/${id}`, { number: 8 })).data;
+  assert.deepEqual([chapter.number, chapter.title, chapter.titleTh], [8, 'Chapter 8: Three Slaves and a Hero', 'บทที่ 8: ทาสสามกับหนึ่งวีรบุรุษ']);
+  chapter = (await call('PUT', `/chapters/${id}`, { number: null, name: 'Interlude' })).data;
+  assert.deepEqual([chapter.number, chapter.title, chapter.titleTh], [null, 'Interlude', 'ทาสสามกับหนึ่งวีรบุรุษ']);
+  // ชื่อไทยว่าง = กลับไปใช้ชื่อจากคำแปล
+  chapter = (await call('PUT', `/chapters/${id}`, { number: 7, nameTh: '' })).data;
+  assert.deepEqual([chapter.titleTh, chapter.titleCustom], ['บทที่ 7: อีกชื่อ', false]);
+  assert.equal((await call('PUT', `/chapters/${id}`, { number: -1 })).status, 400);
+  assert.equal((await call('PUT', `/chapters/${id}`, { number: 2.5 })).status, 400);
 });
 
 test('แปลด่วนจากหน้าแปลที่เลือกเรื่องไว้ = เก็บเป็นตอนให้ด้วย (ต้นฉบับซ้ำไม่สร้างตอนใหม่)', async () => {

@@ -159,6 +159,21 @@ db.exec(`
 // เก็บใน DB → ปิดเปิด server แล้วคิวยังอยู่ ทำต่อเอง
 if (!chapterColumns.includes('queued_at')) db.exec('ALTER TABLE chapters ADD COLUMN queued_at INTEGER');
 
+// เลขบท (2c): null/0 = ตอนนำ ไม่นับเป็นบท · title_custom = 1 คือผู้ใช้ตั้งชื่อไทยเอง (แปลใหม่/แก้คำแปลแล้วไม่ทับ)
+// ตอนเดิมที่ยังไม่มีเลข เติมจากหัวตอนในชื่อ ("Chapter 1: …", "บท 2: …")
+if (!chapterColumns.includes('number')) {
+  const { parseHeading } = require('../utils/chapterTitle');
+  db.exec('ALTER TABLE chapters ADD COLUMN number INTEGER');
+  const setNumber = db.prepare('UPDATE chapters SET number = ? WHERE id = ?');
+  for (const row of db.prepare('SELECT id, title FROM chapters').all()) {
+    const parsed = parseHeading(row.title);
+    if (parsed) setNumber.run(parsed.number, row.id);
+  }
+}
+if (!chapterColumns.includes('title_custom')) {
+  db.exec('ALTER TABLE chapters ADD COLUMN title_custom INTEGER NOT NULL DEFAULT 0');
+}
+
 // server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า (ตอนที่อยู่ในคิว = กลับเข้าคิว)
 db.exec(`
   UPDATE chapters SET status = CASE

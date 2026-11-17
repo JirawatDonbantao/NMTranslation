@@ -24,11 +24,14 @@ import { timeTH } from '../lib/quota'
 import { useQueue } from '../lib/useQueue'
 import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { attemptText } from '../lib/attempt'
+import { hasNumber, shortLabel } from '../lib/chapters'
+import ChapterTitleEditor from '../components/ChapterTitleEditor'
 
 // 02 หน้าเรื่อง: นักอ่าน = ปุ่มอ่านต่อ + ตอนที่พร้อมอ่าน · นักแปล = ทุกตอน + สั่งแปล + จัดการเรื่อง
 function SeriesPage({ seriesId, mode, route }) {
   const [series, setSeries] = useState(null)
   const [chapters, setChapters] = useState(null)
+  const [editingId, setEditingId] = useState(null) // ตอนที่กำลังแก้ชื่อ
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(null) // ฟอร์มแก้เรื่อง หรือ null
   const translator = mode === 'translator'
@@ -272,7 +275,7 @@ function SeriesPage({ seriesId, mode, route }) {
         >
           <Loader2 size={18} className="animate-spin text-translator" aria-hidden="true" />
           <span className="min-w-0 flex-1">
-            กำลังแปล {runningChapter ? `ตอนที่ ${runningChapter.position}` : ''}
+            กำลังแปล {shortLabel(runningChapter)}
             {running.ids.length > 1 && ` (${running.index + 1}/${running.ids.length})`} · {elapsed} วิ ·{' '}
             {running.chars.toLocaleString('th-TH')} ตัวอักษร
             {running.attempt && <span className="block text-xs">{attemptText(running.attempt)}</span>}
@@ -321,6 +324,22 @@ function SeriesPage({ seriesId, mode, route }) {
             {visible.map((chapter) => {
               const isRunning = running?.chapterId === chapter.id
               const shown = isRunning ? { ...chapter, status: 'translating' } : chapter
+              // โหมดนักแปล: ตอนที่แก้แล้วย่อมแปลแล้ว → แสดงแค่ป้าย "แก้แล้ว" ไม่ซ้อน "แปลแล้ว"
+              const showStatus = !(translator && chapter.hasEdit && shown.status === 'done' && !chapter.error)
+              if (editingId === chapter.id) {
+                return (
+                  <li key={chapter.id} className="p-2">
+                    <ChapterTitleEditor
+                      chapter={chapter}
+                      onCancel={() => setEditingId(null)}
+                      onSaved={(saved) => {
+                        setChapters((list) => list.map((c) => (c.id === saved.id ? { ...c, ...saved } : c)))
+                        setEditingId(null)
+                      }}
+                    />
+                  </li>
+                )
+              }
               return (
                 <li key={chapter.id} className="flex items-center gap-2 px-3 py-1">
                   <a
@@ -328,15 +347,20 @@ function SeriesPage({ seriesId, mode, route }) {
                     aria-disabled={!chapter.hasTranslation}
                     className={`flex min-h-12 min-w-0 flex-1 items-center gap-3 ${chapter.hasTranslation ? 'hover:text-brand' : 'cursor-default'}`}
                   >
-                    <span className="w-8 shrink-0 text-right text-sm text-text-muted tabular-nums">{chapter.position}</span>
+                    {/* เลขบทจริง (ตอนนำไม่มีเลข) แทนลำดับแถว */}
+                    <span className="w-8 shrink-0 text-right text-sm text-text-muted tabular-nums">
+                      {hasNumber(chapter) ? chapter.number : ''}
+                    </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate">{chapter.titleTh ?? chapter.title}</span>
+                      <span className="line-clamp-2 sm:line-clamp-1">{chapter.titleTh ?? chapter.title}</span>
                       {translator && chapter.titleTh && (
                         <span className="block truncate text-xs text-text-muted">{chapter.title}</span>
                       )}
-                      <span className="block sm:hidden">
-                        <ChapterStatus chapter={shown} mode={mode} />
-                      </span>
+                      {showStatus && (
+                        <span className="block sm:hidden">
+                          <ChapterStatus chapter={shown} mode={mode} />
+                        </span>
+                      )}
                       {translator && chapter.error && ['failed', 'done'].includes(chapter.status) && (
                         <span className="block truncate text-xs text-danger">{chapter.error}</span>
                       )}
@@ -351,12 +375,20 @@ function SeriesPage({ seriesId, mode, route }) {
                         </span>
                       )}
                     </span>
-                    <span className="hidden sm:inline">
-                      <ChapterStatus chapter={shown} mode={mode} />
-                    </span>
+                    {showStatus && (
+                      <span className="hidden sm:inline">
+                        <ChapterStatus chapter={shown} mode={mode} />
+                      </span>
+                    )}
                   </a>
                   {translator && (
                     <div className="flex shrink-0">
+                      <IconButton
+                        label={`แก้ชื่อ ${chapter.titleTh ?? chapter.title}`}
+                        icon={Pencil}
+                        className="text-text-muted"
+                        onClick={() => setEditingId(chapter.id)}
+                      />
                       <IconButton
                         label={chapter.hasTranslation ? `แปลใหม่ ${chapter.title}` : `แปล ${chapter.title}`}
                         icon={chapter.hasTranslation ? RotateCcw : Sparkles}

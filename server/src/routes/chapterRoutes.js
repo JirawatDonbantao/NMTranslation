@@ -254,7 +254,29 @@ router.put('/chapters/:id', (req, res) => {
   if (title === '') return res.status(400).json({ error: 'ชื่อตอนห้ามว่าง' });
   const position = req.body?.position !== undefined ? Number(req.body.position) : undefined;
   if (position !== undefined && !Number.isInteger(position)) return res.status(400).json({ error: 'ลำดับตอนต้องเป็นจำนวนเต็ม' });
-  return res.json(chapterRepo.updateChapter(id, { title, position }));
+  // เลขบท: จำนวนเต็ม 0–100000 หรือ null (= ตอนนำ ไม่มีเลข)
+  let number;
+  if (req.body?.number !== undefined) {
+    number = req.body.number === null || req.body.number === '' ? null : Number(req.body.number);
+    if (number !== null && (!Number.isInteger(number) || number < 0 || number > 100000)) {
+      return res.status(400).json({ error: 'เลขบทต้องเป็นจำนวนเต็ม 0 ขึ้นไป (เว้นว่าง = ตอนนำ)' });
+    }
+  }
+  const text = (value, label) => {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string' || value.length > 200) throw Object.assign(new Error(`${label}ต้องเป็นข้อความไม่เกิน 200 ตัว`), { status: 400 });
+    return value.trim();
+  };
+  let name;
+  let nameTh;
+  try {
+    name = text(req.body?.name, 'ชื่อต้นฉบับ');
+    nameTh = text(req.body?.nameTh, 'ชื่อไทย');
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+  if (name === '' && (number ?? null) === null) return res.status(400).json({ error: 'ตอนนำต้องมีชื่อต้นฉบับ' });
+  return res.json(chapterRepo.updateChapter(id, { title, position, number, name: name || undefined, nameTh }));
 });
 
 router.delete('/chapters/:id', (req, res) => {
