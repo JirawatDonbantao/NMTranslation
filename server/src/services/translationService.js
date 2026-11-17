@@ -97,12 +97,9 @@ async function translateChapter(input, onChunk, signal) {
   const result = buildResult(text, rawTranslation, false, context.glossaryEntries, [], usedModel);
 
   if (series) {
-    // ชั้นที่ 2: ศัพท์ "ทดลอง" ที่บทนี้ใช้ตรงตาม Glossary (บทใหม่ ไม่ใช่แคช) → ยืนยันอัตโนมัติ
-    const missing = new Set(result.glossaryMissing.map((m) => m.source));
-    const provenIds = context.glossaryEntries
-      .filter((e) => e.status === 'trial' && !missing.has(e.source))
-      .map((e) => e.id);
-    result.termsConfirmed = glossaryRepo.confirmEntries(provenIds);
+    // ชั้นที่ 2 (เดิม: ยืนยันอัตโนมัติเมื่อ AI ใช้คำเดิมซ้ำ) ถูกยกเลิก 17 พ.ย. — AI ใช้คำของตัวเองซ้ำได้เสมอ
+    // แต่ไม่ได้แปลว่าคำนั้นดี (เช่น มหาเวทฝันร้าย ถูกล็อกตั้งแต่ตอน 0) → ศัพท์ทดลองยังถูกใช้ต่อเพื่อความสม่ำเสมอ
+    // แต่จะเป็น "ยืนยันแล้ว" ได้ก็ต่อเมื่อผู้ใช้กด ✓ หรือแก้เอง
 
     // Glossary อัตโนมัติ: ตรวจศัพท์ที่ Gemini เสนอ (ชั้นที่ 1 + 3) แล้วบันทึกเฉพาะคำใหม่เป็น "ทดลอง"
     const candidates = validateNewTerms(parseTermsJson(termsRaw), {
@@ -113,7 +110,7 @@ async function translateChapter(input, onChunk, signal) {
     });
     result.newTerms = glossaryRepo.addAutoEntries(series.id, candidates);
     if (termsRaw === null) console.log('ℹ️ Gemini ไม่ได้ส่งรายการศัพท์มา');
-    else console.log(`📝 จดศัพท์ใหม่ ${result.newTerms.length} คำ · ยืนยันอัตโนมัติ ${result.termsConfirmed} คำ`);
+    else console.log(`📝 จดศัพท์ใหม่ ${result.newTerms.length} คำ (ทดลอง รอผู้ใช้ตรวจ)`);
   }
 
   saveTranslation(text, profile, context.contextHash, result.translation, usedModel?.id);

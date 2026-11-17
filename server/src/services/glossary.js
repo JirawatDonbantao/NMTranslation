@@ -18,6 +18,12 @@ function escapeRegex(text) {
 // เลยยอมให้ต่อท้ายด้วย s / es / 's ได้ ไม่สนตัวพิมพ์เล็กใหญ่
 // ศัพท์ที่ไม่ใช่ตัวอักษรละติน (ญี่ปุ่น/เกาหลี) ไม่มีช่องว่างระหว่างคำ ใช้การหาแบบมีอยู่ในข้อความธรรมดา
 // ชื่อตัวละครเทียบแบบตรงตัวพิมพ์ เพราะชื่อหลายชื่อเป็นคำธรรมดาด้วย (Rain = ชื่อคน / rain = ฝน)
+// ศัพท์ละตินที่มีตัวพิมพ์ใหญ่ (Great, Fallen, Nightmare Spell) เทียบแบบตรงตัวพิมพ์ด้วย
+// กันไม่ให้คำธรรมดาตัวเล็ก ("a great idea", "fallen leaves") ถูกบังคับให้ใช้ศัพท์ของเรื่อง
+function isCaseSensitive(entry) {
+  return entry.kind === 'character' || /[A-Z]/.test(entry.source ?? '');
+}
+
 function sourcePattern(source, caseSensitive = false) {
   const trimmed = source.trim();
   const escaped = escapeRegex(trimmed);
@@ -54,7 +60,7 @@ function matchEntries(text, entries) {
   return entries
     .filter(
       (entry) =>
-        entry.source && entry.target && sourcePattern(entry.source, entry.kind === 'character').test(text)
+        entry.source && entry.target && sourcePattern(entry.source, isCaseSensitive(entry)).test(text)
     )
     .sort((a, b) => b.source.length - a.source.length);
 }
@@ -80,6 +86,7 @@ function buildGlossaryBlock(entries, styleNote = '', genres = []) {
     parts.push(
       'MANDATORY GLOSSARY for this series. Whenever a source term below appears (including plural or possessive forms), ' +
         'translate it exactly as the given Thai, every time, and never invent an alternative. ' +
+        'Apply a term only where the source uses it as the in-world term (usually capitalized); ordinary lowercase uses of the same word keep their normal meaning. ' +
         'Notes describe the character (gender, how they speak); use them to choose pronouns and register.\n' +
         lines.join('\n')
     );

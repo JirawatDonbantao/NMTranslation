@@ -17,8 +17,8 @@ test('เลือกเฉพาะศัพท์ที่อยู่ใน�
   assert.deepEqual([...result].sort(), ['Nightmare Spell', 'Spell', 'Sunny']);
 });
 
-test('จับพหูพจน์และไม่สนตัวพิมพ์ แต่ไม่จับคำที่แค่ขึ้นต้นเหมือนกัน', () => {
-  assert.equal(matchEntries('Two echoes appeared.', entries).length, 1);
+test('จับพหูพจน์ แต่ไม่จับคำที่แค่ขึ้นต้นเหมือนกัน', () => {
+  assert.equal(matchEntries('Two Echoes appeared.', entries).length, 1);
   assert.equal(matchEntries('The Aspects were rare.', entries).length, 1);
   assert.equal(matchEntries('An echoing hall.', entries).length, 0);
   assert.equal(matchEntries('Sunnyside', entries).length, 0);
@@ -74,4 +74,19 @@ test('พหูพจน์: แปลง Memories/Echoes/Gateways เป็น�
   assert.equal(singularize('Atlas', 'Atlas'), 'Atlas');
   assert.equal(singularize('Sunless', 'Sunless'), 'Sunless');
   assert.equal(matchEntries('He held two Memories.', [{ source: 'Memory', target: 'ความทรงจำ', kind: 'item' }]).length, 1);
+});
+
+test('ศัพท์ที่มีตัวพิมพ์ใหญ่ ไม่บังคับคำธรรมดาตัวเล็ก (Great Tyrant ≠ a great idea)', () => {
+  const ranks = [
+    { source: 'Great', target: 'ยิ่งใหญ่', kind: 'term', note: '' },
+    { source: 'Echo', target: 'เสียงสะท้อน', kind: 'term', note: '' },
+  ];
+  assert.equal(matchEntries('That was a great idea, and the echo faded.', ranks).length, 0);
+  assert.deepEqual(matchEntries('A Great Tyrant summoned an Echo.', ranks).map((e) => e.source).sort(), ['Echo', 'Great']);
+  // ศัพท์ที่ผู้ใช้จดเป็นตัวเล็ก ยังจับได้ทุกรูปแบบ
+  assert.equal(matchEntries('The Sword Saint drew.', [{ source: 'sword saint', target: 'นักบุญดาบ', kind: 'term' }]).length, 1);
+});
+
+test('บล็อก Glossary บอกให้ใช้ศัพท์เฉพาะตอนเป็นคำในโลกนิยาย', () => {
+  assert.match(buildGlossaryBlock([entries[0]], ''), /ordinary lowercase uses/);
 });

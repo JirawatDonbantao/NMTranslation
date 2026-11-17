@@ -251,7 +251,7 @@ test('โควตารายวันหมด (429) → บอกเป็น
   }
 });
 
-test('ระบบตรวจศัพท์ 3 ชั้น: ทดลอง → ยืนยันอัตโนมัติ, ลบแล้วไม่จดซ้ำ, ใส่เองแล้วยกเลิกการปฏิเสธ', async () => {
+test('ระบบตรวจศัพท์: ทดลองไม่ถูกยืนยันเอง, ลบแล้วไม่จดซ้ำ, ใส่เองแล้วยกเลิกการปฏิเสธ', async () => {
   const { data: series } = await call('POST', '/series', { name: 'Three Layers' });
 
   // ตอนที่ 1: จด Kael (ตัวละคร) กับ Ember Gate (สถานที่) เป็น "ทดลอง"
@@ -266,15 +266,15 @@ test('ระบบตรวจศัพท์ 3 ชั้น: ทดลอง �
   const ember = repo.listEntries(series.id).find((e) => e.source === 'Ember Gate');
   await call('DELETE', `/glossary/${ember.id}`);
 
-  // ตอนที่ 2: Kael ถูกใช้ตรง → ยืนยันอัตโนมัติ · Gemini เสนอ Ember Gate อีก → ไม่ถูกจด
+  // ตอนที่ 2: Kael ถูกใช้ตรง → ยังเป็นทดลอง (ยืนยันได้เฉพาะผู้ใช้) · Gemini เสนอ Ember Gate อีก → ไม่ถูกจด
   const ch2 = 'Kael returned to the Ember Gate at dawn.';
   const reply2 = `“เคลกลับไปที่ประตูถ่านเพลิงตอนรุ่งสาง”\n${TERMS_MARKER}\n[{"source":"Ember Gate","target":"ประตูถ่านเพลิง","kind":"place"}]`;
   await withFakeGemini(reply2, async () => {
     const r = await call('POST', '/translate', { text: ch2, seriesId: series.id });
-    assert.equal(r.data.termsConfirmed, 1);
+    assert.equal(r.data.termsConfirmed, 0);
     assert.deepEqual(r.data.newTerms, []);
   });
-  assert.equal(repo.listEntries(series.id).find((e) => e.source === 'Kael').status, 'confirmed');
+  assert.equal(repo.listEntries(series.id).find((e) => e.source === 'Kael').status, 'trial');
 
   // ผู้ใช้ใส่ Ember Gate เอง → ยกเลิกการปฏิเสธ และเป็นคำของผู้ใช้
   const added = await call('POST', `/series/${series.id}/glossary`, { source: 'Ember Gate', target: 'ประตูอัคคี' });

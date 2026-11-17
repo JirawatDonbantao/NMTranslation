@@ -23,7 +23,6 @@ function TranslatePage() {
   const [glossaryMissing, setGlossaryMissing] = useState([])
   // ศัพท์ที่ระบบจดให้อัตโนมัติจากการแปลรอบล่าสุด
   const [newTerms, setNewTerms] = useState([])
-  const [termsConfirmed, setTermsConfirmed] = useState(0)
   // โมเดลที่แปลรอบล่าสุด { id, label, fallback } และตัวนับไว้สั่งให้ป้ายโควตาโหลดใหม่
   const [usedModel, setUsedModel] = useState(null)
   // ตัวยกเลิกของการแปลที่กำลังทำอยู่
@@ -67,7 +66,6 @@ function TranslatePage() {
     setGlossaryUsed(0)
     setGlossaryMissing([])
     setNewTerms([])
-    setTermsConfirmed(0)
     setUsedModel(null)
     setStartedAt(start)
     setNow(start)
@@ -88,7 +86,6 @@ function TranslatePage() {
       setGlossaryUsed(data.glossaryUsed ?? 0)
       setGlossaryMissing(Array.isArray(data.glossaryMissing) ? data.glossaryMissing : [])
       setNewTerms(Array.isArray(data.newTerms) ? data.newTerms : [])
-      setTermsConfirmed(data.termsConfirmed ?? 0)
       setUsedModel(data.model ?? null)
       setElapsedMs(performance.now() - start)
       if (data.newTerms?.length) loadSeries() // จำนวนคำในเมนูเรื่องเปลี่ยน
@@ -256,9 +253,6 @@ function TranslatePage() {
                   · ใช้ Glossary {glossaryUsed} คำ
                   {glossaryMissing.length === 0 && ' ครบทุกคำ'}
                 </span>
-              )}
-              {termsConfirmed > 0 && (
-                <span className="ml-2 text-brand">· ยืนยันศัพท์ทดลองอัตโนมัติ {termsConfirmed} คำ</span>
               )}
             </p>
           )}
