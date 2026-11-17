@@ -1,6 +1,7 @@
 // ตอบแบบทยอยส่งเป็น NDJSON (หนึ่งบรรทัด = หนึ่ง JSON) ใช้ร่วมทุก endpoint ที่ stream คำแปล
 //   {"type":"chunk","text":"..."}  คำแปลที่มาเพิ่ม (ยังไม่ผ่าน postprocess)
 //   {"type":"restart"}  โมเดลก่อนหน้าถูกบล็อกกลางทาง กำลังเริ่มใหม่กับโมเดลถัดไป → ล้างข้อความที่ขึ้นจอแล้ว
+//   {"type":"attempt","model":{id,label},"previous":{label,reason}|null}  เริ่มลองโมเดลนี้ (previous = ตัวก่อนหน้าไม่สำเร็จเพราะ quota/unavailable/blocked/timeout)
 //   {"type":"done", ...ผลลัพธ์เต็ม}  จบ ใช้คำแปลในนี้แทนที่ข้อความที่ทยอยมา
 //   {"type":"error","status":502,"error":"..."}  ล้มกลางทาง
 // run(send, signal) คืนผลลัพธ์ที่จะส่งเป็น event "done" · signal ถูก abort เมื่อผู้ใช้ปิดการเชื่อมต่อ

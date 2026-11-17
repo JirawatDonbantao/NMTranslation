@@ -55,7 +55,7 @@ app.post('/api/translate/stream', async (req, res) => {
   if (error) return res.status(400).json({ error });
 
   return streamNdjson(res, async (send, signal) => {
-    const result = await translateChapter(input, (text) => send(text === null ? { type: 'restart' } : { type: 'chunk', text }), signal);
+    const result = await translateChapter(input, (text) => send(text === null ? { type: 'restart' } : { type: 'chunk', text }), signal, send);
     return { ...result, chapterId: saveAsChapter(input, result) };
   });
 });

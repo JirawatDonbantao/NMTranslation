@@ -23,7 +23,8 @@ async function send(path, init) {
 // เรียก onChunk(ข้อความที่มาเพิ่ม) ระหว่างทาง แล้วคืนผลลัพธ์สุดท้าย (event "done") หรือโยน Error
 // onChunk(null) = เริ่มใหม่กับโมเดลถัดไป (ตัวก่อนถูกบล็อกกลางทาง) → ล้างข้อความที่แสดงไปแล้ว
 // signal (AbortSignal) = กดยกเลิกแล้วตัดการเชื่อมต่อ → server หยุดคำขอที่ส่งไป Gemini ด้วย
-export async function streamRequest(path, body, onChunk, signal) {
+// onEvent(event): event อื่นที่ไม่ใช่คำแปล เช่น { type: 'attempt', model, previous } (server เริ่มลองโมเดลใหม่)
+export async function streamRequest(path, body, onChunk, signal, onEvent) {
   const response = await send(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -46,6 +47,7 @@ export async function streamRequest(path, body, onChunk, signal) {
       const event = JSON.parse(line)
       if (event.type === 'chunk') onChunk?.(event.text)
       else if (event.type === 'restart') onChunk?.(null)
+      else if (event.type === 'attempt') onEvent?.(event)
       else if (event.type === 'done') return event
       else if (event.type === 'error') throw new Error(event.error)
     }
@@ -54,10 +56,10 @@ export async function streamRequest(path, body, onChunk, signal) {
   throw new Error('การเชื่อมต่อขาดก่อนแปลเสร็จ')
 }
 
-export const streamTranslate = (body, onChunk, signal) => streamRequest('/translate/stream', body, onChunk, signal)
+export const streamTranslate = (body, onChunk, signal, onEvent) => streamRequest('/translate/stream', body, onChunk, signal, onEvent)
 
-export const translateChapterStream = (id, { force = false } = {}, onChunk, signal) =>
-  streamRequest(`/chapters/${id}/translate/stream${force ? '?force=1' : ''}`, {}, onChunk, signal)
+export const translateChapterStream = (id, { force = false } = {}, onChunk, signal, onEvent) =>
+  streamRequest(`/chapters/${id}/translate/stream${force ? '?force=1' : ''}`, {}, onChunk, signal, onEvent)
 
 export async function apiRequest(path, { method = 'GET', body } = {}) {
   const response = await send(path, {

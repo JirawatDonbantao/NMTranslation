@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Clock } from 'lucide-react'
+import { Clock, X } from 'lucide-react'
 import { apiRequest } from './api'
 import { QUOTA_EVENT, timeTH } from './lib/quota'
 
@@ -51,9 +51,20 @@ function QuotaBadge() {
         </span>
         <span className="hidden text-text-muted sm:inline">· รีเซ็ต {timeTH(quota.resetAt)}</span>
       </button>
+      {/* มือถือ: กล่องยึดขอบจอซ้ายขวา (ป้ายไม่ได้อยู่ชิดขวา ถ้ายึดกับป้ายกล่องจะล้นจอด้านซ้าย) */}
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-surface p-3 shadow-lg">
-          <p className="mb-1 font-medium">โควตา Gemini วันนี้ · รีเซ็ต {timeTH(quota.resetAt)} น.</p>
+        <div className="fixed inset-x-4 top-16 z-30 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-lg border border-border bg-surface p-3 shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80">
+          <div className="mb-1 flex items-start justify-between gap-2">
+            <p className="font-medium">โควตา Gemini วันนี้ · รีเซ็ต {timeTH(quota.resetAt)} น.</p>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="ปิด"
+              className="-mr-1 -mt-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-muted hover:bg-surface-2 hover:text-text"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
           <p className="mb-2 text-xs text-text-muted">ลำดับที่ระบบใช้ (ตัวบนหมด → ใช้ตัวล่างต่อเอง) · แปลทีละตอน = 1 คำขอ · คิวแปลรวด 3 ตอน = 1 คำขอ</p>
           <ul className="space-y-1">
             {quota.models.map((m) => (

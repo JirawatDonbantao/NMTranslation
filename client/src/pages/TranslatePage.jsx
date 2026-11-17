@@ -3,6 +3,7 @@ import { Upload } from 'lucide-react'
 import { apiRequest, streamTranslate } from '../api'
 import GlossaryPanel from '../GlossaryPanel'
 import { refreshQuota } from '../lib/quota'
+import { attemptText } from '../lib/attempt'
 
 // หน้าแปลด่วน (โหมดนักแปล): วางข้อความ → แปล · ถ้าเลือกเรื่องไว้ คำแปลจะถูกเก็บเป็นตอนของเรื่องนั้นด้วย
 function TranslatePage() {
@@ -18,7 +19,7 @@ function TranslatePage() {
   const [leftovers, setLeftovers] = useState([])
   // จำนวนย่อหน้าที่หายจากคำแปล (AI ตกย่อหน้าได้โดยไม่มี error)
   const [missingParagraphs, setMissingParagraphs] = useState(null)
-  const [restarts, setRestarts] = useState(0) // โมเดลถูกบล็อกกลางทางกี่ครั้ง (server สลับไปโมเดลถัดไปให้เอง)
+  const [attempt, setAttempt] = useState(null) // กำลังแปลด้วยโมเดลไหน / เปลี่ยนโมเดลเพราะอะไร (event จาก server)
   // Glossary: รายชื่อเรื่อง, เรื่องที่เลือก (null = ไม่ใช้ Glossary), ผลการใช้ศัพท์ของรอบล่าสุด
   const [seriesList, setSeriesList] = useState([])
   const [seriesId, setSeriesId] = useState(null)
@@ -72,7 +73,7 @@ function TranslatePage() {
     setGlossaryMissing([])
     setNewTerms([])
     setUsedModel(null)
-    setRestarts(0)
+    setAttempt(null)
     setStartedAt(start)
     setNow(start)
 
@@ -83,11 +84,10 @@ function TranslatePage() {
       // คำแปลทยอยขึ้นจอระหว่างรอ แล้วแทนด้วยฉบับสุดท้าย (ผ่านการจัดเครื่องหมายแล้ว) ตอนจบ
       const data = await streamTranslate(
         { text: inputText, profile, seriesId },
-        (piece) => {
-          if (piece === null) setRestarts((n) => n + 1)
-          setTranslation((previous) => (piece === null ? '' : previous + piece))
-        },
-        controller.signal
+        // null = server ล้างคำแปลครึ่งทางทิ้ง แล้วเริ่มใหม่กับโมเดลถัดไป
+        (piece) => setTranslation((previous) => (piece === null ? '' : previous + piece)),
+        controller.signal,
+        setAttempt
       )
 
       setTranslation(data.translation)
@@ -244,9 +244,10 @@ function TranslatePage() {
             </button>
           </>
         )}
-        {startedAt !== null && restarts > 0 && (
+        {startedAt !== null && attempt && (
           <p className="mt-2 text-sm" role="status">
-            โมเดลก่อนหน้าถูกบล็อกกลางทาง กำลังแปลใหม่ด้วยโมเดลถัดไป (ครั้งที่ {restarts})
+            {attemptText(attempt)}
+            <span className="block text-xs text-text-muted">ปิดหรือออกจากหน้านี้ = หยุดแปล</span>
           </p>
         )}
       </div>

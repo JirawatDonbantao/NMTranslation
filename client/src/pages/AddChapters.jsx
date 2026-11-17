@@ -18,6 +18,7 @@ function AddChapters({ seriesId }) {
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef(null)
+  const previewRun = useRef(0) // กันคำตอบเก่าที่มาช้าทับรายการไฟล์ล่าสุด
 
   useEffect(() => {
     apiRequest(`/series/${seriesId}`).then(setSeries).catch((e) => setError(e.message))
@@ -27,24 +28,33 @@ function AddChapters({ seriesId }) {
   const items = tab === 'files' ? files : pasted.trim() ? [{ text: pasted }] : []
 
   const runPreview = async (list) => {
-    if (!list.length) return setPreview(null)
+    const run = ++previewRun.current
+    setPreview(null)
+    if (!list.length) return
     setBusy(true)
     setError('')
     try {
       const data = await apiRequest(`/series/${seriesId}/chapters`, { method: 'POST', body: { items: list, dryRun: true } })
+      if (run !== previewRun.current) return
+      if (!Array.isArray(data?.chapters)) throw new Error('server ไม่ได้ส่งรายการตอนกลับมา ลองกด “แบ่งตอนอีกครั้ง”')
       setPreview(data.chapters)
     } catch (err) {
-      setError(err.message)
-      setPreview(null)
+      if (run === previewRun.current) setError(err.message || 'แบ่งตอนไม่สำเร็จ')
     } finally {
-      setBusy(false)
+      if (run === previewRun.current) setBusy(false)
     }
   }
 
   const addFiles = async (fileList) => {
-    const picked = Array.from(fileList).filter((f) => /\.(txt|md)$/i.test(f.name) || f.type.startsWith('text/'))
-    if (!picked.length) return setError('รับเฉพาะไฟล์ข้อความ (.txt)')
-    const read = await Promise.all(picked.map(async (f) => ({ name: f.name, text: await f.text() })))
+    const all = Array.from(fileList)
+    const picked = all.filter((f) => /\.(txt|md)$/i.test(f.name) || f.type.startsWith('text/'))
+    if (!picked.length) return setError('รับเฉพาะไฟล์ข้อความ .txt (ไฟล์ PDF/Word ยังไม่รองรับ)')
+    let read
+    try {
+      read = await Promise.all(picked.map(async (f) => ({ name: f.name, text: await f.text() })))
+    } catch {
+      return setError('อ่านไฟล์ไม่ได้ ลองเลือกใหม่อีกครั้ง')
+    }
     const next = [...files.filter((f) => !read.some((r) => r.name === f.name)), ...read]
     setFiles(next)
     runPreview(next)
@@ -174,6 +184,9 @@ function AddChapters({ seriesId }) {
 
       {busy && !preview && <Spinner text="กำลังแบ่งตอน..." />}
       {error && <Notice type="error">{error}</Notice>}
+      {tab === 'files' && files.length > 0 && !preview && !busy && (
+        <Button onClick={() => runPreview(files)}>แบ่งตอนอีกครั้ง</Button>
+      )}
 
       {preview && (
         <section className="space-y-3">

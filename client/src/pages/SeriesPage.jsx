@@ -23,6 +23,7 @@ import { navigate } from '../lib/router'
 import { timeTH } from '../lib/quota'
 import { useQueue } from '../lib/useQueue'
 import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
+import { attemptText } from '../lib/attempt'
 
 // 02 หน้าเรื่อง: นักอ่าน = ปุ่มอ่านต่อ + ตอนที่พร้อมอ่าน · นักแปล = ทุกตอน + สั่งแปล + จัดการเรื่อง
 function SeriesPage({ seriesId, mode, route }) {
@@ -274,10 +275,10 @@ function SeriesPage({ seriesId, mode, route }) {
             กำลังแปล {runningChapter ? `ตอนที่ ${runningChapter.position}` : ''}
             {running.ids.length > 1 && ` (${running.index + 1}/${running.ids.length})`} · {elapsed} วิ ·{' '}
             {running.chars.toLocaleString('th-TH')} ตัวอักษร
-            {running.restarts > 0 && (
-              <span className="block text-xs">โมเดลก่อนหน้าถูกบล็อกกลางทาง กำลังแปลใหม่ด้วยโมเดลถัดไป (ครั้งที่ {running.restarts})</span>
-            )}
-            <span className="block text-xs text-text-muted">เปิดหน้านี้ค้างไว้จนแปลเสร็จ (ออกจากหน้า = หยุดแปล)</span>
+            {running.attempt && <span className="block text-xs">{attemptText(running.attempt)}</span>}
+            <span className="block text-xs text-text-muted">
+              ปิดหรือออกจากหน้านี้ = หยุดแปล · อยากปิดหน้าได้ ใช้ “แปลที่เหลือทั้งหมด” (แปลต่อบน server)
+            </span>
           </span>
           <Button size="sm" icon={Square} onClick={runner.stop}>
             หยุด

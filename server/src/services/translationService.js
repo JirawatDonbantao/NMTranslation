@@ -73,7 +73,8 @@ const modelInfo = (id) => (id ? { id, label: MODELS[id]?.label ?? id, fallback: 
 
 // แปลหนึ่งบท onChunk (ถ้ามี) จะถูกเรียกด้วยคำแปลที่ทยอยมา (ไม่มีส่วนรายการศัพท์ปน) · signal = AbortSignal สำหรับยกเลิก
 // onChunk(null) = เริ่มใหม่ (โมเดลก่อนหน้าถูกบล็อกกลางทาง) ผู้รับต้องล้างข้อความที่ขึ้นจอไปแล้ว
-async function translateChapter(input, onChunk, signal) {
+// onEvent(event): ข้อมูลสถานะระหว่างแปล เช่น { type: 'attempt', model, previous } (เปลี่ยนโมเดล)
+async function translateChapter(input, onChunk, signal, onEvent) {
   const { text, profile, series } = input;
   const context = buildContext(input);
 
@@ -94,6 +95,7 @@ async function translateChapter(input, onChunk, signal) {
     onModel: (model) => {
       usedModel = model;
     },
+    onAttempt: onEvent ? (info) => onEvent({ type: 'attempt', ...info }) : undefined,
     onRestart: () => {
       splitter = createTermsSplitter();
       onChunk?.(null);

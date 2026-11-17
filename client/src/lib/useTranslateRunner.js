@@ -6,7 +6,7 @@ import { translateChapterStream } from '../api'
 import { refreshQuota } from './quota'
 
 export function useTranslateRunner({ onChapterDone, onFinished }) {
-  const [state, setState] = useState(null) // { ids, index, chapterId, startedAt, chars, restarts }
+  const [state, setState] = useState(null) // { ids, index, chapterId, startedAt, chars, restarts, attempt }
   const [error, setError] = useState('')
   const controllerRef = useRef(null)
   const callbacks = useRef({ onChapterDone, onFinished })
@@ -24,7 +24,7 @@ export function useTranslateRunner({ onChapterDone, onFinished }) {
     try {
       for (let index = 0; index < ids.length; index += 1) {
         const chapterId = ids[index]
-        setState({ ids, index, chapterId, startedAt: Date.now(), chars: 0, restarts: 0 })
+        setState({ ids, index, chapterId, startedAt: Date.now(), chars: 0, restarts: 0, attempt: null })
         try {
           const result = await translateChapterStream(
             chapterId,
@@ -32,7 +32,9 @@ export function useTranslateRunner({ onChapterDone, onFinished }) {
             // null = โมเดลถูกบล็อกกลางทาง server เริ่มใหม่กับโมเดลถัดไป → นับใหม่ + บอกผู้ใช้
             (text) =>
               setState((s) => s && (text === null ? { ...s, chars: 0, restarts: s.restarts + 1 } : { ...s, chars: s.chars + text.length })),
-            controller.signal
+            controller.signal,
+            // server เริ่มลองโมเดล (ตัวแรก หรือเปลี่ยนเพราะตัวก่อนหน้าใช้ไม่ได้)
+            (attempt) => setState((s) => s && { ...s, attempt })
           )
           callbacks.current.onChapterDone?.(result)
         } catch (err) {

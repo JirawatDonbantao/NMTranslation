@@ -95,6 +95,64 @@ test('คิวแปล (hiddenStream): การเชื่อมต่อข
   assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash']);
 });
 
+test('โมเดลรับงานแล้วเงียบ (ไม่มีข้อความแรกตามเวลา) → ตัดแล้วลองตัวถัดไป · บอกผู้ใช้ว่าเปลี่ยนเพราะอะไร', async () => {
+  process.env.NMT_FIRST_CHUNK_MS = '50';
+  try {
+    const called = fakeModels({
+      // ค้างไปเรื่อยๆ จนกว่าจะถูกยกเลิก (แบบ 3.8 Flash ที่เงียบ 279 วิ)
+      'gemini-3.6-flash': ({ signal }) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        }),
+      'gemini-3.8-flash': ({ onChunk }) => {
+        onChunk('ฉบับเต็ม');
+        return { ...ok('ฉบับเต็ม'), chunksEmitted: 1 };
+      },
+    });
+    const attempts = [];
+    const text = await gemini.translateText('Hi', 'novel', { onChunk: () => {}, onAttempt: (a) => attempts.push(a) });
+    assert.equal(text, 'ฉบับเต็ม');
+    assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash']);
+    assert.equal(attempts[0].previous, null);
+    assert.deepEqual(attempts[1].previous, { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', reason: 'timeout' });
+    assert.equal(usageRepo.exhaustedUntil('gemini-3.6-flash'), null);
+  } finally {
+    delete process.env.NMT_FIRST_CHUNK_MS;
+  }
+});
+
+test('ตัวตั้งเวลาเลิกนับเมื่อข้อความแรกมาแล้ว (คำตอบยาวไม่ถูกตัด)', async () => {
+  process.env.NMT_FIRST_CHUNK_MS = '30';
+  try {
+    fakeModels({
+      'gemini-3.6-flash': async ({ onChunk }) => {
+        onChunk('เริ่ม');
+        await new Promise((r) => setTimeout(r, 80));
+        onChunk('จบ');
+        return { ...ok('เริ่มจบ'), chunksEmitted: 2 };
+      },
+    });
+    assert.equal(await gemini.translateText('Hi', 'novel', { onChunk: () => {} }), 'เริ่มจบ');
+  } finally {
+    delete process.env.NMT_FIRST_CHUNK_MS;
+  }
+});
+
+test('ยกเลิกระหว่างรอข้อความแรก → ABORTED (ไม่นับเป็นหมดเวลา)', async () => {
+  const controller = new AbortController();
+  const called = fakeModels({
+    'gemini-3.6-flash': ({ signal }) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        setTimeout(() => controller.abort(), 10);
+      }),
+    'gemini-3.8-flash': () => ok(),
+  });
+  const error = await gemini.translateText('Hi', 'novel', { onChunk: () => {}, signal: controller.signal }).catch((e) => e);
+  assert.equal(error.code, 'ABORTED');
+  assert.deepEqual(called, ['gemini-3.6-flash']);
+});
+
 test('ถูกบล็อกกลางคำตอบ (PROHIBITED_CONTENT หลังมีข้อความออกจอ) → ล้างจอแล้วเริ่มใหม่กับโมเดลถัดไป', async () => {
   const called = fakeModels({
     'gemini-3.6-flash': ({ onChunk }) => {

@@ -279,7 +279,8 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
       const result = await translateChapter(
         { text: chapter.sourceText, profile: 'novel', series, force: req.query.force === '1' },
         (text) => send(text === null ? { type: 'restart' } : { type: 'chunk', text }),
-        signal
+        signal,
+        send
       );
       chapterRepo.saveTranslation(id, result.translation, result.model?.id);
       return { ...result, chapter: chapterRepo.getChapter(id) };

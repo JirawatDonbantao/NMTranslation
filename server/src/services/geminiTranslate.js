@@ -69,6 +69,10 @@ function legacyContextHashFor(systemInstruction) {
   return crypto.createHash('sha256').update(`gemini-3.6-flash|LOW|${systemInstruction}`).digest('hex');
 }
 
+// โมเดลรับงานแล้วเงียบนานเท่านี้ (ยังไม่มีข้อความแรก) → ตัดแล้วไปโมเดลถัดไป · ปรับได้ด้วย env NMT_FIRST_CHUNK_MS
+// รวดหลายตอนของ Hydrogen ข้อความแรกมาราว 20–40 วิ จึงเผื่อไว้ 90 วิ
+const FIRST_CHUNK_MS = 90_000;
+
 const makeError = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra);
 
 // เวลาที่ Google บอกให้รอ เช่น "Please retry in 5h32m16.03s" หรือ "retryDelay":"19936s" → ms
@@ -110,6 +114,7 @@ function availableModels(now = Date.now()) {
 // options.systemInstruction: สร้างไว้แล้ว (index/translationService สร้างเพื่อคำนวณคีย์แคชก่อน) ไม่งั้นสร้างจาก options
 // options.onChunk: ใช้แบบ stream · options.signal: AbortSignal สำหรับยกเลิก · options.onModel(model): บอกว่าใช้โมเดลไหน
 // options.onRestart(): เรียกก่อนลองโมเดลถัดไป เมื่อโมเดลก่อนหน้าส่งข้อความออกจอไปแล้ว (ผู้เรียกต้องล้างข้อความเดิมทิ้ง)
+// options.onAttempt({ model, previous }): เรียกทุกครั้งที่เริ่มลองโมเดล · previous = { label, reason } ของตัวก่อนหน้าที่ไม่สำเร็จ (หรือ null)
 async function translateText(text, profile = 'novel', options = {}) {
   const systemInstruction = options.systemInstruction || buildSystemInstruction(profile, options);
   // unit test ตั้งค่านี้ไว้ เพื่อให้แน่ใจว่าไม่มีทางยิงออกไปหา Gemini จริง
@@ -122,23 +127,56 @@ async function translateText(text, profile = 'novel', options = {}) {
   let lastError = null;
   let needsRestart = false;
 
+  // เหตุผลที่โมเดลก่อนหน้าไม่สำเร็จ (บอกผู้ใช้ตอนเปลี่ยนโมเดล): quota | unavailable | blocked | timeout
+  let previous = null;
+  const firstChunkMs = Number(process.env.NMT_FIRST_CHUNK_MS) || FIRST_CHUNK_MS;
+
   for (const model of usable) {
     if (options.signal?.aborted) throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
     if (needsRestart) {
       options.onRestart?.();
       needsRestart = false;
     }
+    options.onAttempt?.({ model: { id: model.id, label: model.label }, previous });
     const startedAt = Date.now();
+    // โมเดลที่รับงานแล้วเงียบ (ไม่มีข้อความแรกภายใน firstChunkMs) → ตัดทิ้งแล้วไปโมเดลถัดไป
+    // ใช้ได้เฉพาะแบบ stream เพราะแบบไม่ stream ไม่รู้ว่าโมเดลเริ่มตอบหรือยัง
+    const attempt = new AbortController();
+    const forwardAbort = () => attempt.abort();
+    options.signal?.addEventListener('abort', forwardAbort, { once: true });
+    let timedOut = false;
+    let timer = options.onChunk
+      ? setTimeout(() => {
+          timedOut = true;
+          attempt.abort();
+        }, firstChunkMs)
+      : null;
+    const onChunk = options.onChunk
+      ? (piece) => {
+          if (timer) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          options.onChunk(piece);
+        }
+      : undefined;
     let result;
     try {
       result = await modelClient.callModel({
         model,
         systemInstruction,
         text,
-        onChunk: options.onChunk,
-        signal: options.signal,
+        onChunk,
+        signal: attempt.signal,
       });
     } catch (error) {
+      if (timedOut && !options.signal?.aborted) {
+        usageRepo.recordCall({ model: model.id, ok: false, status: 'timeout', durationMs: Date.now() - startedAt });
+        console.log(`⏱️ ${model.id} ไม่ตอบภายใน ${Math.round(firstChunkMs / 1000)} วิ → ลองโมเดลถัดไป`);
+        lastError = makeError(`${model.label} ไม่ตอบกลับภายใน ${Math.round(firstChunkMs / 1000)} วินาที`, 'MODEL_TIMEOUT', { status: 504 });
+        previous = { id: model.id, label: model.label, reason: 'timeout' };
+        continue;
+      }
       usageRepo.recordCall({ model: model.id, ok: false, status: error.status ?? error.code ?? 'error', durationMs: Date.now() - startedAt });
       if (options.signal?.aborted || error.name === 'AbortError') throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
       // มีคำแปลออกจอไปแล้ว สลับโมเดลไม่ได้ · ยกเว้น hiddenStream (คิว/แปลรวด ไม่มีใครเห็นข้อความระหว่างทาง) → เริ่มใหม่กับโมเดลถัดไปได้
@@ -151,14 +189,19 @@ async function translateText(text, profile = 'novel', options = {}) {
         usageRepo.markExhausted(model.id, until);
         console.log(`⛔ ${model.id} โควตา${daily ? 'รายวัน' : 'รายนาที'}หมด → ลองโมเดลถัดไป`);
         lastError = error;
+        previous = { id: model.id, label: model.label, reason: 'quota' };
         continue;
       }
       if (isTransient(error) || isModelUnavailable(error)) {
         console.log(`⚠️ ${model.id} ใช้ไม่ได้ตอนนี้ (${error.status ?? error.message}) → ลองโมเดลถัดไป`);
         lastError = error;
+        previous = { id: model.id, label: model.label, reason: 'unavailable' };
         continue;
       }
       throw error;
+    } finally {
+      if (timer) clearTimeout(timer);
+      options.signal?.removeEventListener('abort', forwardAbort);
     }
 
     const { usage } = result;
@@ -186,6 +229,7 @@ async function translateText(text, profile = 'novel', options = {}) {
       if (isBlocked(error.finishReason)) {
         console.log(`🚫 ${model.id} ไม่ยอมแปลบทนี้ (${error.finishReason}) → ลองโมเดลถัดไป`);
         lastError = error;
+        previous = { id: model.id, label: model.label, reason: 'blocked' };
         continue;
       }
       throw error;
@@ -198,6 +242,7 @@ async function translateText(text, profile = 'novel', options = {}) {
         finishReason: result.finishReason,
       });
       needsRestart = Boolean(result.chunksEmitted);
+      previous = { id: model.id, label: model.label, reason: 'blocked' };
       continue;
     }
     if (result.finishReason && result.finishReason !== 'STOP') {
