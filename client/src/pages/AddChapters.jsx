@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, ArrowLeft, Clock, FileText, Play, Save, Upload, X } from 'lucide-react'
 import { apiRequest } from '../api'
 import { Button, Notice, Spinner } from '../components/ui'
-import { formatNumber, inputClass, requestsFor } from '../lib/styles'
+import { CHAPTERS_PER_REQUEST, formatNumber, inputClass, requestsFor } from '../lib/styles'
 import { timeTH } from '../lib/quota'
 import { navigate } from '../lib/router'
 
@@ -204,7 +204,7 @@ function AddChapters({ seriesId }) {
                   <>
                     {' '}
                     · โควตาวันนี้เหลือ {quota.remainingQuality}/{quota.limitQuality}
-                    {left >= 0 ? ` → จะเหลือ ${left}` : ` → ไม่พอ แปลได้ราว ${Math.max(0, quota.remainingQuality)} ตอน ที่เหลือรอหลัง ${timeTH(quota.resetAt)} น.`}
+                    {left >= 0 ? ` → จะเหลือ ${left}` : ` → ไม่พอ วันนี้แปลได้ราว ${Math.max(0, quota.remainingQuality) * CHAPTERS_PER_REQUEST} ตอน ที่เหลือคิวจะแปลต่อเองหลัง ${timeTH(quota.resetAt)} น.`}
                   </>
                 )}
               </p>

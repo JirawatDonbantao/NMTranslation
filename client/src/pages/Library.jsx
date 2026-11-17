@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, BookOpen, ChevronRight, Flag, Languages, Plus, Sparkles } from 'lucide-react'
+import { AlertTriangle, BookOpen, ChevronRight, Flag, Languages, Layers, Plus, Sparkles } from 'lucide-react'
 import { apiRequest } from '../api'
 import { Button, Cover, Notice, Spinner } from '../components/ui'
 import { ICON } from '../lib/styles'
@@ -101,8 +101,15 @@ function Library({ mode }) {
                         <AlertTriangle size={14} aria-hidden="true" /> ย่อหน้าหาย {s.warnCount} ตอน
                       </span>
                     )}
-                    {s.chapterCount - s.doneCount - s.failedCount > 0 && (
-                      <span className="text-text-muted">ยังไม่แปล {s.chapterCount - s.doneCount - s.failedCount} ตอน</span>
+                    {s.queuedCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-translator">
+                        <Layers size={14} aria-hidden="true" /> อยู่ในคิวแปล {s.queuedCount} ตอน
+                      </span>
+                    )}
+                    {s.chapterCount - s.doneCount - s.failedCount - (s.queuedCount ?? 0) > 0 && (
+                      <span className="text-text-muted">
+                        ยังไม่แปล {s.chapterCount - s.doneCount - s.failedCount - (s.queuedCount ?? 0)} ตอน
+                      </span>
                     )}
                     {s.trialCount > 0 && (
                       <span className="inline-flex items-center gap-1 text-text-muted">

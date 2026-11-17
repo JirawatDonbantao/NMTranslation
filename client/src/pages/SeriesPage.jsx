@@ -16,9 +16,12 @@ import {
   Trash2,
 } from 'lucide-react'
 import { API_BASE, apiRequest } from '../api'
+import QueuePanel from '../components/QueuePanel'
 import SeriesForm from '../components/SeriesForm'
 import { Button, ChapterStatus, Cover, IconButton, Notice, Spinner } from '../components/ui'
 import { navigate } from '../lib/router'
+import { timeTH } from '../lib/quota'
+import { useQueue } from '../lib/useQueue'
 import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 
 // 02 หน้าเรื่อง: นักอ่าน = ปุ่มอ่านต่อ + ตอนที่พร้อมอ่าน · นักแปล = ทุกตอน + สั่งแปล + จัดการเรื่อง
@@ -62,8 +65,40 @@ function SeriesPage({ seriesId, mode, route }) {
     onFinished: load,
   })
   const elapsed = useElapsed(runner.running?.startedAt)
+  const queue = useQueue(seriesId, { onProgress: load })
+  const [dismissedRun, setDismissedRun] = useState('')
 
-  const pending = (chapters ?? []).filter((c) => !c.hasTranslation && c.status !== 'translating')
+  const pending = (chapters ?? []).filter((c) => !c.hasTranslation && !['translating', 'queued'].includes(c.status))
+
+  // แปลหลายตอนผ่านคิวบน server (ปิดหน้าได้ · โควตาหมดก็รอแล้วทำต่อเอง) · ask = ถามยืนยันพร้อมบอกจำนวนคำขอ
+  const startQueue = async (ids, { ask = true } = {}) => {
+    if (!ids.length) return
+    if (ask) {
+      let quotaLine = ''
+      try {
+        const quota = await apiRequest('/quota')
+        quotaLine = ` (วันนี้เหลือ ${quota.remainingQuality} คำขอ รีเซ็ต ${timeTH(quota.resetAt)} น.)`
+      } catch {
+        // ถามโควตาไม่ได้ก็ยังให้เริ่มได้
+      }
+      const requests = queue.status?.estimate.untranslatedRequests ?? ids.length
+      const message =
+        `แปล ${ids.length} ตอนผ่านคิว?\n\n` +
+        `• ใช้ประมาณ ${requests} คำขอ${quotaLine} เพราะส่งรวดละ ${queue.status?.batchSize ?? 3} ตอนในคำขอเดียว\n` +
+        '• ปิดหน้านี้ได้ ระบบแปลต่อเองบน server ตามลำดับตอน\n' +
+        '• ถ้าโควตาหมด คิวจะรอแล้วแปลต่อเองหลังรีเซ็ต'
+      if (!window.confirm(message)) return
+    }
+    setDismissedRun('')
+    await queue.start(ids)
+    load()
+  }
+
+  const cancelQueue = async () => {
+    if (!window.confirm('ยกเลิกคิว? ตอนที่แปลเสร็จแล้วยังอยู่ ตอนที่ยังไม่ได้แปลจะกลับเป็น “ยังไม่แปล”')) return
+    await queue.cancel()
+    load()
+  }
 
   // มาจากหน้าเพิ่มตอนแบบ "บันทึกแล้วแปลเลย" → เริ่มแปลทันทีครั้งเดียว
   const autoStarted = useRef(false)
@@ -72,8 +107,8 @@ function SeriesPage({ seriesId, mode, route }) {
     if (!autoTranslate || !chapters || autoStarted.current || !translator) return
     autoStarted.current = true
     navigate(`/s/${seriesId}`, { replace: true })
-    runner.run(pending.map((c) => c.id))
-  }, [autoTranslate, chapters, translator, seriesId, runner, pending])
+    startQueue(pending.map((c) => c.id), { ask: false })
+  }, [autoTranslate, chapters, translator, seriesId, pending]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error && !series) return <Notice type="error">{error}</Notice>
   if (!series || !chapters) return <Spinner />
@@ -204,10 +239,11 @@ function SeriesPage({ seriesId, mode, route }) {
             <Button
               variant={ready.length > 0 ? 'outline' : 'translator'}
               icon={Play}
-              disabled={!pending.length || Boolean(running)}
-              onClick={() => runner.run(pending.map((c) => c.id))}
+              disabled={!pending.length || Boolean(running) || queue.active}
+              onClick={() => startQueue(pending.map((c) => c.id))}
             >
-              แปลทั้งหมด {pending.length > 0 && `(${pending.length} ตอน · ~${pending.length} คำขอ)`}
+              แปลที่เหลือทั้งหมด{' '}
+              {pending.length > 0 && `(${pending.length} ตอน · ~${queue.status?.estimate.untranslatedRequests ?? pending.length} คำขอ)`}
             </Button>
             <Button icon={BookA} onClick={() => navigate(`/s/${seriesId}/glossary`)}>
               ศัพท์ (Glossary)
@@ -249,6 +285,19 @@ function SeriesPage({ seriesId, mode, route }) {
         </div>
       )}
 
+      {queue.status && translator && JSON.stringify(queue.status.run) !== dismissedRun && (
+        <QueuePanel
+          status={queue.status}
+          chapters={chapters}
+          onCancel={cancelQueue}
+          onDismiss={() => setDismissedRun(JSON.stringify(queue.status.run))}
+        />
+      )}
+      {queue.error && (
+        <Notice type="error" onClose={() => queue.setError('')}>
+          {queue.error}
+        </Notice>
+      )}
       {runner.error && (
         <Notice type="error" onClose={() => runner.setError('')}>
           {runner.error}
@@ -310,14 +359,14 @@ function SeriesPage({ seriesId, mode, route }) {
                       <IconButton
                         label={chapter.hasTranslation ? `แปลใหม่ ${chapter.title}` : `แปล ${chapter.title}`}
                         icon={chapter.hasTranslation ? RotateCcw : Sparkles}
-                        disabled={Boolean(running)}
+                        disabled={Boolean(running) || ['queued', 'translating'].includes(chapter.status)}
                         className="disabled:opacity-30"
                         onClick={() => translateOne(chapter)}
                       />
                       <IconButton
                         label={`ลบ ${chapter.title}`}
                         icon={Trash2}
-                        disabled={isRunning}
+                        disabled={isRunning || chapter.status === 'translating'}
                         className="text-text-muted disabled:opacity-30"
                         onClick={() => deleteChapter(chapter)}
                       />

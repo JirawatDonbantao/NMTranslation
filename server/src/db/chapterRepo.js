@@ -131,7 +131,7 @@ function saveTranslation(id, translation, model) {
   const source = db.prepare('SELECT source_text AS text FROM chapters WHERE id = ?').get(id)?.text ?? '';
   db.prepare(
     `UPDATE chapters SET status = 'done', error = ?, ai_translation = ?, model = ?, translated_at = ?,
-       title_th = ? WHERE id = ?`
+       title_th = ?, queued_at = NULL WHERE id = ?`
   ).run(paragraphWarning(source, translation), translation, model ?? null, Date.now(), translatedTitleOf(source, translation), id);
 }
 
@@ -159,14 +159,84 @@ function saveEdited(id, text) {
 // ล้ม/ยกเลิก: ถ้าเคยแปลสำเร็จแล้ว ให้กลับเป็น done (คำแปลเดิมยังอยู่) ไม่งั้น failed/draft
 function markFailed(id, error) {
   db.prepare(
-    "UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'failed' ELSE 'done' END, error = ? WHERE id = ?"
+    "UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'failed' ELSE 'done' END, error = ?, queued_at = NULL WHERE id = ?"
   ).run(error, id);
 }
 
 function markCancelled(id) {
   db.prepare(
-    "UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END WHERE id = ?"
+    "UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END, queued_at = NULL WHERE id = ?"
   ).run(id);
+}
+
+// ---------- คิวแปล (Q2) ----------
+// เข้าคิวได้เฉพาะตอนที่ยังไม่มีคำแปล AI และไม่ได้กำลังแปล/อยู่ในคิวแล้ว · ids = null → ทุกตอนที่เข้าเงื่อนไข
+// คืนจำนวนตอนที่เพิ่งเข้าคิว
+function enqueue(seriesId, ids = null) {
+  const now = Date.now();
+  const rows = db
+    .prepare(
+      `SELECT id FROM chapters WHERE series_id = ? AND ai_translation IS NULL AND status IN ('draft', 'failed')
+       ORDER BY position, id`
+    )
+    .all(seriesId)
+    .filter((row) => !ids || ids.includes(row.id));
+  const update = db.prepare("UPDATE chapters SET status = 'queued', queued_at = ?, error = NULL WHERE id = ?");
+  db.transaction(() => rows.forEach((row) => update.run(now, row.id)))();
+  return rows.length;
+}
+
+// เอาออกจากคิวทั้งหมด (ตอนที่กำลังแปลอยู่ไม่แตะ — ตัวทำงานคิวจัดการเองตอนยกเลิก)
+function dequeueAll(seriesId) {
+  return db
+    .prepare(
+      `UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END, queued_at = NULL
+       WHERE series_id = ? AND status = 'queued'`
+    )
+    .run(seriesId).changes;
+}
+
+// เอาตอนเดียวออกจากคิว (เช่น ผู้ใช้กดแปลตอนนี้เองระหว่างที่รอคิว)
+function dequeueOne(id) {
+  db.prepare('UPDATE chapters SET queued_at = NULL WHERE id = ?').run(id);
+}
+
+// เรื่องที่ต้องทำต่อ = เรื่องที่มีตอนเข้าคิวก่อนสุด · คืนตอนในคิวของเรื่องนั้นเรียงตามลำดับตอน (มีต้นฉบับ)
+function nextQueuedSeries() {
+  return db.prepare("SELECT series_id AS seriesId FROM chapters WHERE status = 'queued' ORDER BY queued_at, position, id LIMIT 1").get()?.seriesId ?? null;
+}
+
+function listQueued(seriesId) {
+  return db
+    .prepare(
+      `SELECT id, position, title, source_text AS sourceText FROM chapters
+       WHERE series_id = ? AND status = 'queued' ORDER BY position, id`
+    )
+    .all(seriesId);
+}
+
+// ตอนที่กำลังแปลแบบคิวแล้วต้องกลับเข้าคิว (เช่น โควตาหมด รอรีเซ็ต)
+function requeue(id) {
+  db.prepare("UPDATE chapters SET status = 'queued' WHERE id = ? AND queued_at IS NOT NULL").run(id);
+}
+
+// สรุปคิวของเรื่อง: { queued, translating }
+function queueCounts(seriesId) {
+  const rows = db
+    .prepare('SELECT status, COUNT(*) AS n FROM chapters WHERE series_id = ? AND queued_at IS NOT NULL GROUP BY status')
+    .all(seriesId);
+  const count = (status) => rows.find((r) => r.status === status)?.n ?? 0;
+  return { queued: count('queued'), translating: count('translating') };
+}
+
+// ตอนที่ยังไม่แปลและเข้าคิวได้ (ใช้บอกล่วงหน้าว่าต้องใช้กี่คำขอ)
+function listUntranslated(seriesId) {
+  return db
+    .prepare(
+      `SELECT id, LENGTH(source_text) AS sourceLength FROM chapters
+       WHERE series_id = ? AND ai_translation IS NULL AND status IN ('draft', 'failed') ORDER BY position, id`
+    )
+    .all(seriesId);
 }
 
 function markRead(id) {
@@ -199,4 +269,12 @@ module.exports = {
   markCancelled,
   markRead,
   deleteChapter,
+  enqueue,
+  dequeueAll,
+  dequeueOne,
+  nextQueuedSeries,
+  listQueued,
+  requeue,
+  queueCounts,
+  listUntranslated,
 };

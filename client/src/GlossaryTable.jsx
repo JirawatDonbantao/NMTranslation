@@ -83,8 +83,8 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
         </button>
       </div>
 
-      <div className="max-h-96 overflow-y-auto rounded-md border border-border">
-        <table className="w-full text-left text-sm">
+      <div className="max-h-[28rem] overflow-auto rounded-md border border-border">
+        <table className="w-full min-w-[42rem] text-left text-sm">
           <thead className="sticky top-0 bg-surface-2 text-text-muted">
             <tr>
               <th className="px-3 py-2 font-medium">ต้นฉบับ</th>
@@ -150,13 +150,13 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                   <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs">
                     {isEditing ? (
                       <>
-                        <button type="button" onClick={saveEdit} className="cursor-pointer text-brand hover:underline">
+                        <button type="button" onClick={saveEdit} className="cursor-pointer rounded px-2 py-1.5 text-brand hover:bg-surface-2">
                           บันทึก
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditing(null)}
-                          className="ml-2 cursor-pointer text-text-muted hover:underline"
+                          className="cursor-pointer rounded px-2 py-1.5 text-text-muted hover:bg-surface-2"
                         >
                           ยกเลิก
                         </button>
@@ -168,7 +168,8 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                             type="button"
                             title="ถูกต้องแล้ว ให้เป็นคำของคุณ ระบบจะไม่แตะอีก"
                             onClick={() => onConfirm(entry)}
-                            className="cursor-pointer text-brand hover:underline"
+                            aria-label={`ยืนยัน ${entry.source}`}
+                            className="cursor-pointer rounded px-2 py-1.5 text-brand hover:bg-surface-2"
                           >
                             ✓
                           </button>
@@ -176,7 +177,8 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                         <button
                           type="button"
                           onClick={() => setEditing({ id: entry.id, target: entry.target, kind: entry.kind, note: entry.note })}
-                          className="ml-2 cursor-pointer text-translator hover:underline"
+                          aria-label={`แก้ ${entry.source}`}
+                          className="cursor-pointer rounded px-2 py-1.5 text-translator hover:bg-surface-2"
                         >
                           แก้
                         </button>
@@ -184,7 +186,8 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                           type="button"
                           title="ลบ และไม่ต้องจดคำนี้ให้เรื่องนี้อีก"
                           onClick={() => onDelete(entry)}
-                          className="ml-2 cursor-pointer text-danger hover:underline"
+                          aria-label={`ลบ ${entry.source}`}
+                          className="cursor-pointer rounded px-2 py-1.5 text-danger hover:bg-surface-2"
                         >
                           ลบ
                         </button>
@@ -199,8 +202,8 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
         {visible.length === 0 && <p className="p-3 text-sm text-text-muted">ไม่พบศัพท์ที่ตรงกับการค้นหา</p>}
       </div>
       <p className="mt-2 text-xs text-text-muted">
-        ทดลอง = ระบบจดให้ ยังไม่เคยเจอซ้ำ · ยืนยันแล้ว = เจอในตอนอื่นแล้วใช้ตรง (ระบบยืนยันเอง) · ของคุณ = คุณใส่/แก้/กด ✓ เอง ·
-        ลบแล้วระบบจะไม่จดคำนั้นให้อีก
+        ทดลอง = ระบบจดให้ รอคุณตรวจ (ถูกแล้วกด ✓) · ยืนยันแล้ว = ยืนยันไว้ตั้งแต่ระบบเดิม · ของคุณ = คุณใส่/แก้/กด ✓ เอง ·
+        ลบแล้วระบบจะไม่จดคำนั้นให้อีก · มือถือเลื่อนตารางไปทางขวาเพื่อดูโน้ตและปุ่ม
       </p>
     </div>
   )

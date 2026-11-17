@@ -54,7 +54,7 @@ function QuotaBadge() {
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-surface p-3 shadow-lg">
           <p className="mb-1 font-medium">โควตา Gemini วันนี้ · รีเซ็ต {timeTH(quota.resetAt)} น.</p>
-          <p className="mb-2 text-xs text-text-muted">ลำดับที่ระบบใช้ (ตัวบนหมด → ใช้ตัวล่างต่อเอง) · 1 ตอน ≈ 1 คำขอ</p>
+          <p className="mb-2 text-xs text-text-muted">ลำดับที่ระบบใช้ (ตัวบนหมด → ใช้ตัวล่างต่อเอง) · แปลทีละตอน = 1 คำขอ · คิวแปลรวด 3 ตอน = 1 คำขอ</p>
           <ul className="space-y-1">
             {quota.models.map((m) => (
               <li key={m.id} className={`flex justify-between gap-2 ${m.inChain ? '' : 'text-text-muted'}`}>

@@ -155,9 +155,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_chapter_flags_chapter ON chapter_flags (chapter_id, resolved_at);
 `);
 
-// server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า
+// คิวแปล (Q2): queued_at ไม่เป็น null = อยู่ในคิว (status = 'queued' หรือ 'translating' ตอนที่คิวกำลังแปล)
+// เก็บใน DB → ปิดเปิด server แล้วคิวยังอยู่ ทำต่อเอง
+if (!chapterColumns.includes('queued_at')) db.exec('ALTER TABLE chapters ADD COLUMN queued_at INTEGER');
+
+// server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า (ตอนที่อยู่ในคิว = กลับเข้าคิว)
 db.exec(`
-  UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END
+  UPDATE chapters SET status = CASE
+      WHEN queued_at IS NOT NULL THEN 'queued'
+      WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END
   WHERE status = 'translating'
 `);
 

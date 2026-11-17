@@ -76,7 +76,10 @@ app.use((error, req, res, next) => {
 // เปิดทุกการ์ดเครือข่าย (มือถือในวง Wi-Fi เดียวกันเรียกผ่านหน้าเว็บที่ Vite proxy มาได้)
 if (require.main === module) {
   const port = Number(process.env.PORT) || 5000;
-  app.listen(port, () => console.log(`Server running on port ${port}`));
+  app.listen(port, () => {
+    console.log(`Server running on port ${port}`);
+    require('./src/services/queueWorker').start(); // มีคิวค้างจากรอบก่อน → ทำต่อ
+  });
 }
 
 module.exports = app;

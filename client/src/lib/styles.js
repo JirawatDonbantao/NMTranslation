@@ -6,5 +6,6 @@ export const inputClass =
 
 export const formatNumber = (n) => Number(n).toLocaleString('th-TH')
 
-// 1 ตอน ≈ 1 คำขอ Gemini (บทยาวมากอาจถูกแบ่งในเฟส 3)
-export const requestsFor = (chapterCount) => chapterCount
+// คิวแปลส่งรวดละ 3 ตอนในคำขอเดียว (Q2) → ~1 คำขอต่อ 3 ตอน (ตัวเลขจริงจาก server อยู่ใน GET /series/:id/queue)
+export const CHAPTERS_PER_REQUEST = 3
+export const requestsFor = (chapterCount) => Math.ceil(chapterCount / CHAPTERS_PER_REQUEST)

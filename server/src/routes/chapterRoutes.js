@@ -9,6 +9,7 @@ const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { streamNdjson } = require('../utils/ndjson');
 const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
+const queueWorker = require('../services/queueWorker');
 
 const router = express.Router();
 
@@ -271,6 +272,7 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
   if (chapter.status === 'translating') return res.status(409).json({ error: 'ตอนนี้กำลังแปลอยู่' });
   const series = seriesRepo.getSeries(chapter.seriesId);
 
+  chapterRepo.dequeueOne(id); // กดแปลเองระหว่างรอคิว = เอาออกจากคิว
   chapterRepo.setStatus(id, 'translating');
   return streamNdjson(res, async (send, signal) => {
     try {
@@ -287,6 +289,32 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
       throw err;
     }
   });
+});
+
+// ---------- คิวแปล (Q2) ----------
+// GET = สถานะคิวของเรื่อง · POST { chapterIds? } = เพิ่มเข้าคิว (ไม่ส่ง = ทุกตอนที่ยังไม่แปล) · DELETE = ยกเลิกคิว
+router.get('/series/:id/queue', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(queueWorker.status(id));
+});
+
+router.post('/series/:id/queue', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  const ids = req.body?.chapterIds;
+  if (ids !== undefined && (!Array.isArray(ids) || !ids.every((v) => Number.isInteger(v) && v > 0))) {
+    return res.status(400).json({ error: 'chapterIds ต้องเป็นรายการเลขตอน' });
+  }
+  const added = queueWorker.enqueue(id, ids ?? null);
+  return res.json({ added, ...queueWorker.status(id) });
+});
+
+router.delete('/series/:id/queue', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  const removed = queueWorker.cancel(id);
+  return res.json({ removed, ...queueWorker.status(id) });
 });
 
 module.exports = router;

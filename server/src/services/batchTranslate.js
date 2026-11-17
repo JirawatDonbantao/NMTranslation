@@ -1,0 +1,101 @@
+// แปลหลายตอนในคำขอเดียว (Q2 ตัวคูณโควตา: Google นับ "คำขอ" ไม่ใช่ความยาว)
+// ส่งไป:   <<<NMT_PART 1>>> ต้นฉบับตอนแรก <<<NMT_PART 2>>> ต้นฉบับตอนถัดไป ...
+// ได้กลับ: <<<NMT_PART 1>>> คำแปล ... <<<NMT_PART 2>>> คำแปล ... <<<NMT_TERMS>>> [ศัพท์ใหม่ของทุกตอนรวมกัน]
+// ตรวจทีละตอน: ส่วนที่หาย หรือย่อหน้าไม่ครบ = ไม่ผ่าน → ตัวทำงานคิวส่งตอนนั้นกลับไปแปลเดี่ยว ตอนที่ผ่านเก็บไว้ (สะดุดก็ไม่เสียทั้งคำขอ)
+// เรียก gemini ผ่าน object ของโมดูล (ไม่ destructure) เพื่อให้ test แทนที่ด้วย Gemini ปลอมได้
+const gemini = require('./geminiTranslate');
+const glossaryRepo = require('../db/glossaryRepo');
+const { matchEntries } = require('./glossary');
+const { createTermsSplitter, parseTermsJson, validateNewTerms } = require('./termExtraction');
+const { buildResult } = require('./translationService');
+
+const PART_MARKER = (n) => `<<<NMT_PART ${n}>>>`;
+const PART_LINE = /^[ \t]*<<<NMT_PART (\d+)>>>[ \t]*$/gm;
+
+const multiPartInstruction = (count) =>
+  [
+    `The input contains ${count} consecutive chapters of the same story. Each chapter starts with its own line ${PART_MARKER(1)}, ${PART_MARKER(2)}, and so on.`,
+    'Translate every chapter completely and in order, applying all the rules above to each one, and keep names, terms, and each character\'s pronouns consistent across the chapters.',
+    `In your output, put the same marker line (for example ${PART_MARKER(1)}) on its own line right before each translated chapter. Copy the markers exactly; never translate, merge, renumber, or skip them, and output nothing before the first marker.`,
+  ].join(' ');
+
+const TERMS_ONCE = 'Output the term list only once, after the last chapter, covering all chapters together.';
+
+// รวมต้นฉบับหลายตอนเป็นข้อความเดียว
+function buildBatchInput(chapters) {
+  return chapters.map((chapter, i) => `${PART_MARKER(i + 1)}\n${chapter.sourceText.trim()}`).join('\n\n');
+}
+
+// แยกคำแปลตามเส้นแบ่ง คืน Map(เลขส่วน → ข้อความ) · ส่วนที่ซ้ำ ใช้อันแรก
+function splitParts(translation) {
+  const parts = new Map();
+  const matches = [...translation.matchAll(PART_LINE)];
+  matches.forEach((match, i) => {
+    const n = Number(match[1]);
+    const end = i + 1 < matches.length ? matches[i + 1].index : translation.length;
+    const text = translation.slice(match.index + match[0].length, end).trim();
+    if (!parts.has(n) && text) parts.set(n, text);
+  });
+  return parts;
+}
+
+// chapters: [{ id, sourceText }] เรียงตามลำดับตอน (≥ 2 ตอน) · series: เรื่อง (ต้องมี เพราะคิวทำงานในเรื่อง)
+// คืน { model, newTerms, results: [{ id, ok, result?, reason? }] }
+async function translateBatch(chapters, series, signal) {
+  const text = buildBatchInput(chapters);
+  const allEntries = glossaryRepo.listEntries(series.id);
+  const glossaryEntries = matchEntries(text, allEntries);
+  const systemInstruction = [
+    gemini.buildSystemInstruction('novel', {
+      glossaryEntries,
+      styleNote: series.styleNote ?? '',
+      genres: series.genres ?? [],
+      collectTerms: true,
+    }),
+    TERMS_ONCE,
+    multiPartInstruction(chapters.length),
+  ].join('\n\n');
+
+  console.log(`🔄 แปลรวด ${chapters.length} ตอนในคำขอเดียว (Glossary ${glossaryEntries.length} คำ)`);
+  let usedModel = null;
+  const raw = await gemini.translateText(text, 'novel', {
+    systemInstruction,
+    signal,
+    onModel: (model) => {
+      usedModel = model;
+    },
+  });
+
+  const splitter = createTermsSplitter();
+  splitter.push(raw);
+  const { translation, termsRaw } = splitter.finish();
+  const parts = splitParts(translation);
+
+  const results = chapters.map((chapter, i) => {
+    const part = parts.get(i + 1);
+    if (!part) return { id: chapter.id, ok: false, reason: 'missing' };
+    // เส้นแบ่งของส่วนถัดไปหลุดเข้ามาในคำแปล (เช่น โมเดลแปลเส้นแบ่ง) = เชื่อไม่ได้
+    if (part.includes('NMT_PART')) return { id: chapter.id, ok: false, reason: 'marker' };
+    const matched = glossaryEntries.filter((entry) => matchEntries(chapter.sourceText, [entry]).length);
+    const result = buildResult(chapter.sourceText, part, false, matched, [], usedModel);
+    if (result.paragraphs.missing > 0) return { id: chapter.id, ok: false, reason: 'paragraphs', result };
+    return { id: chapter.id, ok: true, result };
+  });
+
+  // ศัพท์ใหม่: ตรวจกับต้นฉบับ/คำแปลของตอนที่ผ่านเท่านั้น (ตอนที่ไม่ผ่านจะถูกแปลใหม่และจดศัพท์เองอีกรอบ)
+  const passed = results.filter((r) => r.ok);
+  let newTerms = [];
+  if (passed.length) {
+    const candidates = validateNewTerms(parseTermsJson(termsRaw), {
+      sourceText: chapters.filter((c) => passed.some((r) => r.id === c.id)).map((c) => c.sourceText).join('\n\n'),
+      translation: passed.map((r) => r.result.translation).join('\n\n'),
+      existingSources: allEntries.map((e) => e.source),
+      rejectedSources: glossaryRepo.listRejected(series.id),
+    });
+    newTerms = glossaryRepo.addAutoEntries(series.id, candidates);
+  }
+  console.log(`📦 แปลรวดผ่าน ${passed.length}/${chapters.length} ตอน · ศัพท์ใหม่ ${newTerms.length} คำ`);
+  return { model: usedModel, newTerms, results };
+}
+
+module.exports = { translateBatch, buildBatchInput, splitParts, PART_MARKER };

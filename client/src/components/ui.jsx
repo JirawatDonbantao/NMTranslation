@@ -1,5 +1,5 @@
 // ชิ้นส่วนหน้าเว็บที่ใช้ซ้ำ (ปุ่ม, ปก, ป้ายสถานะ, กล่องแจ้ง) — สีทั้งหมดมาจากโทเคนใน index.css
-import { AlertTriangle, CheckCircle2, Circle, Loader2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Circle, Clock, Loader2, X } from 'lucide-react'
 import { ICON } from '../lib/styles'
 
 const BUTTON_VARIANTS = {
@@ -71,6 +71,7 @@ export function ChapterStatus({ chapter, mode }) {
       <Status icon={Circle} className="text-brand" text="ยังไม่อ่าน" />
     )
   }
+  if (chapter.status === 'queued') return <Status icon={Clock} className="text-translator" text="รอคิว" />
   if (chapter.status === 'failed') return <Status icon={AlertTriangle} className="text-danger" text="แปลไม่สำเร็จ" />
   if (chapter.hasTranslation) return <Status icon={CheckCircle2} className="text-brand" text="แปลแล้ว" />
   return <Status icon={Circle} className="text-text-muted" text="ยังไม่แปล" />

@@ -179,4 +179,4 @@ function toErrorResponse(error) {
   return { status: 500, error: 'แปลไม่สำเร็จ' };
 }
 
-module.exports = { validateTranslateRequest, translateChapter, toErrorResponse };
+module.exports = { validateTranslateRequest, translateChapter, toErrorResponse, buildResult, modelInfo };
