@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiRequest } from './api'
 import GlossaryTable from './GlossaryTable'
+import ReplaceDialog from './components/ReplaceDialog'
 import { KIND_OPTIONS } from './glossaryKinds'
 
 const inputClass =
@@ -125,12 +126,41 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
   }
 
   // แก้คำในตาราง หรือกด ✓ (changes = {}) → กลายเป็นคำของผู้ใช้ ระบบไม่แตะอีก
+  // ถ้าเปลี่ยนคำแปล และคำเดิมมีอยู่ในตอนที่แปลไปแล้ว → เปิดกล่องถามว่าจะแทนที่ทุกตอนไหม
   const handleSaveEntry = async (id, changes) => {
+    const before = entries.find((e) => e.id === id)
     try {
       await apiRequest(`/glossary/${id}`, { method: 'PUT', body: changes })
       await reloadEntries()
+      const to = changes.target?.trim()
+      if (before && to && before.target !== to) await previewReplace(before.target, to)
     } catch (error) {
       showError(error)
+    }
+  }
+
+  const [replacePreview, setReplacePreview] = useState(null)
+  const [replaceForm, setReplaceForm] = useState({ from: '', to: '' })
+  const [replacing, setReplacing] = useState(false)
+
+  // นับก่อน (dryRun) · ไม่เจอเลย = ไม่ต้องถาม
+  const previewReplace = async (from, to, { tellIfNone = false } = {}) => {
+    const result = await apiRequest(`/series/${seriesId}/replace`, { method: 'POST', body: { from, to, dryRun: true } })
+    if (result.total > 0) setReplacePreview(result)
+    else if (tellIfNone) showOk(`ไม่พบ “${from}” ในตอนที่แปลแล้ว`)
+  }
+
+  const applyReplace = async () => {
+    setReplacing(true)
+    try {
+      const { from, to } = replacePreview
+      const result = await apiRequest(`/series/${seriesId}/replace`, { method: 'POST', body: { from, to } })
+      setReplacePreview(null)
+      showOk(`แทนที่ “${from}” → “${to}” แล้ว ${result.total} จุดใน ${result.chapters.length} ตอน`)
+    } catch (error) {
+      showError(error)
+    } finally {
+      setReplacing(false)
     }
   }
 
@@ -293,6 +323,53 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
               onDelete={handleDeleteEntry}
             />
           </div>
+
+          {/* ค้น-แทนที่เองในทุกตอน (เช่น แก้สรรพนามหรือคำที่ไม่ได้อยู่ในตาราง) */}
+          <details className="mb-4">
+            <summary className="cursor-pointer text-sm text-text-muted">ค้น-แทนที่คำในทุกตอนที่แปลแล้ว</summary>
+            <form
+              className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                try {
+                  await previewReplace(replaceForm.from.trim(), replaceForm.to.trim(), { tellIfNone: true })
+                } catch (error) {
+                  showError(error)
+                }
+              }}
+            >
+              <input
+                value={replaceForm.from}
+                onChange={(e) => setReplaceForm({ ...replaceForm, from: e.target.value })}
+                placeholder="คำเดิม"
+                aria-label="คำเดิม"
+                className={inputClass}
+              />
+              <input
+                value={replaceForm.to}
+                onChange={(e) => setReplaceForm({ ...replaceForm, to: e.target.value })}
+                placeholder="คำใหม่"
+                aria-label="คำใหม่"
+                className={inputClass}
+              />
+              <button
+                type="submit"
+                disabled={!replaceForm.from.trim() || !replaceForm.to.trim()}
+                className={buttonClass}
+              >
+                ดูก่อนว่าเจอกี่จุด
+              </button>
+            </form>
+          </details>
+
+          {replacePreview && (
+            <ReplaceDialog
+              preview={replacePreview}
+              busy={replacing}
+              onApply={applyReplace}
+              onClose={() => setReplacePreview(null)}
+            />
+          )}
 
           {/* ตั้งค่าเรื่อง (ไม่ได้ใช้บ่อย ซ่อนไว้) */}
           <details>

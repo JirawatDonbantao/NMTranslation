@@ -17,6 +17,7 @@ function TranslatePage() {
   const [leftovers, setLeftovers] = useState([])
   // จำนวนย่อหน้าที่หายจากคำแปล (AI ตกย่อหน้าได้โดยไม่มี error)
   const [missingParagraphs, setMissingParagraphs] = useState(null)
+  const [restarts, setRestarts] = useState(0) // โมเดลถูกบล็อกกลางทางกี่ครั้ง (server สลับไปโมเดลถัดไปให้เอง)
   // Glossary: รายชื่อเรื่อง, เรื่องที่เลือก (null = ไม่ใช้ Glossary), ผลการใช้ศัพท์ของรอบล่าสุด
   const [seriesList, setSeriesList] = useState([])
   const [seriesId, setSeriesId] = useState(null)
@@ -70,6 +71,7 @@ function TranslatePage() {
     setGlossaryMissing([])
     setNewTerms([])
     setUsedModel(null)
+    setRestarts(0)
     setStartedAt(start)
     setNow(start)
 
@@ -78,8 +80,12 @@ function TranslatePage() {
 
     try {
       // คำแปลทยอยขึ้นจอระหว่างรอ แล้วแทนด้วยฉบับสุดท้าย (ผ่านการจัดเครื่องหมายแล้ว) ตอนจบ
-      const data = await streamTranslate({ text: inputText, profile, seriesId }, (piece) =>
-        setTranslation((previous) => (piece === null ? '' : previous + piece)),
+      const data = await streamTranslate(
+        { text: inputText, profile, seriesId },
+        (piece) => {
+          if (piece === null) setRestarts((n) => n + 1)
+          setTranslation((previous) => (piece === null ? '' : previous + piece))
+        },
         controller.signal
       )
 
@@ -235,6 +241,11 @@ function TranslatePage() {
               ยกเลิก
             </button>
           </>
+        )}
+        {startedAt !== null && restarts > 0 && (
+          <p className="mt-2 text-sm" role="status">
+            โมเดลก่อนหน้าถูกบล็อกกลางทาง กำลังแปลใหม่ด้วยโมเดลถัดไป (ครั้งที่ {restarts})
+          </p>
         )}
       </div>
 

@@ -7,6 +7,7 @@ const ROUTES = [
   ['series', /^\/s\/(\d+)$/],
   ['addChapters', /^\/s\/(\d+)\/add$/],
   ['glossary', /^\/s\/(\d+)\/glossary$/],
+  ['desk', /^\/s\/(\d+)\/desk$/],
   ['reader', /^\/read\/(\d+)$/],
   ['translate', /^\/translate$/],
 ]

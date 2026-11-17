@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Languages } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Flag, Languages, Pencil, PanelsTopLeft } from 'lucide-react'
 import { API_BASE, apiRequest } from '../api'
 import ReaderSettings from '../components/ReaderSettings'
+import { FlagForm, ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
 import { Notice, Spinner } from '../components/ui'
+import { useToast } from '../lib/useToast'
 import { navigate } from '../lib/router'
 import { useReaderSettings } from '../lib/prefs'
 
@@ -35,6 +37,9 @@ function Reader({ chapterId, mode }) {
   const [selected, setSelected] = useState(null) // ย่อหน้าที่แตะ
   const [openSource, setOpenSource] = useState(new Set()) // ย่อหน้าที่เปิดดูต้นฉบับ
   const [progress, setProgress] = useState(0)
+  const [tool, setTool] = useState(null) // ย่อหน้าที่เลือกกำลังเปิด: null | 'flag' | 'edit'
+  const [busy, setBusy] = useState(false)
+  const [toast, showToast] = useToast()
   const translator = mode === 'translator'
 
   useEffect(() => {
@@ -125,6 +130,37 @@ function Reader({ chapterId, mode }) {
 
   const pairs = chapter.paragraphs?.pairs ?? []
   const aligned = chapter.paragraphs?.aligned
+  const editedSet = new Set(chapter.editedParagraphs ?? [])
+  const flagsAt = (i) => (chapter.flags ?? []).filter((f) => f.paragraphIndex === i)
+
+  // แก้ย่อหน้า (นักแปล) → server คืนตอนทั้งตอนกลับมา (ย่อหน้าใหม่ + ป้าย + เรื่องที่แจ้งไว้ที่ปิดแล้ว)
+  const saveParagraph = async (i, body) => {
+    setBusy(true)
+    try {
+      setChapter(await apiRequest(`/chapters/${chapter.id}/paragraphs/${i}`, { method: 'PUT', body }))
+      setTool(null)
+      showToast(body.revert ? 'ย้อนเป็นฉบับ AI แล้ว' : 'บันทึกแล้ว')
+    } catch (err) {
+      showToast(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const sendFlag = async (i, reason, note) => {
+    setBusy(true)
+    try {
+      const flag = await apiRequest(`/chapters/${chapter.id}/flags`, { method: 'POST', body: { paragraphIndex: i, reason, note } })
+      setChapter((c) => ({ ...c, flags: [...(c.flags ?? []), flag] }))
+      setTool(null)
+      setSelected(null)
+      showToast('ส่งแจ้งแล้ว ขอบคุณที่ช่วยดูนะ')
+    } catch (err) {
+      showToast(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
   const fontFamily = settings.font === 'sans' ? 'var(--font-reading-sans)' : 'var(--font-reading)'
   const toggleSource = (i) =>
     setOpenSource((set) => {
@@ -151,6 +187,16 @@ function Reader({ chapterId, mode }) {
               {chapter.titleTh ?? chapter.title}
             </p>
           </div>
+          {translator && (
+            <a
+              href={`#/s/${series.id}/desk?ch=${chapter.id}`}
+              aria-label="เปิดตอนนี้ในโต๊ะนักแปล"
+              title="เปิดในโต๊ะนักแปล"
+              className="hidden size-11 shrink-0 items-center justify-center rounded-md text-translator hover:bg-surface-2 lg:inline-flex"
+            >
+              <PanelsTopLeft size={20} strokeWidth={1.75} aria-hidden="true" />
+            </a>
+          )}
           <button
             type="button"
             aria-label="ตั้งค่าการอ่าน"
@@ -188,7 +234,11 @@ function Reader({ chapterId, mode }) {
             return (
               <div key={i} className="mb-[0.9em]">
                 <p
-                  onClick={() => setSelected(isSelected ? null : i)}
+                  onClick={() => {
+                    if (isSelected && tool) return // กำลังแก้/แจ้งอยู่ แตะซ้ำไม่ปิด
+                    setTool(null)
+                    setSelected(isSelected ? null : i)
+                  }}
                   className={`cursor-pointer rounded-sm transition-colors ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''} ${isSystem ? 'my-2 rounded-md border border-dashed border-text-muted/60 px-3 py-2 text-center' : ''}`}
                 >
                   {pair.translation}
@@ -202,7 +252,20 @@ function Reader({ chapterId, mode }) {
                     {pair.source}
                   </p>
                 )}
-                {isSelected && (
+                {translator && <ParagraphBadges edited={editedSet.has(i)} flags={flagsAt(i)} />}
+                {isSelected && tool === 'edit' && (
+                  <ParagraphEditor
+                    initial={pair.translation}
+                    busy={busy}
+                    onSave={(text) => saveParagraph(i, { text })}
+                    onRevert={editedSet.has(i) ? () => saveParagraph(i, { revert: true }) : null}
+                    onCancel={() => setTool(null)}
+                  />
+                )}
+                {isSelected && tool === 'flag' && (
+                  <FlagForm busy={busy} onSubmit={(reason, note) => sendFlag(i, reason, note)} onCancel={() => setTool(null)} />
+                )}
+                {isSelected && !tool && (
                   <div className="mt-1 flex flex-wrap items-center gap-2 font-ui text-sm" style={{ lineHeight: 1.4 }}>
                     {pair.source ? (
                       !settings.showSource && (
@@ -217,6 +280,22 @@ function Reader({ chapterId, mode }) {
                       )
                     ) : (
                       <span className="text-text-muted">จับคู่กับต้นฉบับไม่ได้ (จำนวนย่อหน้าไม่ตรงกัน)</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setTool('flag')}
+                      className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-3"
+                    >
+                      <Flag size={15} aria-hidden="true" /> แจ้งว่าแปลแปลก
+                    </button>
+                    {translator && (
+                      <button
+                        type="button"
+                        onClick={() => setTool('edit')}
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-translator/60 bg-translator-soft px-3 text-translator"
+                      >
+                        <Pencil size={15} aria-hidden="true" /> แก้คำแปล
+                      </button>
                     )}
                   </div>
                 )}
@@ -267,6 +346,7 @@ function Reader({ chapterId, mode }) {
           )}
         </article>
       )}
+      {toast}
     </div>
   )
 }

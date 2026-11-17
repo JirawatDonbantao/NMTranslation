@@ -3,7 +3,10 @@ import {
   ArrowLeft,
   BookA,
   BookOpen,
+  Download,
+  Flag,
   Loader2,
+  PanelsTopLeft,
   Pencil,
   Play,
   Plus,
@@ -12,7 +15,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react'
-import { apiRequest } from '../api'
+import { API_BASE, apiRequest } from '../api'
 import SeriesForm from '../components/SeriesForm'
 import { Button, ChapterStatus, Cover, IconButton, Notice, Spinner } from '../components/ui'
 import { navigate } from '../lib/router'
@@ -83,7 +86,8 @@ function SeriesPage({ seriesId, mode, route }) {
     ready[0]
 
   const translateOne = (chapter) => {
-    if (chapter.hasTranslation && !window.confirm(`แปล “${chapter.title}” ใหม่? ใช้โควตา 1 คำขอ และแทนคำแปลเดิมของ AI`)) return
+    const keepEdit = chapter.hasEdit ? '\n\nตอนนี้มีฉบับที่คุณแก้ไว้ ซึ่งจะยังแสดงอยู่ (ถ้าอยากเห็นฉบับ AI ใหม่ กด “ทิ้งที่แก้ทั้งตอน” ในโต๊ะนักแปล)' : ''
+    if (chapter.hasTranslation && !window.confirm(`แปล “${chapter.title}” ใหม่? ใช้โควตา 1 คำขอ และแทนคำแปลเดิมของ AI${keepEdit}`)) return
     runner.run([chapter.id], { force: chapter.hasTranslation })
   }
 
@@ -185,14 +189,20 @@ function SeriesPage({ seriesId, mode, route }) {
             </li>
             <li className="rounded-md bg-surface-2 p-2">
               <span className="font-medium">3. ตรวจคำแปล & ศัพท์</span> · รอตรวจ {series.trialCount} คำ
+              {series.flagCount > 0 && ` · นักอ่านแจ้ง ${series.flagCount} จุด`}
             </li>
           </ol>
           <div className="flex flex-wrap gap-2">
+            {ready.length > 0 && (
+              <Button variant="translator" icon={PanelsTopLeft} onClick={() => navigate(`/s/${seriesId}/desk`)}>
+                โต๊ะนักแปล
+              </Button>
+            )}
             <Button icon={Plus} onClick={() => navigate(`/s/${seriesId}/add`)}>
               เพิ่มตอน
             </Button>
             <Button
-              variant="translator"
+              variant={ready.length > 0 ? 'outline' : 'translator'}
               icon={Play}
               disabled={!pending.length || Boolean(running)}
               onClick={() => runner.run(pending.map((c) => c.id))}
@@ -202,6 +212,18 @@ function SeriesPage({ seriesId, mode, route }) {
             <Button icon={BookA} onClick={() => navigate(`/s/${seriesId}/glossary`)}>
               ศัพท์ (Glossary)
             </Button>
+            {ready.length > 0 && (
+              <span className="inline-flex items-center gap-1 text-sm">
+                <Download size={16} className="text-text-muted" aria-hidden="true" />
+                ส่งออกรวมเล่ม {ready.length} ตอน:
+                <a className="rounded px-1 text-translator underline" href={`${API_BASE}/series/${seriesId}/export?format=txt`} download>
+                  .txt
+                </a>
+                <a className="rounded px-1 text-translator underline" href={`${API_BASE}/series/${seriesId}/export?format=md`} download>
+                  .md
+                </a>
+              </span>
+            )}
           </div>
         </section>
       )}
@@ -216,6 +238,9 @@ function SeriesPage({ seriesId, mode, route }) {
             กำลังแปล {runningChapter ? `ตอนที่ ${runningChapter.position}` : ''}
             {running.ids.length > 1 && ` (${running.index + 1}/${running.ids.length})`} · {elapsed} วิ ·{' '}
             {running.chars.toLocaleString('th-TH')} ตัวอักษร
+            {running.restarts > 0 && (
+              <span className="block text-xs">โมเดลก่อนหน้าถูกบล็อกกลางทาง กำลังแปลใหม่ด้วยโมเดลถัดไป (ครั้งที่ {running.restarts})</span>
+            )}
             <span className="block text-xs text-text-muted">เปิดหน้านี้ค้างไว้จนแปลเสร็จ (ออกจากหน้า = หยุดแปล)</span>
           </span>
           <Button size="sm" icon={Square} onClick={runner.stop}>
@@ -264,6 +289,16 @@ function SeriesPage({ seriesId, mode, route }) {
                       </span>
                       {translator && chapter.error && ['failed', 'done'].includes(chapter.status) && (
                         <span className="block truncate text-xs text-danger">{chapter.error}</span>
+                      )}
+                      {translator && (chapter.hasEdit || chapter.flagCount > 0) && (
+                        <span className="mt-0.5 flex flex-wrap gap-1 text-xs">
+                          {chapter.hasEdit && <span className="rounded-full bg-translator-soft px-2 text-translator">แก้แล้ว</span>}
+                          {chapter.flagCount > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2">
+                              <Flag size={11} aria-hidden="true" /> นักอ่านแจ้ง {chapter.flagCount}
+                            </span>
+                          )}
+                        </span>
                       )}
                     </span>
                     <span className="hidden sm:inline">

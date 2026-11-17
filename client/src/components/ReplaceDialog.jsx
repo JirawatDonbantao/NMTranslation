@@ -1,0 +1,60 @@
+// กล่องยืนยันการแทนที่ทุกตอน (หลังแก้คำแปลของศัพท์ หรือสั่งค้น-แทนที่เอง)
+// preview = ผล dryRun จาก POST /series/:id/replace → { from, to, total, chapters: [{ id, title, count, examples }], protectedTerms }
+import { useEffect, useRef } from 'react'
+import { Replace } from 'lucide-react'
+import { Button } from './ui'
+
+function ReplaceDialog({ preview, busy, onApply, onClose }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (dialog && !dialog.open) dialog.showModal()
+  }, [])
+  const { from, to, total, chapters, protectedTerms } = preview
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      aria-labelledby="replace-title"
+      className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-xl border border-border bg-surface p-0 text-text backdrop:bg-black/50"
+    >
+      <div className="space-y-3 p-4">
+        <h2 id="replace-title" className="text-lg font-semibold">
+          เปลี่ยน “{from}” → “{to}”
+        </h2>
+        <p>
+          พบ <strong>{total} จุด</strong> ใน {chapters.length} ตอน
+        </p>
+        <ul className="max-h-64 space-y-2 overflow-y-auto rounded-md bg-surface-2 p-2 text-sm">
+          {chapters.map((c) => (
+            <li key={c.id}>
+              <span className="font-medium">{c.title}</span> · {c.count} จุด
+              {c.examples.map((ex, i) => (
+                <span key={i} className="block truncate text-text-muted">
+                  …{ex.before}
+                  <mark className="rounded bg-accent-soft px-0.5 text-text line-through">{from}</mark>
+                  <mark className="rounded bg-translator-soft px-0.5 text-translator">{to}</mark>
+                  {ex.after}…
+                </span>
+              ))}
+            </li>
+          ))}
+        </ul>
+        {protectedTerms.length > 0 && (
+          <p className="text-sm text-text-muted">
+            ไม่แตะคำที่เป็นส่วนของศัพท์อื่น: {protectedTerms.join(', ')}
+          </p>
+        )}
+        <p className="text-sm text-text-muted">บันทึกเป็นฉบับแก้ของแต่ละตอน ฉบับ AI ยังเก็บไว้ (ย้อนได้ในโต๊ะนักแปล)</p>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button variant="translator" icon={Replace} disabled={busy} onClick={onApply}>
+            แทนที่ทั้งหมด ({total} จุด)
+          </Button>
+          <Button onClick={() => ref.current?.close()}>แก้เฉพาะในตารางศัพท์</Button>
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+export default ReplaceDialog

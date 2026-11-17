@@ -5,7 +5,7 @@ import { translateChapterStream } from '../api'
 import { refreshQuota } from './quota'
 
 export function useTranslateRunner({ onChapterDone, onFinished }) {
-  const [state, setState] = useState(null) // { ids, index, chapterId, startedAt, chars }
+  const [state, setState] = useState(null) // { ids, index, chapterId, startedAt, chars, restarts }
   const [error, setError] = useState('')
   const controllerRef = useRef(null)
   const callbacks = useRef({ onChapterDone, onFinished })
@@ -23,12 +23,14 @@ export function useTranslateRunner({ onChapterDone, onFinished }) {
     try {
       for (let index = 0; index < ids.length; index += 1) {
         const chapterId = ids[index]
-        setState({ ids, index, chapterId, startedAt: Date.now(), chars: 0 })
+        setState({ ids, index, chapterId, startedAt: Date.now(), chars: 0, restarts: 0 })
         try {
           const result = await translateChapterStream(
             chapterId,
             { force },
-            (text) => setState((s) => s && { ...s, chars: text === null ? 0 : s.chars + text.length }),
+            // null = โมเดลถูกบล็อกกลางทาง server เริ่มใหม่กับโมเดลถัดไป → นับใหม่ + บอกผู้ใช้
+            (text) =>
+              setState((s) => s && (text === null ? { ...s, chars: 0, restarts: s.restarts + 1 } : { ...s, chars: s.chars + text.length })),
             controller.signal
           )
           callbacks.current.onChapterDone?.(result)

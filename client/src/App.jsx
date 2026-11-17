@@ -11,9 +11,10 @@ import AddChapters from './pages/AddChapters'
 import Reader from './pages/Reader'
 import GlossaryPage from './pages/GlossaryPage'
 import TranslatePage from './pages/TranslatePage'
+import Desk from './pages/Desk'
 
 // หน้าที่มีเฉพาะในโหมดนักแปล
-const TRANSLATOR_ONLY = new Set(['newSeries', 'addChapters', 'glossary', 'translate'])
+const TRANSLATOR_ONLY = new Set(['newSeries', 'addChapters', 'glossary', 'translate', 'desk'])
 
 function App() {
   const route = useRoute()
@@ -50,6 +51,17 @@ function App() {
   else if (route.name === 'addChapters') page = <AddChapters key={route.id} seriesId={route.id} />
   else if (route.name === 'glossary') page = <GlossaryPage key={route.id} seriesId={route.id} />
   else if (route.name === 'translate') page = <TranslatePage />
+  else if (route.name === 'desk') {
+    // โต๊ะนักแปลใช้เต็มความกว้างจอ (3 คอลัมน์) ไม่จำกัด max-w เหมือนหน้าอื่น
+    return (
+      <>
+        <TopBar />
+        <main>
+          <Desk key={route.id} seriesId={route.id} route={route} />
+        </main>
+      </>
+    )
+  }
   else
     page = (
       <p className="py-16 text-center text-text-muted">

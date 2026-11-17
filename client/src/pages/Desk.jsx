@@ -1,0 +1,356 @@
+// 05 โต๊ะนักแปล (คอม): ซ้าย = รายการตอน · กลาง = ต้นฉบับคู่คำแปลทีละย่อหน้า คลิกแก้ได้ · ขวา = ศัพท์ในตอน + จุดที่ต้องตรวจ + ข้อมูลโมเดล
+// จอแคบกว่า 1024px: ซ่อนคอลัมน์ซ้าย/ขวา แสดงป้ายแนะนำให้ใช้คอม หรือแก้รายย่อหน้าในห้องอ่านแทน
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Monitor, RotateCcw } from 'lucide-react'
+import { apiRequest } from '../api'
+import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
+import { Button, Notice, Spinner } from '../components/ui'
+import { useToast } from '../lib/useToast'
+import { glossaryStatus, termInSource } from '../glossaryKinds'
+import { flagLabel } from '../lib/flags'
+import { navigate } from '../lib/router'
+
+const COLUMN = 'lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto'
+
+function chapterLabel(c) {
+  return c.titleTh ?? c.title
+}
+
+function ChapterItem({ chapter, active }) {
+  const icon = chapter.flagCount ? (
+    <Flag size={14} className="text-accent" aria-hidden="true" />
+  ) : chapter.status === 'failed' || chapter.error ? (
+    <AlertTriangle size={14} className="text-danger" aria-hidden="true" />
+  ) : chapter.hasTranslation ? (
+    <CheckCircle2 size={14} className="text-brand" aria-hidden="true" />
+  ) : (
+    <Circle size={14} className="text-text-muted" aria-hidden="true" />
+  )
+  const note = [
+    !chapter.hasTranslation && 'ยังไม่แปล',
+    chapter.hasEdit && 'แก้แล้ว',
+    chapter.flagCount > 0 && `แจ้ง ${chapter.flagCount}`,
+    chapter.error && (chapter.status === 'failed' ? 'แปลไม่สำเร็จ' : 'ย่อหน้าหาย'),
+  ].filter(Boolean)
+  return (
+    <a
+      href={`#/s/${chapter.seriesId}/desk?ch=${chapter.id}`}
+      aria-current={active ? 'page' : undefined}
+      className={`flex items-start gap-2 rounded-md px-2 py-2 text-sm ${active ? 'bg-translator-soft font-medium' : 'hover:bg-surface-2'}`}
+    >
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <span className="min-w-0">
+        <span className="block truncate">{chapterLabel(chapter)}</span>
+        {note.length > 0 && <span className="block text-xs text-text-muted">{note.join(' · ')}</span>}
+      </span>
+    </a>
+  )
+}
+
+function Desk({ seriesId, route }) {
+  const [series, setSeries] = useState(null)
+  const [chapters, setChapters] = useState(null)
+  const [entries, setEntries] = useState([])
+  const [chapter, setChapter] = useState(null)
+  const [editing, setEditing] = useState(null) // เลขย่อหน้าที่กำลังแก้
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [toast, showToast] = useToast()
+  const requested = Number(route.query.get('ch')) || null
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([
+      apiRequest(`/series/${seriesId}`),
+      apiRequest(`/series/${seriesId}/chapters`),
+      apiRequest(`/series/${seriesId}/glossary`),
+    ]).then(
+      ([s, list, glossary]) => {
+        if (cancelled) return
+        setSeries(s)
+        setChapters(list)
+        setEntries(glossary)
+        // ไม่ได้ระบุตอน → เลือกให้ครั้งเดียวแล้วล็อกไว้ใน URL (ไม่งั้นพอปิดเรื่องที่แจ้งครบ ตอนที่เปิดจะกระโดดไปตอนอื่น)
+        const current = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('ch')
+        const first = list.find((c) => c.flagCount > 0) ?? list.find((c) => c.hasTranslation) ?? list[0]
+        if (!current && first) navigate(`/s/${seriesId}/desk?ch=${first.id}`, { replace: true })
+      },
+      (err) => !cancelled && setError(err.message)
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [seriesId])
+
+  // ตอนที่เปิด = ?ch= (ตอนเริ่มต้นถูกใส่ลง URL ตอนโหลดรายการแล้ว)
+  const chapterId = chapters && requested && chapters.some((c) => c.id === requested) ? requested : null
+
+  useEffect(() => {
+    if (!chapterId) return
+    let cancelled = false
+    apiRequest(`/chapters/${chapterId}`).then(
+      (data) => {
+        if (cancelled) return
+        setEditing(null)
+        setChapter(data)
+      },
+      (err) => !cancelled && setError(err.message)
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [chapterId])
+
+  const terms = useMemo(() => {
+    if (!chapter) return []
+    const translation = chapter.text ?? ''
+    return entries
+      .filter((e) => termInSource(e, chapter.sourceText))
+      .map((e) => ({ ...e, used: translation.includes(e.target) }))
+      .sort((a, b) => Number(a.used) - Number(b.used) || a.source.localeCompare(b.source))
+  }, [chapter, entries])
+
+  // หลังแก้: อัปเดตตอนนี้ + ตัวนับในรายการตอนซ้ายมือ
+  const applyChapter = (data) => {
+    setChapter(data)
+    setChapters((list) => list.map((c) => (c.id === data.id ? { ...c, hasEdit: data.hasEdit, flagCount: data.flags.length, error: data.error, titleTh: data.titleTh } : c)))
+  }
+
+  const run = async (task, message) => {
+    setBusy(true)
+    try {
+      await task()
+      if (message) showToast(message)
+    } catch (err) {
+      showToast(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveParagraph = (i, body) =>
+    run(async () => {
+      applyChapter(await apiRequest(`/chapters/${chapter.id}/paragraphs/${i}`, { method: 'PUT', body }))
+      setEditing(null)
+    }, body.revert ? 'ย้อนเป็นฉบับ AI แล้ว' : 'บันทึกแล้ว')
+
+  const resolveFlag = (flag) =>
+    run(async () => {
+      await apiRequest(`/flags/${flag.id}/resolve`, { method: 'POST' })
+      applyChapter({ ...chapter, flags: chapter.flags.filter((f) => f.id !== flag.id) })
+    }, 'ปิดเรื่องที่แจ้งแล้ว')
+
+  const revertChapter = () => {
+    if (!window.confirm('ทิ้งทุกจุดที่แก้ในตอนนี้ แล้วกลับไปใช้ฉบับ AI?')) return
+    run(async () => applyChapter(await apiRequest(`/chapters/${chapter.id}/translation`, { method: 'DELETE' })), 'กลับไปใช้ฉบับ AI แล้ว')
+  }
+
+  const jumpTo = (i) => document.getElementById(`desk-p-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+
+  if (error && !series) return <div className="p-4"><Notice type="error">{error}</Notice></div>
+  if (!series || !chapters) return <div className="p-4"><Spinner /></div>
+
+  const pairs = chapter?.paragraphs?.pairs ?? []
+  const aligned = chapter?.paragraphs?.aligned
+  const edited = new Set(chapter?.editedParagraphs ?? [])
+  const flagsAt = (i) => (chapter?.flags ?? []).filter((f) => f.paragraphIndex === i)
+
+  return (
+    <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)_320px]">
+      {/* ซ้าย: รายการตอน */}
+      <nav aria-label="ตอนทั้งหมด" className={`hidden border-r border-border p-2 lg:block ${COLUMN}`}>
+        <a href={`#/s/${series.id}`} className="mb-2 block truncate px-2 py-1 text-sm font-semibold hover:underline">
+          {series.name}
+        </a>
+        {chapters.map((c) => (
+          <ChapterItem key={c.id} chapter={c} active={c.id === chapter?.id} />
+        ))}
+      </nav>
+
+      {/* กลาง: ต้นฉบับ ↔ คำแปล */}
+      <section aria-label="ต้นฉบับคู่คำแปล" className={`min-w-0 px-4 pb-16 ${COLUMN}`}>
+        <div className="mb-3 flex items-start gap-2 rounded-md border border-border bg-surface-2 p-3 text-sm lg:hidden">
+          <Monitor size={18} className="mt-0.5 shrink-0 text-translator" aria-hidden="true" />
+          <p>
+            โต๊ะนักแปลออกแบบไว้สำหรับจอคอม (กว้าง 1024px ขึ้นไป) · บนมือถือแตะย่อหน้าในห้องอ่านแล้วกด “แก้คำแปล” ได้เหมือนกัน
+          </p>
+        </div>
+        <label className="mb-3 block lg:hidden">
+          <span className="sr-only">เลือกตอน</span>
+          <select
+            value={chapter?.id ?? ''}
+            onChange={(e) => navigate(`/s/${series.id}/desk?ch=${e.target.value}`)}
+            className="min-h-11 w-full rounded-md border border-border bg-surface px-3"
+          >
+            {chapters.map((c) => (
+              <option key={c.id} value={c.id}>
+                {chapterLabel(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {requested && !chapterId ? (
+          <p className="py-10 text-center text-text-muted">ไม่พบตอนนี้ในเรื่อง (อาจถูกลบไปแล้ว) · เลือกตอนจากรายการ</p>
+        ) : !chapter ? (
+          <Spinner />
+        ) : (
+          <>
+            <header className="sticky top-0 z-10 -mx-4 mb-3 flex flex-wrap items-center gap-2 border-b border-border bg-bg/95 px-4 py-3 backdrop-blur">
+              <h1 className="mr-auto min-w-0 truncate text-lg font-semibold">{chapterLabel(chapter)}</h1>
+              {chapter.hasTranslation && (
+                <Button size="sm" icon={BookOpen} onClick={() => navigate(`/read/${chapter.id}`)}>
+                  ห้องอ่าน
+                </Button>
+              )}
+              {chapter.hasEdit && (
+                <Button size="sm" variant="ghost" icon={RotateCcw} disabled={busy} onClick={revertChapter}>
+                  ทิ้งที่แก้ทั้งตอน
+                </Button>
+              )}
+            </header>
+
+            {!chapter.hasTranslation ? (
+              <p className="py-10 text-center text-text-muted">
+                ตอนนี้ยังไม่ได้แปล · สั่งแปลได้ที่{' '}
+                <a className="text-brand underline" href={`#/s/${series.id}`}>
+                  หน้าเรื่อง
+                </a>
+              </p>
+            ) : (
+              <>
+                {!aligned && (
+                  <Notice type="warn">
+                    ย่อหน้าไม่ตรงกับต้นฉบับ ({chapter.paragraphs.sourceCount} → {chapter.paragraphs.translationCount}) จึงวางคู่กันไม่ได้
+                    · แก้ทีละย่อหน้าได้ แต่ควรกดแปลใหม่ที่หน้าเรื่อง
+                  </Notice>
+                )}
+                <ol className="mt-2 space-y-1">
+                  {pairs.map((pair, i) => {
+                    const flags = flagsAt(i)
+                    const isEditing = editing === i
+                    return (
+                      <li
+                        key={i}
+                        id={`desk-p-${i}`}
+                        className={`grid gap-x-4 gap-y-1 rounded-md p-2 md:grid-cols-2 ${flags.length ? 'bg-accent-soft/60' : isEditing ? 'bg-translator-soft' : 'hover:bg-surface-2'}`}
+                      >
+                        <p lang="en" className="text-sm text-text-muted" style={{ lineHeight: 1.6 }}>
+                          <span className="mr-1 font-mono text-xs opacity-60">{i}</span>
+                          {pair.source ?? '—'}
+                        </p>
+                        <div lang="th" className="min-w-0">
+                          {isEditing ? (
+                            <ParagraphEditor
+                              initial={pair.translation}
+                              busy={busy}
+                              onSave={(text) => saveParagraph(i, { text })}
+                              onRevert={edited.has(i) ? () => saveParagraph(i, { revert: true }) : null}
+                              onCancel={() => setEditing(null)}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setEditing(i)}
+                              title="คลิกเพื่อแก้"
+                              className="w-full cursor-text rounded text-left font-reading"
+                              style={{ lineHeight: 1.7 }}
+                            >
+                              {pair.translation}
+                            </button>
+                          )}
+                          <ParagraphBadges edited={edited.has(i)} flags={flags} />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ol>
+              </>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* ขวา: ศัพท์ · จุดที่ต้องตรวจ · โมเดล */}
+      <aside aria-label="ข้อมูลประกอบ" className={`border-t border-border p-4 text-sm lg:border-t-0 lg:border-l ${COLUMN}`}>
+        {chapter && (
+          <div className="space-y-5">
+            <section>
+              <h2 className="mb-2 font-semibold">จุดที่ต้องตรวจ</h2>
+              {chapter.flags?.length || chapter.leftovers?.length || chapter.error ? (
+                <ul className="space-y-2">
+                  {chapter.error && (
+                    <li className="flex gap-1 text-danger">
+                      <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> {chapter.error}
+                    </li>
+                  )}
+                  {chapter.flags.map((f) => (
+                    <li key={f.id} className="rounded-md border border-accent/60 bg-accent-soft p-2">
+                      <button type="button" onClick={() => jumpTo(f.paragraphIndex)} className="block w-full cursor-pointer text-left">
+                        <span className="font-medium">
+                          ย่อหน้า {f.paragraphIndex}: {flagLabel(f.reason)}
+                        </span>
+                        {f.note && <span className="block">“{f.note}”</span>}
+                        <span className="mt-1 line-clamp-2 block text-xs text-text-muted">{f.excerpt}</span>
+                      </button>
+                      <Button size="sm" variant="ghost" icon={Check} className="mt-1" disabled={busy} onClick={() => resolveFlag(f)}>
+                        ดูแล้ว ไม่ต้องแก้
+                      </Button>
+                    </li>
+                  ))}
+                  {chapter.leftovers?.map((l) => (
+                    <li key={`${l.type}:${l.text}`} className="flex gap-1">
+                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
+                      คำหลุด ({l.type}) “{l.text}” บรรทัด {l.line}
+                      {l.count > 1 ? ` ×${l.count}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-text-muted">ไม่มีจุดค้าง</p>
+              )}
+            </section>
+
+            <section>
+              <h2 className="mb-1 font-semibold">ศัพท์ในตอนนี้ ({terms.length})</h2>
+              <p className="mb-2 text-xs text-text-muted">ที่มี ⚠ = ไม่เจอคำแปลนี้ในตอน (อาจแปลไม่ตรง Glossary)</p>
+              <ul className="space-y-1">
+                {terms.map((t) => {
+                  const status = glossaryStatus(t)
+                  return (
+                    <li key={t.id} className="flex items-baseline gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="text-text-muted">{t.source}</span> → {t.target}
+                        {!t.used && (
+                          <span className="ml-1 text-danger" title="ไม่เจอคำแปลนี้ในตอน">
+                            ⚠
+                          </span>
+                        )}
+                      </span>
+                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${status.className}`}>{status.label}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+              <a href={`#/s/${series.id}/glossary`} className="mt-2 inline-block text-translator underline">
+                เปิดตาราง Glossary
+              </a>
+            </section>
+
+            {chapter.model && (
+              <section className="text-text-muted">
+                <h2 className="mb-1 font-semibold text-text">โมเดล</h2>
+                <p>{chapter.model}</p>
+                {chapter.translatedAt && <p>แปลเมื่อ {new Date(chapter.translatedAt).toLocaleString('th-TH')}</p>}
+                {chapter.hasEdit && <p>มีฉบับแก้ (ฉบับ AI ยังเก็บไว้)</p>}
+              </section>
+            )}
+          </div>
+        )}
+      </aside>
+      {toast}
+    </div>
+  )
+}
+
+export default Desk

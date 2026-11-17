@@ -1,16 +1,10 @@
 import { useState } from 'react'
-import { KIND_LABEL, KIND_OPTIONS } from './glossaryKinds'
+import { KIND_LABEL, KIND_OPTIONS, glossaryStatus } from './glossaryKinds'
 
 const cellInput =
   'w-full rounded border border-border bg-bg px-1.5 py-1 text-sm text-text focus:border-translator focus:outline-none'
 
-// สถานะของศัพท์ (ระบบตรวจอัตโนมัติ):
-//   ทดลอง = ระบบจดจากการแปล ยังไม่เคยเจอซ้ำ · ยืนยันแล้ว = เจอในตอนอื่นแล้วใช้ตรง · ของคุณ = ผู้ใช้ใส่/แก้/ยืนยันเอง
-function statusOf(entry) {
-  if (entry.origin === 'manual') return { key: 'mine', label: 'ของคุณ', className: 'bg-brand-soft text-brand' }
-  if (entry.status === 'confirmed') return { key: 'confirmed', label: 'ยืนยันแล้ว', className: 'bg-translator-soft text-text' }
-  return { key: 'trial', label: 'ทดลอง', className: 'bg-accent-soft text-text' }
-}
+const statusOf = glossaryStatus
 
 const STATUS_FILTERS = [
   ['all', 'ทั้งหมด'],

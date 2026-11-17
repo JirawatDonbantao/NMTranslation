@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, BookOpen, ChevronRight, Languages, Plus, Sparkles } from 'lucide-react'
+import { AlertTriangle, BookOpen, ChevronRight, Flag, Languages, Plus, Sparkles } from 'lucide-react'
 import { apiRequest } from '../api'
 import { Button, Cover, Notice, Spinner } from '../components/ui'
 import { ICON } from '../lib/styles'
@@ -34,6 +34,7 @@ function Library({ mode }) {
   const failed = series.reduce((n, s) => n + s.failedCount + (s.warnCount ?? 0), 0)
   const trial = series.reduce((n, s) => n + s.trialCount, 0)
   const untranslated = series.reduce((n, s) => n + (s.chapterCount - s.doneCount - s.failedCount), 0)
+  const flagged = series.reduce((n, s) => n + (s.flagCount ?? 0), 0)
 
   return (
     <div className="space-y-6">
@@ -71,16 +72,25 @@ function Library({ mode }) {
         </section>
       )}
 
-      {translator && (failed > 0 || trial > 0 || untranslated > 0) && (
+      {translator && (failed > 0 || trial > 0 || untranslated > 0 || flagged > 0) && (
         <section aria-label="สิ่งที่ต้องดูแล" className="rounded-xl border border-translator/40 bg-translator-soft p-4">
           <p className="mb-2 font-medium text-translator">สิ่งที่ต้องดูแลตอนนี้</p>
           <ul className="space-y-1 text-sm">
             {series
-              .filter((s) => s.failedCount || s.warnCount || s.trialCount || s.chapterCount - s.doneCount - s.failedCount > 0)
+              .filter((s) => s.failedCount || s.warnCount || s.trialCount || s.flagCount || s.chapterCount - s.doneCount - s.failedCount > 0)
               .map((s) => (
                 <li key={s.id}>
-                  <a href={`#/s/${s.id}`} className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 hover:underline">
+                  {/* มีคนแจ้ง → พาไปโต๊ะนักแปล (เปิดตอนแรกที่ถูกแจ้งให้เอง) */}
+                  <a
+                    href={s.flagCount ? `#/s/${s.id}/desk` : `#/s/${s.id}`}
+                    className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 hover:underline"
+                  >
                     <span className="font-medium">{s.name}</span>
+                    {s.flagCount > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <Flag size={14} className="text-accent" aria-hidden="true" /> นักอ่านแจ้ง {s.flagCount} จุด
+                      </span>
+                    )}
                     {s.failedCount > 0 && (
                       <span className="inline-flex items-center gap-1 text-danger">
                         <AlertTriangle size={14} aria-hidden="true" /> แปลไม่สำเร็จ {s.failedCount} ตอน
