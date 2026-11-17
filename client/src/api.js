@@ -21,6 +21,7 @@ async function send(path, init) {
 
 // รับผลแบบทยอย: server ส่ง NDJSON (บรรทัดละหนึ่ง JSON) มาเรื่อยๆ
 // เรียก onChunk(ข้อความที่มาเพิ่ม) ระหว่างทาง แล้วคืนผลลัพธ์สุดท้าย (event "done") หรือโยน Error
+// onChunk(null) = เริ่มใหม่กับโมเดลถัดไป (ตัวก่อนถูกบล็อกกลางทาง) → ล้างข้อความที่แสดงไปแล้ว
 // signal (AbortSignal) = กดยกเลิกแล้วตัดการเชื่อมต่อ → server หยุดคำขอที่ส่งไป Gemini ด้วย
 export async function streamRequest(path, body, onChunk, signal) {
   const response = await send(path, {
@@ -44,6 +45,7 @@ export async function streamRequest(path, body, onChunk, signal) {
       if (!line.trim()) continue
       const event = JSON.parse(line)
       if (event.type === 'chunk') onChunk?.(event.text)
+      else if (event.type === 'restart') onChunk?.(null)
       else if (event.type === 'done') return event
       else if (event.type === 'error') throw new Error(event.error)
     }

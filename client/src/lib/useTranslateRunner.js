@@ -28,7 +28,7 @@ export function useTranslateRunner({ onChapterDone, onFinished }) {
           const result = await translateChapterStream(
             chapterId,
             { force },
-            (text) => setState((s) => s && { ...s, chars: s.chars + text.length }),
+            (text) => setState((s) => s && { ...s, chars: text === null ? 0 : s.chars + text.length }),
             controller.signal
           )
           callbacks.current.onChapterDone?.(result)

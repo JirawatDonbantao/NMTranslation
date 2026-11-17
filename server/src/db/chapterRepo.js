@@ -1,6 +1,7 @@
 // ตอนของแต่ละเรื่อง (ตาราง chapters)
 const db = require('./database');
 const { translatedTitleOf } = require('../utils/chapters');
+const { splitParagraphs } = require('../utils/paragraphs');
 
 // คอลัมน์สำหรับรายการตอน (ไม่ดึงข้อความยาว)
 const LIST_COLUMNS = `id, series_id AS seriesId, position, title, title_th AS titleTh, status, error, model,
@@ -105,12 +106,20 @@ function setStatus(id, status, error = null) {
 }
 
 // แปลเสร็จ: เก็บคำแปลของ AI (ไม่แตะฉบับที่ผู้ใช้แก้) + ชื่อตอนภาษาไทยจากบรรทัดแรก
+// คำเตือนเมื่อ AI ตกย่อหน้า (แปลสำเร็จแต่ไม่ครบ) เก็บในช่อง error ของตอนที่ status = 'done' · ครบ = null
+function paragraphWarning(source, translation) {
+  const sourceCount = splitParagraphs(source).length;
+  const translationCount = splitParagraphs(translation).length;
+  if (translationCount >= sourceCount) return null;
+  return `ย่อหน้าหาย ${sourceCount - translationCount} ย่อหน้า (ต้นฉบับ ${sourceCount} → คำแปล ${translationCount}) ควรกดแปลใหม่`;
+}
+
 function saveTranslation(id, translation, model) {
   const source = db.prepare('SELECT source_text AS text FROM chapters WHERE id = ?').get(id)?.text ?? '';
   db.prepare(
-    `UPDATE chapters SET status = 'done', error = NULL, ai_translation = ?, model = ?, translated_at = ?,
+    `UPDATE chapters SET status = 'done', error = ?, ai_translation = ?, model = ?, translated_at = ?,
        title_th = ? WHERE id = ?`
-  ).run(translation, model ?? null, Date.now(), translatedTitleOf(source, translation), id);
+  ).run(paragraphWarning(source, translation), translation, model ?? null, Date.now(), translatedTitleOf(source, translation), id);
 }
 
 // ล้ม/ยกเลิก: ถ้าเคยแปลสำเร็จแล้ว ให้กลับเป็น done (คำแปลเดิมยังอยู่) ไม่งั้น failed/draft

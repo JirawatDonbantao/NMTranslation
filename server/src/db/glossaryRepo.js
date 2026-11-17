@@ -33,7 +33,8 @@ const SERIES_SELECT = `
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id) AS chapterCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.ai_translation IS NOT NULL) AS doneCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.ai_translation IS NOT NULL AND c.read_at IS NULL) AS unreadCount,
-    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.status = 'failed') AS failedCount
+    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.status = 'failed') AS failedCount,
+    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.status = 'done' AND c.error LIKE 'ย่อหน้าหาย%') AS warnCount
   FROM series s LEFT JOIN chapters lc ON lc.id = s.last_read_chapter_id`;
 
 function listSeries() {

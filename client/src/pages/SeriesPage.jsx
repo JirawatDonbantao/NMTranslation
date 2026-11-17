@@ -262,7 +262,7 @@ function SeriesPage({ seriesId, mode, route }) {
                       <span className="block sm:hidden">
                         <ChapterStatus chapter={shown} mode={mode} />
                       </span>
-                      {translator && chapter.error && chapter.status === 'failed' && (
+                      {translator && chapter.error && ['failed', 'done'].includes(chapter.status) && (
                         <span className="block truncate text-xs text-danger">{chapter.error}</span>
                       )}
                     </span>

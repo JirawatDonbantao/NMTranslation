@@ -108,6 +108,7 @@ function availableModels(now = Date.now()) {
 // ทุกครั้งที่ยิงจะถูกบันทึกลงสมุด (Google นับคำขอที่ error ด้วย)
 // options.systemInstruction: สร้างไว้แล้ว (index/translationService สร้างเพื่อคำนวณคีย์แคชก่อน) ไม่งั้นสร้างจาก options
 // options.onChunk: ใช้แบบ stream · options.signal: AbortSignal สำหรับยกเลิก · options.onModel(model): บอกว่าใช้โมเดลไหน
+// options.onRestart(): เรียกก่อนลองโมเดลถัดไป เมื่อโมเดลก่อนหน้าส่งข้อความออกจอไปแล้ว (ผู้เรียกต้องล้างข้อความเดิมทิ้ง)
 async function translateText(text, profile = 'novel', options = {}) {
   const systemInstruction = options.systemInstruction || buildSystemInstruction(profile, options);
   // unit test ตั้งค่านี้ไว้ เพื่อให้แน่ใจว่าไม่มีทางยิงออกไปหา Gemini จริง
@@ -118,9 +119,14 @@ async function translateText(text, profile = 'novel', options = {}) {
   const chain = getModelChain();
   const { usable, skipped } = availableModels();
   let lastError = null;
+  let needsRestart = false;
 
   for (const model of usable) {
     if (options.signal?.aborted) throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
+    if (needsRestart) {
+      options.onRestart?.();
+      needsRestart = false;
+    }
     const startedAt = Date.now();
     let result;
     try {
@@ -180,6 +186,16 @@ async function translateText(text, profile = 'novel', options = {}) {
         continue;
       }
       throw error;
+    }
+    // ถูกบล็อกกลางคำตอบ (เช่น PROHIBITED_CONTENT หลังแปลไปแล้วบางส่วน) → โมเดลอื่นมักแปลผ่าน
+    // ทิ้งคำแปลครึ่งบทนี้ แล้วเริ่มใหม่กับโมเดลถัดไป
+    if (isBlocked(result.finishReason)) {
+      console.log(`🚫 ${model.id} ถูกบล็อกกลางคำตอบ (${result.finishReason}) → เริ่มใหม่กับโมเดลถัดไป`);
+      lastError = makeError(`คำแปลไม่สมบูรณ์ (finishReason=${result.finishReason})`, 'INCOMPLETE_RESPONSE', {
+        finishReason: result.finishReason,
+      });
+      needsRestart = Boolean(result.chunksEmitted);
+      continue;
     }
     if (result.finishReason && result.finishReason !== 'STOP') {
       throw makeError(`คำแปลไม่สมบูรณ์ (finishReason=${result.finishReason})`, 'INCOMPLETE_RESPONSE', {

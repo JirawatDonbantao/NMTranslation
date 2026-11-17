@@ -15,6 +15,8 @@ function TranslatePage() {
   const [fromCache, setFromCache] = useState(false)
   // คำ/อักษรต้นฉบับที่หลุดมาในคำแปล (server ตรวจให้) [{ type, text, line, count }]
   const [leftovers, setLeftovers] = useState([])
+  // จำนวนย่อหน้าที่หายจากคำแปล (AI ตกย่อหน้าได้โดยไม่มี error)
+  const [missingParagraphs, setMissingParagraphs] = useState(null)
   // Glossary: รายชื่อเรื่อง, เรื่องที่เลือก (null = ไม่ใช้ Glossary), ผลการใช้ศัพท์ของรอบล่าสุด
   const [seriesList, setSeriesList] = useState([])
   const [seriesId, setSeriesId] = useState(null)
@@ -63,6 +65,7 @@ function TranslatePage() {
     setElapsedMs(null)
     setFromCache(false)
     setLeftovers([])
+    setMissingParagraphs(null)
     setGlossaryUsed(0)
     setGlossaryMissing([])
     setNewTerms([])
@@ -76,13 +79,14 @@ function TranslatePage() {
     try {
       // คำแปลทยอยขึ้นจอระหว่างรอ แล้วแทนด้วยฉบับสุดท้าย (ผ่านการจัดเครื่องหมายแล้ว) ตอนจบ
       const data = await streamTranslate({ text: inputText, profile, seriesId }, (piece) =>
-        setTranslation((previous) => previous + piece),
+        setTranslation((previous) => (piece === null ? '' : previous + piece)),
         controller.signal
       )
 
       setTranslation(data.translation)
       setFromCache(data.fromCache === true)
       setLeftovers(Array.isArray(data.leftovers) ? data.leftovers : [])
+      setMissingParagraphs(data.paragraphs?.missing > 0 ? data.paragraphs : null)
       setGlossaryUsed(data.glossaryUsed ?? 0)
       setGlossaryMissing(Array.isArray(data.glossaryMissing) ? data.glossaryMissing : [])
       setNewTerms(Array.isArray(data.newTerms) ? data.newTerms : [])
@@ -266,6 +270,14 @@ function TranslatePage() {
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+          {missingParagraphs && (
+            <div className="mb-3 rounded-lg border border-danger/60 bg-danger-soft p-3 text-sm text-text">
+              <p className="font-medium">
+                ย่อหน้าหาย {missingParagraphs.missing} ย่อหน้า (ต้นฉบับ {missingParagraphs.sourceCount} → คำแปล{' '}
+                {missingParagraphs.translationCount}) กดแปลอีกครั้งได้ ระบบไม่ได้เก็บฉบับนี้ลงแคช
+              </p>
             </div>
           )}
           {leftovers.length > 0 && (

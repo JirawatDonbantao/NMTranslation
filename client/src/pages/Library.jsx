@@ -31,7 +31,7 @@ function Library({ mode }) {
   const continuing = series
     .filter((s) => s.lastRead && s.doneCount > 0)
     .sort((a, b) => (b.lastRead.at ?? 0) - (a.lastRead.at ?? 0))[0]
-  const failed = series.reduce((n, s) => n + s.failedCount, 0)
+  const failed = series.reduce((n, s) => n + s.failedCount + (s.warnCount ?? 0), 0)
   const trial = series.reduce((n, s) => n + s.trialCount, 0)
   const untranslated = series.reduce((n, s) => n + (s.chapterCount - s.doneCount - s.failedCount), 0)
 
@@ -76,7 +76,7 @@ function Library({ mode }) {
           <p className="mb-2 font-medium text-translator">สิ่งที่ต้องดูแลตอนนี้</p>
           <ul className="space-y-1 text-sm">
             {series
-              .filter((s) => s.failedCount || s.trialCount || s.chapterCount - s.doneCount - s.failedCount > 0)
+              .filter((s) => s.failedCount || s.warnCount || s.trialCount || s.chapterCount - s.doneCount - s.failedCount > 0)
               .map((s) => (
                 <li key={s.id}>
                   <a href={`#/s/${s.id}`} className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 hover:underline">
@@ -84,6 +84,11 @@ function Library({ mode }) {
                     {s.failedCount > 0 && (
                       <span className="inline-flex items-center gap-1 text-danger">
                         <AlertTriangle size={14} aria-hidden="true" /> แปลไม่สำเร็จ {s.failedCount} ตอน
+                      </span>
+                    )}
+                    {s.warnCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-danger">
+                        <AlertTriangle size={14} aria-hidden="true" /> ย่อหน้าหาย {s.warnCount} ตอน
                       </span>
                     )}
                     {s.chapterCount - s.doneCount - s.failedCount > 0 && (

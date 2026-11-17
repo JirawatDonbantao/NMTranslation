@@ -7,6 +7,7 @@ const glossaryRepo = require('../db/glossaryRepo');
 const { matchEntries, findMissingTerms } = require('./glossary');
 const { createTermsSplitter, parseTermsJson, validateNewTerms } = require('./termExtraction');
 const { postprocessTranslation } = require('../utils/postprocess');
+const { splitParagraphs } = require('../utils/paragraphs');
 
 // ตรวจคำขอ คืน { error } (400) หรือ { input }
 function validateTranslateRequest(body) {
@@ -45,6 +46,13 @@ function buildContext({ text, profile, series }) {
   };
 }
 
+// จำนวนย่อหน้าต้นฉบับ/คำแปล · missing > 0 = AI ตกย่อหน้า (เกิดได้โดยไม่มี error)
+function paragraphCounts(sourceText, translation) {
+  const sourceCount = splitParagraphs(sourceText).length;
+  const translationCount = splitParagraphs(translation).length;
+  return { sourceCount, translationCount, missing: Math.max(0, sourceCount - translationCount) };
+}
+
 function buildResult(sourceText, translation, fromCache, glossaryEntries, newTerms, model = null) {
   const { text, leftovers, questionMarksRestored } = postprocessTranslation(translation, sourceText);
   return {
@@ -57,12 +65,14 @@ function buildResult(sourceText, translation, fromCache, glossaryEntries, newTer
     newTerms,
     termsConfirmed: 0,
     model, // { id, label, fallback } หรือ null (แคชเก่าที่ไม่รู้ว่าแปลด้วยอะไร)
+    paragraphs: paragraphCounts(sourceText, text),
   };
 }
 
 const modelInfo = (id) => (id ? { id, label: MODELS[id]?.label ?? id, fallback: false } : null);
 
 // แปลหนึ่งบท onChunk (ถ้ามี) จะถูกเรียกด้วยคำแปลที่ทยอยมา (ไม่มีส่วนรายการศัพท์ปน) · signal = AbortSignal สำหรับยกเลิก
+// onChunk(null) = เริ่มใหม่ (โมเดลก่อนหน้าถูกบล็อกกลางทาง) ผู้รับต้องล้างข้อความที่ขึ้นจอไปแล้ว
 async function translateChapter(input, onChunk, signal) {
   const { text, profile, series } = input;
   const context = buildContext(input);
@@ -75,13 +85,17 @@ async function translateChapter(input, onChunk, signal) {
   }
 
   console.log(`🔄 ยิง Gemini ใหม่ (Glossary ${context.glossaryEntries.length} คำ${series ? ', จดศัพท์ใหม่' : ''})`);
-  const splitter = createTermsSplitter();
+  let splitter = createTermsSplitter();
   let usedModel = null;
   const raw = await gemini.translateText(text, profile, {
     systemInstruction: context.systemInstruction,
     signal,
     onModel: (model) => {
       usedModel = model;
+    },
+    onRestart: () => {
+      splitter = createTermsSplitter();
+      onChunk?.(null);
     },
     onChunk: onChunk
       ? (piece) => {
@@ -113,7 +127,12 @@ async function translateChapter(input, onChunk, signal) {
     else console.log(`📝 จดศัพท์ใหม่ ${result.newTerms.length} คำ (ทดลอง รอผู้ใช้ตรวจ)`);
   }
 
-  saveTranslation(text, profile, context.contextHash, result.translation, usedModel?.id);
+  // ย่อหน้าหาย → ไม่เก็บลงแคช (กดแปลอีกครั้งจะได้ยิงใหม่ ไม่ได้ฉบับที่ขาดกลับมา)
+  if (result.paragraphs.missing > 0) {
+    console.log(`⚠️ ย่อหน้าหาย ${result.paragraphs.missing} ย่อหน้า (${result.paragraphs.sourceCount} → ${result.paragraphs.translationCount}) ไม่เก็บลงแคช`);
+  } else {
+    saveTranslation(text, profile, context.contextHash, result.translation, usedModel?.id);
+  }
   // พอจดศัพท์ใหม่แล้ว Glossary เปลี่ยน → คีย์แคชของการแปลบทเดิมรอบหน้าจะเปลี่ยนตาม
   // บันทึกคำแปลนี้ไว้ใต้คีย์ใหม่ด้วย (คำแปลนี้ใช้ศัพท์ชุดนั้นอยู่แล้ว) กันการเสียโควตาแปลบทเดิมซ้ำ
   if (result.newTerms.length) {

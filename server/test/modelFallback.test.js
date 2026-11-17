@@ -82,6 +82,41 @@ test('ล้มหลังจากมีคำแปลออกจอแล�
   assert.deepEqual(called, ['gemini-3.6-flash']);
 });
 
+test('ถูกบล็อกกลางคำตอบ (PROHIBITED_CONTENT หลังมีข้อความออกจอ) → ล้างจอแล้วเริ่มใหม่กับโมเดลถัดไป', async () => {
+  const called = fakeModels({
+    'gemini-3.6-flash': ({ onChunk }) => {
+      onChunk('ครึ่งแรก');
+      return { text: 'ครึ่งแรก', finishReason: 'PROHIBITED_CONTENT', chunksEmitted: 1 };
+    },
+    'gemini-3.8-flash': ({ onChunk }) => {
+      onChunk('ฉบับเต็ม');
+      return { ...ok('ฉบับเต็ม'), chunksEmitted: 1 };
+    },
+  });
+  const events = [];
+  let used = null;
+  const text = await gemini.translateText('Hi', 'novel', {
+    onChunk: (piece) => events.push(piece),
+    onRestart: () => events.push('<restart>'),
+    onModel: (m) => (used = m),
+  });
+  assert.equal(text, 'ฉบับเต็ม');
+  assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash']);
+  assert.deepEqual(events, ['ครึ่งแรก', '<restart>', 'ฉบับเต็ม']);
+  assert.equal(used.id, 'gemini-3.8-flash');
+  assert.equal(usageRepo.exhaustedUntil('gemini-3.6-flash'), null);
+});
+
+test('ถูกบล็อกกลางคำตอบทุกโมเดล → INCOMPLETE_RESPONSE', async () => {
+  const blocked = () => ({ text: 'บางส่วน', finishReason: 'PROHIBITED_CONTENT', chunksEmitted: 1 });
+  fakeModels({ 'gemini-3.6-flash': blocked, 'gemini-3.8-flash': blocked, 'gemini-4-hydrogen': blocked });
+  await assert.rejects(gemini.translateText('Hi', 'novel', { onChunk: () => {} }), (err) => {
+    assert.equal(err.code, 'INCOMPLETE_RESPONSE');
+    assert.equal(err.finishReason, 'PROHIBITED_CONTENT');
+    return true;
+  });
+});
+
 test('ทุกโมเดลโควตาหมด → ALL_EXHAUSTED พร้อมเวลาที่ใช้ได้อีกครั้ง', async () => {
   const daily = () => {
     throw httpError(429, 'requests per day limit exceeded. Please retry in 2h0m0s.');
