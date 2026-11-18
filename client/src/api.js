@@ -47,9 +47,11 @@ export async function streamRequest(path, body, onChunk, signal, onEvent) {
       const event = JSON.parse(line)
       if (event.type === 'chunk') onChunk?.(event.text)
       else if (event.type === 'restart') onChunk?.(null)
-      else if (event.type === 'attempt') onEvent?.(event)
+      else if (event.type === 'attempt' || event.type === 'part' || event.type === 'resume') onEvent?.(event)
       else if (event.type === 'done') return event
-      else if (event.type === 'error') throw new Error(event.error)
+      // partial = { count, total } มีคำแปลค้างเก็บไว้ · modelUnavailable = โมเดลที่เลือกไว้ใช้ไม่ได้ตอนนี้
+      else if (event.type === 'error')
+        throw Object.assign(new Error(event.error), { partial: event.partial, modelUnavailable: event.modelUnavailable })
     }
     if (done) break
   }
@@ -58,8 +60,16 @@ export async function streamRequest(path, body, onChunk, signal, onEvent) {
 
 export const streamTranslate = (body, onChunk, signal, onEvent) => streamRequest('/translate/stream', body, onChunk, signal, onEvent)
 
-export const translateChapterStream = (id, { force = false } = {}, onChunk, signal, onEvent) =>
-  streamRequest(`/chapters/${id}/translate/stream${force ? '?force=1' : ''}`, {}, onChunk, signal, onEvent)
+// force = แปลใหม่ข้ามแคช · resume = แปลต่อจากคำแปลค้าง (skip = ข้ามย่อหน้าที่ติดบล็อก) · model = 'auto' | id โมเดล (ไม่ส่ง = ตามเรื่อง)
+export const translateChapterStream = (id, { force = false, resume = false, skip = false, model = '' } = {}, onChunk, signal, onEvent) => {
+  const query = new URLSearchParams()
+  if (force) query.set('force', '1')
+  if (resume) query.set('resume', '1')
+  if (skip) query.set('skip', '1')
+  if (model) query.set('model', model)
+  const qs = query.toString()
+  return streamRequest(`/chapters/${id}/translate/stream${qs ? `?${qs}` : ''}`, {}, onChunk, signal, onEvent)
+}
 
 export async function apiRequest(path, { method = 'GET', body } = {}) {
   const response = await send(path, {

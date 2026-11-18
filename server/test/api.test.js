@@ -103,10 +103,10 @@ test('แปล: แคชแยกตาม Glossary และรายงา�
   assert.equal(hit.data.glossaryUsed, 1);
   assert.deepEqual(hit.data.glossaryMissing, [{ source: 'Aspect', target: 'แอสเปกต์' }]);
 
-  // แก้ศัพท์ → คีย์แคชเปลี่ยน → ไม่ได้คำแปลเก่า (ไปถึงขั้นเรียก Gemini ซึ่งถูกปิดไว้ → 500)
+  // แก้ศัพท์ → คีย์แคชเปลี่ยน → ไม่ได้คำแปลเก่า (ไปถึงขั้นเรียก Gemini ซึ่งถูกปิดไว้ → 503)
   await call('POST', `/series/${series.id}/glossary`, { source: 'Aspect', target: 'ภาคลักษณ์' });
   const miss = await call('POST', '/translate', { text, profile: 'novel', seriesId: series.id });
-  assert.equal(miss.status, 500);
+  assert.equal(miss.status, 503);
 });
 
 // ---------- Glossary อัตโนมัติ + stream (ใช้ Gemini ปลอม ไม่ออกเน็ต) ----------

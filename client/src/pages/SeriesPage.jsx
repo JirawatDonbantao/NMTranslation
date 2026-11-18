@@ -28,6 +28,7 @@ import { attemptText } from '../lib/attempt'
 import { hasNumber, shortLabel } from '../lib/chapters'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
 import { saveCoverChange } from '../lib/cover'
+import ModelSelect from '../components/ModelSelect'
 
 // 02 หน้าเรื่อง: นักอ่าน = ปุ่มอ่านต่อ + ตอนที่พร้อมอ่าน · นักแปล = ทุกตอน + สั่งแปล + จัดการเรื่อง
 function SeriesPage({ seriesId, mode, route }) {
@@ -37,6 +38,8 @@ function SeriesPage({ seriesId, mode, route }) {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(null) // ฟอร์มแก้เรื่อง หรือ null
   const [synopsisOpen, setSynopsisOpen] = useState(false)
+  // โมเดลสำหรับการแปลทีละตอนจากหน้านี้ ('' = ตามที่ตั้งไว้ในเรื่อง) · เฟส 3 ก้อน D
+  const [modelChoice, setModelChoice] = useState('')
   const translator = mode === 'translator'
 
   const load = useCallback(
@@ -127,10 +130,33 @@ function SeriesPage({ seriesId, mode, route }) {
     ready.find((c) => !c.readAt) ||
     ready[0]
 
+  const model = modelChoice || undefined
   const translateOne = (chapter) => {
+    // มีคำแปลค้าง (เฟส 3 ก้อน C) → แปลต่อจากตรงนั้น ไม่เริ่มใหม่
+    if (!chapter.hasTranslation && chapter.partialCount) return runner.run([chapter.id], { resume: true, model })
     const keepEdit = chapter.hasEdit ? '\n\nตอนนี้มีฉบับที่คุณแก้ไว้ ซึ่งจะยังแสดงอยู่ (ถ้าอยากเห็นฉบับ AI ใหม่ กด “ทิ้งที่แก้ทั้งตอน” ในโต๊ะนักแปล)' : ''
     if (chapter.hasTranslation && !window.confirm(`แปล “${chapter.title}” ใหม่? ใช้โควตา 1 คำขอ และแทนคำแปลเดิมของ AI${keepEdit}`)) return
-    runner.run([chapter.id], { force: chapter.hasTranslation })
+    runner.run([chapter.id], { force: chapter.hasTranslation, model })
+  }
+
+  // ข้ามย่อหน้าที่ติดบล็อก (เก็บต้นฉบับไว้ + แจ้งเตือนในตอน) แล้วแปลส่วนที่เหลือ
+  const skipAndResume = (chapter) => {
+    const message =
+      'ข้ามย่อหน้าถัดไปที่ Gemini ไม่ยอมแปล?\n\n' +
+      'ย่อหน้านั้นจะเป็นภาษาอังกฤษไว้ก่อน (มีป้ายแจ้งเตือนในตอน แก้เป็นภาษาไทยเองได้) แล้วระบบแปลย่อหน้าที่เหลือต่อ (1 คำขอ)'
+    if (!window.confirm(message)) return
+    runner.run([chapter.id], { resume: true, skip: true, model })
+  }
+
+  // ทิ้งคำแปลค้าง แล้วแปลใหม่ทั้งตอน
+  const restartChapter = async (chapter) => {
+    if (!window.confirm(`ทิ้งคำแปลค้าง ${chapter.partialCount} ย่อหน้า แล้วแปลใหม่ทั้งตอน? (1 คำขอ)`)) return
+    try {
+      await apiRequest(`/chapters/${chapter.id}/partial`, { method: 'DELETE' })
+      runner.run([chapter.id], { force: true, model })
+    } catch (err) {
+      setError(err.message)
+    }
   }
 
   const deleteChapter = async (chapter) => {
@@ -147,7 +173,13 @@ function SeriesPage({ seriesId, mode, route }) {
     try {
       const updated = await apiRequest(`/series/${seriesId}`, {
         method: 'PUT',
-        body: { name: editing.name.trim(), genres: editing.genres, styleNote: editing.styleNote, synopsis: editing.synopsis },
+        body: {
+          name: editing.name.trim(),
+          genres: editing.genres,
+          styleNote: editing.styleNote,
+          synopsis: editing.synopsis,
+          modelPref: editing.modelPref ?? '',
+        },
       })
       const withCover = await saveCoverChange(seriesId, editing.cover)
       setSeries((s) => ({ ...s, ...updated, ...withCover }))
@@ -214,7 +246,13 @@ function SeriesPage({ seriesId, mode, route }) {
                   label="แก้ข้อมูลเรื่อง"
                   icon={Pencil}
                   onClick={() =>
-                    setEditing({ name: series.name, genres: series.genres, styleNote: series.styleNote ?? '', synopsis: series.synopsis ?? '' })
+                    setEditing({
+                      name: series.name,
+                      genres: series.genres,
+                      styleNote: series.styleNote ?? '',
+                      synopsis: series.synopsis ?? '',
+                      modelPref: series.modelPref ?? '',
+                    })
                   }
                 />
               )}
@@ -272,6 +310,19 @@ function SeriesPage({ seriesId, mode, route }) {
 
       {translator && (
         <section aria-label="ขั้นตอนนักแปล" className="space-y-3 rounded-xl border border-border bg-surface p-4">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label htmlFor="translate-model" className="text-text-muted">
+              แปลทีละตอนด้วย
+            </label>
+            <ModelSelect
+              id="translate-model"
+              className="w-auto max-w-full py-1 text-sm"
+              value={modelChoice}
+              onChange={setModelChoice}
+              firstLabel={`ตามที่ตั้งไว้ในเรื่อง (${series.modelPref ? 'เลือกไว้ตัวเดียว' : 'อัตโนมัติ'})`}
+              withAuto
+            />
+          </div>
           <ol className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
             <li className="rounded-md bg-surface-2 p-2">
               <span className="font-medium">1. เพิ่มตอน</span> · มี {chapters.length} ตอน
@@ -329,9 +380,15 @@ function SeriesPage({ seriesId, mode, route }) {
           <Loader2 size={18} className="animate-spin text-info" aria-hidden="true" />
           <span className="min-w-0 flex-1">
             กำลังแปล {shortLabel(runningChapter)}
-            {running.ids.length > 1 && ` (${running.index + 1}/${running.ids.length})`} · {elapsed} วิ ·{' '}
+            {running.ids.length > 1 && ` (${running.index + 1}/${running.ids.length})`}
+            {running.part && ` · บทยาว ส่วนที่ ${running.part.index}/${running.part.total}`} · {elapsed} วิ ·{' '}
             {running.chars.toLocaleString('th-TH')} ตัวอักษร
             {running.attempt && <span className="block text-xs">{attemptText(running.attempt)}</span>}
+            {running.resume && (
+              <span className="block text-xs">
+                ถูกบล็อกที่ย่อหน้า {running.resume.count + 1}/{running.resume.total} → เก็บที่แปลแล้วไว้ และแปลต่ออัตโนมัติ
+              </span>
+            )}
             <span className="block text-xs text-text-muted">
               ปิดหรือออกจากหน้านี้ = หยุดแปล · อยากปิดหน้าได้ ใช้ “แปลที่เหลือทั้งหมด” (แปลต่อบน server)
             </span>
@@ -356,8 +413,16 @@ function SeriesPage({ seriesId, mode, route }) {
         </Notice>
       )}
       {runner.error && (
-        <Notice type="error" onClose={() => runner.setError('')}>
-          {runner.error}
+        <Notice type="error" onClose={runner.clearError}>
+          <span className="block">{runner.error}</span>
+          <FailureActions
+            failure={runner.failure}
+            chapter={chapters.find((c) => c.id === runner.failure?.chapterId)}
+            busy={Boolean(running)}
+            onResume={(c) => runner.run([c.id], { resume: true, model })}
+            onSkip={skipAndResume}
+            onAuto={(c, options) => runner.run([c.id], { ...options, model: 'auto' })}
+          />
         </Notice>
       )}
       {error && (
@@ -417,6 +482,24 @@ function SeriesPage({ seriesId, mode, route }) {
                       {translator && chapter.error && ['failed', 'done'].includes(chapter.status) && (
                         <span className="block truncate text-xs text-danger">{chapter.error}</span>
                       )}
+                      {translator && !chapter.hasTranslation && chapter.partialCount > 0 && !isRunning && (
+                        <span className="mt-1 flex flex-wrap gap-1">
+                          <Button
+                            size="sm"
+                            variant="translator"
+                            disabled={Boolean(running)}
+                            onClick={() => runner.run([chapter.id], { resume: true, model })}
+                          >
+                            แปลต่อ
+                          </Button>
+                          <Button size="sm" disabled={Boolean(running)} onClick={() => skipAndResume(chapter)}>
+                            ข้ามย่อหน้าที่ติดแล้วแปลต่อ
+                          </Button>
+                          <Button size="sm" variant="ghost" disabled={Boolean(running)} onClick={() => restartChapter(chapter)}>
+                            เริ่มใหม่ทั้งตอน
+                          </Button>
+                        </span>
+                      )}
                       {translator && (chapter.hasEdit || chapter.flagCount > 0) && (
                         <span className="mt-0.5 flex flex-wrap gap-1 text-xs">
                           {chapter.hasEdit && <span className="rounded-full bg-translator-soft px-2 text-translator">แก้แล้ว</span>}
@@ -465,6 +548,32 @@ function SeriesPage({ seriesId, mode, route }) {
         )}
       </section>
     </div>
+  )
+}
+
+// ปุ่มทางไปต่อใต้ข้อความ error: มีคำแปลค้าง → แปลต่อ/ข้ามย่อหน้าที่ติด · โมเดลที่เลือกใช้ไม่ได้ → ใช้อัตโนมัติครั้งนี้
+function FailureActions({ failure, chapter, busy, onResume, onSkip, onAuto }) {
+  if (!failure || !chapter) return null
+  const hasPartial = Boolean(failure.partial) && !chapter.hasTranslation
+  if (!hasPartial && !failure.modelUnavailable) return null
+  return (
+    <span className="mt-2 flex flex-wrap gap-2">
+      {hasPartial && (
+        <>
+          <Button size="sm" variant="translator" disabled={busy} onClick={() => onResume(chapter)}>
+            แปลต่อ ({failure.partial.count}/{failure.partial.total} ย่อหน้าแล้ว)
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => onSkip(chapter)}>
+            ข้ามย่อหน้าที่ติดแล้วแปลต่อ
+          </Button>
+        </>
+      )}
+      {failure.modelUnavailable && (
+        <Button size="sm" variant="translator" disabled={busy} onClick={() => onAuto(chapter, failure.options)}>
+          ใช้อัตโนมัติครั้งนี้
+        </Button>
+      )}
+    </span>
   )
 }
 

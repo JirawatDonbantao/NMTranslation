@@ -8,7 +8,7 @@ const { splitParagraphs } = require('../utils/paragraphs');
 const LIST_COLUMNS = `id, series_id AS seriesId, position, number, title, title_th AS titleTh, title_custom AS titleCustom, status, error, model,
   translated_at AS translatedAt, read_at AS readAt, created_at AS createdAt,
   (ai_translation IS NOT NULL) AS hasTranslation, (edited_translation IS NOT NULL) AS hasEdit,
-  LENGTH(source_text) AS sourceLength,
+  LENGTH(source_text) AS sourceLength, partial_count AS partialCount,
   (SELECT COUNT(*) FROM chapter_flags f WHERE f.chapter_id = chapters.id AND f.resolved_at IS NULL) AS flagCount`;
 
 // name / nameTh = ชื่อตอนแบบไม่มี "Chapter N:" / "บทที่ N:" นำหน้า (ใช้ในช่องแก้ชื่อ)
@@ -16,6 +16,7 @@ const nameOf = (title) => (title ? (parseHeading(title)?.name ?? title) : '');
 const toListItem = (row) =>
   row && {
     ...row,
+    partialCount: row.partialCount ?? null, // เฟส 3 ก้อน C: แปลค้างไว้กี่ย่อหน้า (null = ไม่มีคำแปลค้าง)
     hasTranslation: Boolean(row.hasTranslation),
     hasEdit: Boolean(row.hasEdit),
     titleCustom: Boolean(row.titleCustom),
@@ -30,12 +31,22 @@ function listChapters(seriesId) {
     .map(toListItem);
 }
 
+const parseJson = (text, fallback) => {
+  if (!text) return fallback;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return fallback;
+  }
+};
+
 // ตอนเต็ม (มีข้อความ) + id ตอนก่อน/ถัดไปที่แปลแล้ว (สำหรับปุ่มในห้องอ่าน)
 function getChapter(id) {
   const row = db
     .prepare(
       `SELECT ${LIST_COLUMNS}, source_text AS sourceText, ai_translation AS aiTranslation,
-        edited_translation AS editedTranslation, summary
+        edited_translation AS editedTranslation, summary,
+        partial_translation AS partialTranslation, partial_skipped AS partialSkippedJson, refine_json AS refineJson
        FROM chapters WHERE id = ?`
     )
     .get(id);
@@ -47,7 +58,14 @@ function getChapter(id) {
          ORDER BY position ${order}, id ${order} LIMIT 1`
       )
       .get(row.seriesId, row.position, row.position, row.id)?.id ?? null;
-  return { ...toListItem(row), prevId: neighbour('<', 'DESC'), nextId: neighbour('>', 'ASC') };
+  const { partialSkippedJson, refineJson, ...rest } = row;
+  return {
+    ...toListItem(rest),
+    partialSkipped: parseJson(partialSkippedJson, []),
+    refine: parseJson(refineJson, null),
+    prevId: neighbour('<', 'DESC'),
+    nextId: neighbour('>', 'ASC'),
+  };
 }
 
 // ข้อความทุกตอนของเรื่อง (ค้น-แทนที่ / ส่งออก) เรียงตามลำดับตอน · text = ฉบับที่ใช้แสดง (แก้ ?? AI)
@@ -64,7 +82,13 @@ function listTexts(seriesId) {
 
 // ตอนเดียวสำหรับใช้ภายใน server (มีต้นฉบับ)
 function getChapterRow(id) {
-  return db.prepare('SELECT id, series_id AS seriesId, source_text AS sourceText, status FROM chapters WHERE id = ?').get(id) || null;
+  const row = db
+    .prepare(
+      `SELECT id, series_id AS seriesId, source_text AS sourceText, status, (ai_translation IS NOT NULL) AS hasTranslation
+       FROM chapters WHERE id = ?`
+    )
+    .get(id);
+  return row ? { ...row, hasTranslation: Boolean(row.hasTranslation) } : null;
 }
 
 // ---------- สรุปตอน (เฟส 3) ----------
@@ -197,7 +221,8 @@ function saveTranslation(id, raw, model) {
   const titleTh = row?.custom ? row.titleTh : translatedTitleOf(source, translation, row?.number ?? null);
   db.prepare(
     `UPDATE chapters SET status = 'done', error = ?, ai_translation = ?, model = ?, translated_at = ?,
-       title_th = ?, queued_at = NULL WHERE id = ?`
+       title_th = ?, queued_at = NULL, partial_translation = NULL, partial_count = NULL, partial_skipped = '[]',
+       refine_json = NULL WHERE id = ?`
   ).run(paragraphWarning(source, translation), translation, model ?? null, Date.now(), titleTh, id);
 }
 
@@ -225,17 +250,55 @@ function saveEdited(id, text) {
   return getChapter(id);
 }
 
-// ล้ม/ยกเลิก: ถ้าเคยแปลสำเร็จแล้ว ให้กลับเป็น done (คำแปลเดิมยังอยู่) ไม่งั้น failed/draft
-function markFailed(id, error) {
+// เฟส 3 ก้อน C: เก็บคำแปลค้าง { text, count, skipped } · เก็บเฉพาะตอนที่ยังไม่มีคำแปล AI (แปลใหม่ทับของเดิมแล้วล้ม = ของเดิมยังอยู่ ไม่ต้องเก็บ)
+// ได้น้อยกว่าที่ค้างไว้เดิม (เช่น แปลต่อแล้วล้มทันที) → ไม่ทับของเดิม
+function savePartial(id, partial) {
+  if (!partial?.text || !(partial.count > 0)) return;
+  db.prepare(
+    `UPDATE chapters SET partial_translation = ?, partial_count = ?, partial_skipped = ?
+     WHERE id = ? AND ai_translation IS NULL AND (partial_count IS NULL OR partial_count <= ?)`
+  ).run(partial.text, partial.count, JSON.stringify(partial.skipped ?? []), id, partial.count);
+}
+
+// ทิ้งคำแปลค้าง (ผู้ใช้กด "เริ่มแปลใหม่ทั้งตอน")
+function clearPartial(id) {
+  // ทิ้งคำแปลค้าง + ล้างข้อความ error เดิม (ที่บอกให้กด "แปลต่อ") ของตอนที่ยังไม่เคยแปลสำเร็จ
+  db.prepare(
+    `UPDATE chapters SET partial_translation = NULL, partial_count = NULL, partial_skipped = '[]',
+       error = CASE WHEN status = 'failed' AND ai_translation IS NULL THEN NULL ELSE error END,
+       status = CASE WHEN status = 'failed' AND ai_translation IS NULL THEN 'draft' ELSE status END
+     WHERE id = ?`
+  ).run(id);
+}
+
+// คำแปลค้างของตอน (สำหรับแปลต่อ) หรือ null
+function getPartial(id) {
+  const row = db
+    .prepare('SELECT partial_translation AS text, partial_count AS count, partial_skipped AS skipped FROM chapters WHERE id = ?')
+    .get(id);
+  if (!row?.text || !(row.count > 0)) return null;
+  return { text: row.text, count: row.count, skipped: parseJson(row.skipped, []) };
+}
+
+// ล้ม/ยกเลิก: ถ้าเคยแปลสำเร็จแล้ว ให้กลับเป็น done (คำแปลเดิมยังอยู่) ไม่งั้น failed/draft · partial = คำแปลค้าง (ถ้ามี)
+function markFailed(id, error, partial = null) {
   db.prepare(
     "UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'failed' ELSE 'done' END, error = ?, queued_at = NULL WHERE id = ?"
   ).run(error, id);
+  savePartial(id, partial);
 }
 
-function markCancelled(id) {
+function markCancelled(id, partial = null) {
   db.prepare(
     "UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END, queued_at = NULL WHERE id = ?"
   ).run(id);
+  savePartial(id, partial);
+}
+
+// ---------- ข้อเสนอเกลา (เฟส 3 ก้อน B) ----------
+// { createdAt, model, basis (ข้อความที่ใช้ตอนเกลา), items: [{ index, original, text, reason }] } · null = ล้าง
+function saveRefine(id, refine) {
+  db.prepare('UPDATE chapters SET refine_json = ? WHERE id = ?').run(refine ? JSON.stringify(refine) : null, id);
 }
 
 // ---------- คิวแปล (Q2) ----------
@@ -278,10 +341,11 @@ function nextQueuedSeries() {
 function listQueued(seriesId) {
   return db
     .prepare(
-      `SELECT id, position, title, source_text AS sourceText FROM chapters
+      `SELECT id, position, title, source_text AS sourceText, (partial_translation IS NOT NULL) AS hasPartial FROM chapters
        WHERE series_id = ? AND status = 'queued' ORDER BY position, id`
     )
-    .all(seriesId);
+    .all(seriesId)
+    .map((row) => ({ ...row, hasPartial: Boolean(row.hasPartial) }));
 }
 
 // ตอนที่กำลังแปลแบบคิวแล้วต้องกลับเข้าคิว (เช่น โควตาหมด รอรีเซ็ต)
@@ -339,6 +403,10 @@ module.exports = {
   saveEdited,
   markFailed,
   markCancelled,
+  savePartial,
+  clearPartial,
+  getPartial,
+  saveRefine,
   markRead,
   deleteChapter,
   enqueue,

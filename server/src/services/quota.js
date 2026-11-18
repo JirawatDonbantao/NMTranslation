@@ -22,6 +22,8 @@ function quotaSnapshot(now = Date.now()) {
       limit: config.rpd,
       remaining: blockedUntil ? 0 : Math.max(0, config.rpd - used),
       blockedUntil,
+      // เพิ่งตอบว่าคนใช้เยอะ/ไม่ตอบ → ระบบพักไว้ชั่วคราว (ไม่ใช่โควตาหมด)
+      busyUntil: require('./geminiTranslate').busyUntilOf(id, now),
     };
   });
   const active = models.filter((m) => m.inChain);

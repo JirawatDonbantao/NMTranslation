@@ -35,11 +35,13 @@ const runOf = (seriesId) => {
 // เลือกตอนสำหรับคำขอถัดไป: ตอนแรกในคิวเสมอ แล้วต่อด้วยตอนถัดๆ ไปจนเต็มรวด
 function pickBatch(queued) {
   const first = queued[0];
-  if (BATCH_SIZE === 1 || state.singleOnly.has(first.id)) return [first];
+  // ตอนที่มีคำแปลค้าง (เฟส 3 ก้อน C) แปลต่อแบบเดี่ยวเสมอ
+  const single = (c) => state.singleOnly.has(c.id) || c.hasPartial;
+  if (BATCH_SIZE === 1 || single(first)) return [first];
   const picked = [first];
   let chars = first.sourceText.length;
   for (const chapter of queued.slice(1)) {
-    if (picked.length >= BATCH_SIZE || state.singleOnly.has(chapter.id)) break;
+    if (picked.length >= BATCH_SIZE || single(chapter)) break;
     if (chars + chapter.sourceText.length > BATCH_MAX_CHARS) break;
     picked.push(chapter);
     chars += chapter.sourceText.length;
@@ -103,12 +105,15 @@ async function runOnce(seriesId) {
           series,
           hiddenStream: true,
           previousSummary: chapterRepo.previousSummaryFor(chapter.id),
+          resume: chapter.hasPartial ? chapterRepo.getPartial(chapter.id) : null, // แปลต่อจากที่ค้าง
+          modelId: series.modelPref || null,
         },
         () => {},
         state.abort.signal
       );
       chapterRepo.saveTranslation(chapter.id, result.translation, result.model?.id);
       chapterRepo.saveSummary(chapter.id, result.summary);
+      if (result.skipped?.length) console.log(`⚠️ ตอน ${chapter.id} ข้ามย่อหน้าที่แปลไม่ได้ ${result.skipped.length} ย่อหน้า`);
       state.singleOnly.delete(chapter.id);
       run.done += 1;
     } else {
@@ -129,6 +134,11 @@ async function runOnce(seriesId) {
     run.transient = 0;
     return 'continue';
   } catch (error) {
+    // แปลเดี่ยวแล้วได้คำแปลค้าง → เก็บไว้ (ครั้งหน้าแปลต่อจากตรงนั้น ไม่เสียโควตาส่วนที่แปลแล้ว)
+    if (picked.length === 1 && error.partial) {
+      chapterRepo.savePartial(picked[0].id, error.partial);
+      error.partialSaved = true;
+    }
     const response = toErrorResponse(error);
     if (error.code === 'ABORTED') {
       picked.forEach((c) => chapterRepo.markCancelled(c.id));
@@ -148,6 +158,15 @@ async function runOnce(seriesId) {
       state.waiting = { seriesId, until, reason: 'quota' };
       run.lastError = response.error;
       console.log(`⏳ คิว: โควตาหมด รอถึง ${new Date(until).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' })}`);
+      return 'wait';
+    }
+    // เรื่องนี้ตั้งโมเดลไว้ตัวเดียว (เฟส 3 ก้อน D) แล้วตัวนั้นใช้ไม่ได้ → รอตัวนั้น ไม่สลับเอง (ยังไม่ได้ยิงคำขอ)
+    if (error.code === 'MODEL_NOT_AVAILABLE') {
+      run.requests -= 1;
+      picked.forEach((c) => chapterRepo.requeue(c.id));
+      const until = Math.max(Date.now() + 60_000, error.until ?? 0);
+      state.waiting = { seriesId, until, reason: error.reason === 'busy' ? 'busy' : 'quota' };
+      run.lastError = response.error;
       return 'wait';
     }
     // ทุกโมเดลถูกพักเพราะเพิ่งตอบว่าคนใช้เยอะ (ยังไม่ได้ยิงคำขอ) → รอจนพ้นช่วงพัก ไม่นับเป็นครั้งที่ล้ม

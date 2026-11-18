@@ -188,6 +188,16 @@ if (!chapterColumns.includes('title_custom')) {
   db.exec('ALTER TABLE chapters ADD COLUMN title_custom INTEGER NOT NULL DEFAULT 0');
 }
 
+// เฟส 3 ก้อน C: คำแปลค้าง (ถูกบล็อก/ขาดกลางทาง/กดหยุด) เก็บย่อหน้าที่ครบไว้ แปลต่อได้โดยไม่ต้องเริ่มใหม่
+//   partial_translation = ข้อความ · partial_count = จำนวนย่อหน้าต้นฉบับที่แปลแล้ว · partial_skipped = JSON เลขย่อหน้าที่ข้าม (เก็บต้นฉบับไว้)
+if (!chapterColumns.includes('partial_translation')) db.exec('ALTER TABLE chapters ADD COLUMN partial_translation TEXT');
+if (!chapterColumns.includes('partial_count')) db.exec('ALTER TABLE chapters ADD COLUMN partial_count INTEGER');
+if (!chapterColumns.includes('partial_skipped')) db.exec("ALTER TABLE chapters ADD COLUMN partial_skipped TEXT NOT NULL DEFAULT '[]'");
+// เฟส 3 ก้อน B: ข้อเสนอเกลาที่ยังไม่ได้ตัดสิน (JSON) เก็บไว้ ปิดหน้าแล้วกลับมาดูได้ ไม่ต้องเสียคำขอซ้ำ
+if (!chapterColumns.includes('refine_json')) db.exec('ALTER TABLE chapters ADD COLUMN refine_json TEXT');
+// เฟส 3 ก้อน D: โมเดลประจำเรื่อง ('' = อัตโนมัติ)
+if (!seriesColumns.includes('model_pref')) db.exec("ALTER TABLE series ADD COLUMN model_pref TEXT NOT NULL DEFAULT ''");
+
 // server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า (ตอนที่อยู่ในคิว = กลับเข้าคิว)
 db.exec(`
   UPDATE chapters SET status = CASE

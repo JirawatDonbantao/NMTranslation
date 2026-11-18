@@ -27,11 +27,13 @@ const DEFAULT_CHAIN = [
 
 // เปลี่ยนลำดับได้ด้วย env เช่น GEMINI_MODELS=gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite
 // ระดับการคิดของโมเดลที่ตั้ง thinking ไว้ ปรับรวมได้ด้วย GEMINI_THINKING_LEVEL (เดิม)
-function getModelChain() {
-  const ids = (process.env.GEMINI_MODELS || DEFAULT_CHAIN.join(','))
+// includeAll = ทุกโมเดลที่รู้จัก (ตัวในลำดับก่อน) ใช้ตอนผู้ใช้เลือกโมเดลเอง
+function getModelChain({ includeAll = false } = {}) {
+  const chainIds = (process.env.GEMINI_MODELS || DEFAULT_CHAIN.join(','))
     .split(',')
     .map((id) => id.trim())
     .filter(Boolean);
+  const ids = includeAll ? [...chainIds, ...Object.keys(MODELS).filter((id) => !chainIds.includes(id))] : chainIds;
   const unknown = ids.filter((id) => !MODELS[id]);
   if (unknown.length) {
     throw new Error(`GEMINI_MODELS มีโมเดลที่ไม่รู้จัก: ${unknown.join(', ')} (เพิ่มใน server/src/config/models.js ก่อน)`);

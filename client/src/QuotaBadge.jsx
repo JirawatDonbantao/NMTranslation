@@ -76,7 +76,11 @@ function QuotaBadge() {
                   {!m.inChain && ' (ไม่ได้ใช้)'}
                 </span>
                 <span className="whitespace-nowrap">
-                  {m.blockedUntil ? `หมด ถึง ${timeTH(m.blockedUntil)}` : `${m.used}/${m.limit}`}
+                  {m.blockedUntil
+                    ? `หมด ถึง ${timeTH(m.blockedUntil)}`
+                    : m.busyUntil
+                      ? `${m.used}/${m.limit} · ไม่ว่าง พักถึง ${timeTH(m.busyUntil)}`
+                      : `${m.used}/${m.limit}`}
                 </span>
               </li>
             ))}

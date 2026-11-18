@@ -49,6 +49,17 @@ const STYLE_INSTRUCTION = [
 
 const PREVIOUS_SUMMARY_LABEL = 'PREVIOUS CHAPTER SUMMARY (context only; do not translate or repeat it). Keep the same names, terms, and each character\'s pronouns:';
 
+// ---------- แปลต่อจากที่ค้าง / บทยาวที่แบ่งส่วน (เฟส 3 ก้อน C) ----------
+// แนบคำแปลส่วนต้นของตอนเดียวกันเป็นบริบท (ไม่ให้แปลซ้ำ) แล้วแปลเฉพาะ input ที่ต่อจากนั้น
+const CONTINUATION_LABEL = [
+  'CONTINUATION: the beginning of THIS chapter has already been translated (below, for context only — do not translate, repeat, or summarize it in your output).',
+  'The input continues directly after it. Translate ONLY the input, and keep the same names, terms, the pronouns of each character, and the narration voice used below.',
+  'Do not add a chapter heading; the input does not start with one.',
+  'ALREADY TRANSLATED PART:',
+].join(' ');
+// สรุปตอน: ส่วนที่ต่อ = ส่วนสุดท้าย ต้องสรุปทั้งตอน (รวมส่วนต้น) · ส่วนกลางของบทยาว = ไม่ขอสรุป
+const CONTINUATION_SUMMARY_NOTE = 'The chapter summary must cover the WHOLE chapter, including the already translated part above.';
+
 // แยกส่วนท้ายเป็น { termsRaw, summaries: Map(เลขส่วน → ข้อความ, 0 = แปลเดี่ยว), style }
 // ไม่บังคับให้เส้นแบ่งอยู่บรรทัดเดียว (โมเดลบางทีต่อ JSON ไว้บรรทัดเดียวกัน เช่น "<<<NMT_TERMS>>> [...]")
 const TAIL_LINE = /<<<NMT_(TERMS|SUMMARY|STYLE)(?:[ \t]+(\d+))?>>>/g;
@@ -208,6 +219,8 @@ module.exports = {
   SUMMARY_INSTRUCTION,
   STYLE_INSTRUCTION,
   PREVIOUS_SUMMARY_LABEL,
+  CONTINUATION_LABEL,
+  CONTINUATION_SUMMARY_NOTE,
   batchSummaryInstruction,
   parseTail,
   MAX_NEW_TERMS,

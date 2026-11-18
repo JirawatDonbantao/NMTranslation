@@ -78,6 +78,10 @@ export function ChapterStatus({ chapter, mode }) {
     )
   }
   if (chapter.status === 'queued') return <Status icon={Clock} className="text-info" text="รอคิว" />
+  // เฟส 3 ก้อน C: แปลไปบางส่วนแล้วถูกบล็อก/ขาด/กดหยุด → เก็บส่วนที่ได้ไว้ แปลต่อได้
+  if (!chapter.hasTranslation && chapter.partialCount) {
+    return <Status icon={AlertTriangle} className="text-text" text={`แปลค้าง ${chapter.partialCount} ย่อหน้า`} />
+  }
   if (chapter.status === 'failed') return <Status icon={AlertTriangle} className="text-danger" text="แปลไม่สำเร็จ" />
   if (chapter.hasTranslation) return <Status icon={CheckCircle2} className="text-brand" text="แปลแล้ว" />
   return <Status icon={Circle} className="text-text-muted" text="ยังไม่แปล" />

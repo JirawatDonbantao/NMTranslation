@@ -6,6 +6,8 @@ const {
   SUMMARY_INSTRUCTION,
   STYLE_INSTRUCTION,
   PREVIOUS_SUMMARY_LABEL,
+  CONTINUATION_LABEL,
+  CONTINUATION_SUMMARY_NOTE,
   batchSummaryInstruction,
 } = require('./termExtraction');
 // เรียกผ่าน object ของโมดูล (ไม่ destructure) เพื่อให้ test แทนที่ด้วยตัวปลอมได้
@@ -65,14 +67,16 @@ function buildSystemInstruction(
     previousSummary = '',
     summaryParts = 0,
     collectStyle = false,
+    continuationOf = '', // เฟส 3 ก้อน C: คำแปลส่วนต้นของตอนเดียวกัน (แปลต่อ/บทยาว)
   } = {}
 ) {
   const parts = [PROFILES[profile] || PROFILES.novel];
   const block = buildGlossaryBlock(glossaryEntries, styleNote, genres);
   if (block) parts.push(block);
   if (previousSummary.trim()) parts.push(`${PREVIOUS_SUMMARY_LABEL}\n${previousSummary.trim()}`);
+  if (continuationOf.trim()) parts.push(`${CONTINUATION_LABEL}\n${continuationOf.trim()}`);
   if (collectTerms) parts.push(TERMS_INSTRUCTION);
-  if (summaryParts === 1) parts.push(SUMMARY_INSTRUCTION);
+  if (summaryParts === 1) parts.push(continuationOf.trim() ? `${SUMMARY_INSTRUCTION} ${CONTINUATION_SUMMARY_NOTE}` : SUMMARY_INSTRUCTION);
   else if (summaryParts > 1) parts.push(batchSummaryInstruction(summaryParts));
   if (collectStyle) parts.push(STYLE_INSTRUCTION);
   return parts.join('\n\n');
@@ -102,6 +106,12 @@ const busyCooldownMs = () => Number(process.env.NMT_BUSY_COOLDOWN_MS) || BUSY_CO
 function markBusy(modelId, now = Date.now()) {
   busyUntil.set(modelId, now + busyCooldownMs());
 }
+// เวลาที่โมเดลพ้นช่วงพัก (null = ไม่ได้พัก) สำหรับป้ายโควตา/ตัวเลือกโมเดลในหน้าเว็บ
+function busyUntilOf(modelId, now = Date.now()) {
+  const until = busyUntil.get(modelId);
+  return until && until > now ? until : null;
+}
+
 // สำหรับ test
 function resetBusy() {
   busyUntil.clear();
@@ -130,10 +140,10 @@ const isModelUnavailable = (error) =>
   error.status === 404 || (error.status === 400 && /model|thinking/i.test(error.message ?? ''));
 
 // เลือกโมเดลที่ยังใช้ได้ตอนนี้ คืน { usable: [...], skipped: [{ model, reason, until }] }
-function availableModels(now = Date.now()) {
+function availableModels(now = Date.now(), models = getModelChain()) {
   const usable = [];
   const skipped = [];
-  for (const model of getModelChain()) {
+  for (const model of models) {
     const until = usageRepo.exhaustedUntil(model.id);
     const busy = busyUntil.get(model.id);
     if (until && until > now) skipped.push({ model, reason: 'exhausted', until });
@@ -159,9 +169,27 @@ async function translateText(text, profile = 'novel', options = {}) {
   }
 
   const chain = getModelChain();
-  const { usable, skipped } = availableModels();
+  let { usable, skipped } = availableModels();
+  // เฟส 3 ก้อน D: ผู้ใช้เลือกโมเดลเอง → ใช้ตัวนั้นตัวเดียว ไม่สลับไปตัวอื่นเอง (ใช้ไม่ได้ = แจ้งให้เลือกใหม่)
+  if (options.modelId) {
+    const chosen = getModelChain({ includeAll: true }).find((m) => m.id === options.modelId);
+    if (!chosen) throw makeError(`ไม่รู้จักโมเดล ${options.modelId}`, 'UNKNOWN_MODEL', { status: 400 });
+    const blocked = skipped.find((s) => s.model.id === chosen.id) ?? availableModels(Date.now(), [chosen]).skipped[0];
+    if (blocked) throw makeError(`${chosen.label} ใช้ไม่ได้ตอนนี้`, 'MODEL_NOT_AVAILABLE', { status: 429, model: chosen, reason: blocked.reason, until: blocked.until });
+    usable = [chosen];
+    skipped = [];
+  }
   let lastError = null;
   let needsRestart = false;
+  // คำแปลที่ยาวที่สุดที่ได้ก่อนถูกบล็อก/ขาดกลางทาง (เฟส 3 ก้อน C: ผู้เรียกเก็บย่อหน้าที่ครบไว้แปลต่อ)
+  let partial = { text: '', model: null };
+  const keepPartial = (text, model) => {
+    if (text && text.length > partial.text.length) partial = { text, model: { id: model.id, label: model.label } };
+  };
+  const withPartial = (error) => {
+    if (partial.text) Object.assign(error, { partialText: partial.text, partialModel: partial.model });
+    return error;
+  };
 
   // เหตุผลที่โมเดลก่อนหน้าไม่สำเร็จ (บอกผู้ใช้ตอนเปลี่ยนโมเดล): quota | unavailable | blocked | timeout
   let previous = null;
@@ -217,7 +245,8 @@ async function translateText(text, profile = 'novel', options = {}) {
       usageRepo.recordCall({ model: model.id, ok: false, status: error.status ?? error.code ?? 'error', durationMs: Date.now() - startedAt });
       if (options.signal?.aborted || error.name === 'AbortError') throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
       // มีคำแปลออกจอไปแล้ว สลับโมเดลไม่ได้ · ยกเว้น hiddenStream (คิว/แปลรวด ไม่มีใครเห็นข้อความระหว่างทาง) → เริ่มใหม่กับโมเดลถัดไปได้
-      if (error.chunksEmitted && !options.hiddenStream) throw error;
+      keepPartial(error.partialText, model);
+      if (error.chunksEmitted && !options.hiddenStream) throw withPartial(error);
       if (error.chunksEmitted) needsRestart = true;
       if (error.status === 429) {
         const daily = isDailyLimit(error);
@@ -237,7 +266,7 @@ async function translateText(text, profile = 'novel', options = {}) {
         previous = { id: model.id, label: model.label, reason: 'unavailable' };
         continue;
       }
-      throw error;
+      throw withPartial(error);
     } finally {
       if (timer) clearTimeout(timer);
       options.signal?.removeEventListener('abort', forwardAbort);
@@ -276,18 +305,27 @@ async function translateText(text, profile = 'novel', options = {}) {
     // ถูกบล็อกกลางคำตอบ (เช่น PROHIBITED_CONTENT หลังแปลไปแล้วบางส่วน) → โมเดลอื่นมักแปลผ่าน
     // ทิ้งคำแปลครึ่งบทนี้ แล้วเริ่มใหม่กับโมเดลถัดไป
     if (isBlocked(result.finishReason)) {
-      console.log(`🚫 ${model.id} ถูกบล็อกกลางคำตอบ (${result.finishReason}) → เริ่มใหม่กับโมเดลถัดไป`);
       lastError = makeError(`คำแปลไม่สมบูรณ์ (finishReason=${result.finishReason})`, 'INCOMPLETE_RESPONSE', {
         finishReason: result.finishReason,
       });
+      keepPartial(result.text, model);
+      // เฟส 3 ก้อน C: ผู้เรียกบอกว่าส่วนที่ได้ใช้ต่อได้ (มีย่อหน้าครบ) → หยุดตรงนี้ ให้ผู้เรียกแปลต่อจากที่ค้าง
+      // (ประหยัดกว่าให้โมเดลถัดไปเริ่มใหม่ทั้งบท ซึ่งมักถูกบล็อกที่จุดเดิมอีก)
+      if (options.canContinueFrom?.(result.text)) {
+        console.log(`🚫 ${model.id} ถูกบล็อกกลางคำตอบ (${result.finishReason}) → เก็บส่วนที่ได้แล้วแปลต่อ`);
+        lastError.blockedMidway = true;
+        throw withPartial(lastError);
+      }
+      console.log(`🚫 ${model.id} ถูกบล็อกกลางคำตอบ (${result.finishReason}) → เริ่มใหม่กับโมเดลถัดไป`);
       needsRestart = Boolean(result.chunksEmitted);
       previous = { id: model.id, label: model.label, reason: 'blocked' };
       continue;
     }
     if (result.finishReason && result.finishReason !== 'STOP') {
-      throw makeError(`คำแปลไม่สมบูรณ์ (finishReason=${result.finishReason})`, 'INCOMPLETE_RESPONSE', {
+      keepPartial(result.text, model);
+      throw withPartial(makeError(`คำแปลไม่สมบูรณ์ (finishReason=${result.finishReason})`, 'INCOMPLETE_RESPONSE', {
         finishReason: result.finishReason,
-      });
+      }));
     }
 
     options.onModel?.({ id: model.id, label: model.label, fallback: model.id !== chain[0].id });
@@ -305,9 +343,9 @@ async function translateText(text, profile = 'novel', options = {}) {
   if (allQuotaGone) {
     const { skipped: nowSkipped } = availableModels();
     const resetAt = Math.min(...[...skipped, ...nowSkipped].map((s) => s.until).filter(Boolean), nextQuotaReset());
-    throw makeError('โควตาของทุกโมเดลหมดแล้ว', 'ALL_EXHAUSTED', { status: 429, resetAt });
+    throw withPartial(makeError('โควตาของทุกโมเดลหมดแล้ว', 'ALL_EXHAUSTED', { status: 429, resetAt }));
   }
-  throw lastError;
+  throw withPartial(lastError);
 }
 
 module.exports = {
@@ -317,6 +355,7 @@ module.exports = {
   legacyContextHashFor,
   availableModels,
   resetBusy,
+  busyUntilOf,
   retryDelayMs,
   PROFILE_NAMES: Object.keys(PROFILES),
 };

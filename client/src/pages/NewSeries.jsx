@@ -9,7 +9,7 @@ import { saveCoverChange } from '../lib/cover'
 
 // 07 เพิ่มเรื่องใหม่: ชื่อ + แนวเรื่อง + น้ำเสียง + ศัพท์เริ่มต้น (ไม่บังคับ) → ไปหน้าเพิ่มตอนต่อ
 function NewSeries() {
-  const [form, setForm] = useState({ name: '', genres: [], styleNote: '', synopsis: '' })
+  const [form, setForm] = useState({ name: '', genres: [], styleNote: '', synopsis: '', modelPref: '' })
   const [terms, setTerms] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')

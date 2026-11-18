@@ -4,6 +4,7 @@ import { apiRequest, streamTranslate } from '../api'
 import GlossaryPanel from '../GlossaryPanel'
 import { refreshQuota } from '../lib/quota'
 import { attemptText } from '../lib/attempt'
+import ModelSelect from '../components/ModelSelect'
 import { goBack } from '../lib/router'
 
 // หน้าแปลด่วน (โหมดนักแปล): วางข้อความ → แปล · ถ้าเลือกเรื่องไว้ คำแปลจะถูกเก็บเป็นตอนของเรื่องนั้นด้วย
@@ -25,6 +26,8 @@ function TranslatePage() {
   // Glossary: รายชื่อเรื่อง, เรื่องที่เลือก (null = ไม่ใช้ Glossary), ผลการใช้ศัพท์ของรอบล่าสุด
   const [seriesList, setSeriesList] = useState([])
   const [seriesId, setSeriesId] = useState(null)
+  // โมเดล ('' = ตามเรื่อง/อัตโนมัติ) · เฟส 3 ก้อน D
+  const [model, setModel] = useState('')
   const [showGlossary, setShowGlossary] = useState(false)
   const [glossaryUsed, setGlossaryUsed] = useState(0)
   const [glossaryMissing, setGlossaryMissing] = useState([])
@@ -86,11 +89,11 @@ function TranslatePage() {
     try {
       // คำแปลทยอยขึ้นจอระหว่างรอ แล้วแทนด้วยฉบับสุดท้าย (ผ่านการจัดเครื่องหมายแล้ว) ตอนจบ
       const data = await streamTranslate(
-        { text: inputText, profile, seriesId },
+        { text: inputText, profile, seriesId, ...(model ? { model } : {}) },
         // null = server ล้างคำแปลครึ่งทางทิ้ง แล้วเริ่มใหม่กับโมเดลถัดไป
         (piece) => setTranslation((previous) => (piece === null ? '' : previous + piece)),
         controller.signal,
-        setAttempt
+        (event) => event.type === 'attempt' && setAttempt(event)
       )
 
       setTranslation(data.translation)
@@ -206,6 +209,17 @@ function TranslatePage() {
               </option>
             ))}
           </select>
+        </label>
+
+        <label className="flex items-center gap-2 text-sm text-text-muted">
+          โมเดล
+          <ModelSelect
+            className="w-auto max-w-full py-1.5 text-base"
+            value={model}
+            onChange={setModel}
+            firstLabel={seriesId !== null ? 'ตามที่ตั้งไว้ในเรื่อง' : 'อัตโนมัติ (แนะนำ)'}
+            withAuto={seriesId !== null}
+          />
         </label>
 
         <button

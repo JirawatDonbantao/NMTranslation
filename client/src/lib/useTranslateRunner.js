@@ -6,8 +6,10 @@ import { translateChapterStream } from '../api'
 import { refreshQuota } from './quota'
 
 export function useTranslateRunner({ onChapterDone, onFinished }) {
-  const [state, setState] = useState(null) // { ids, index, chapterId, startedAt, chars, restarts, attempt }
+  const [state, setState] = useState(null) // { ids, index, chapterId, startedAt, chars, restarts, attempt, part }
   const [error, setError] = useState('')
+  // error ล่าสุดแบบละเอียด { chapterId, partial, modelUnavailable, options } (ให้หน้าเว็บเสนอปุ่ม "แปลต่อ"/"ใช้อัตโนมัติ")
+  const [failure, setFailure] = useState(null)
   const controllerRef = useRef(null)
   const callbacks = useRef({ onChapterDone, onFinished })
   useEffect(() => {
@@ -16,29 +18,41 @@ export function useTranslateRunner({ onChapterDone, onFinished }) {
 
   useEffect(() => () => controllerRef.current?.abort(), [])
 
-  const run = useCallback(async (ids, { force = false } = {}) => {
+  // options = { force, resume, skip, model } ส่งต่อให้ server (ดู translateChapterStream)
+  const run = useCallback(async (ids, options = {}) => {
     if (!ids.length || controllerRef.current) return
     const controller = new AbortController()
     controllerRef.current = controller
     setError('')
+    setFailure(null)
     try {
       for (let index = 0; index < ids.length; index += 1) {
         const chapterId = ids[index]
-        setState({ ids, index, chapterId, startedAt: Date.now(), chars: 0, restarts: 0, attempt: null })
+        setState({ ids, index, chapterId, startedAt: Date.now(), chars: 0, restarts: 0, attempt: null, part: null, resume: null })
         try {
           const result = await translateChapterStream(
             chapterId,
-            { force },
+            options,
             // null = โมเดลถูกบล็อกกลางทาง server เริ่มใหม่กับโมเดลถัดไป → นับใหม่ + บอกผู้ใช้
             (text) =>
               setState((s) => s && (text === null ? { ...s, chars: 0, restarts: s.restarts + 1 } : { ...s, chars: s.chars + text.length })),
             controller.signal,
-            // server เริ่มลองโมเดล (ตัวแรก หรือเปลี่ยนเพราะตัวก่อนหน้าใช้ไม่ได้)
-            (attempt) => setState((s) => s && { ...s, attempt })
+            // server เริ่มลองโมเดล (ตัวแรก หรือเปลี่ยนเพราะตัวก่อนหน้าใช้ไม่ได้) · part = บทยาวกำลังแปลส่วนที่เท่าไร
+            (event) =>
+              setState((s) => {
+                if (!s) return s
+                if (event.type === 'part') return { ...s, part: event }
+                // resume = ถูกบล็อกกลางทาง ระบบแปลต่ออัตโนมัติจากย่อหน้าที่ count
+                if (event.type === 'resume') return { ...s, resume: event }
+                return { ...s, attempt: event }
+              })
           )
           callbacks.current.onChapterDone?.(result)
         } catch (err) {
-          if (err.name !== 'AbortError') setError(err.message)
+          if (err.name !== 'AbortError') {
+            setError(err.message)
+            setFailure({ chapterId, partial: err.partial ?? null, modelUnavailable: err.modelUnavailable ?? null, options })
+          }
           break
         } finally {
           refreshQuota()
@@ -53,7 +67,12 @@ export function useTranslateRunner({ onChapterDone, onFinished }) {
 
   const stop = useCallback(() => controllerRef.current?.abort(), [])
 
-  return { running: state, error, setError, run, stop }
+  const clearError = useCallback(() => {
+    setError('')
+    setFailure(null)
+  }, [])
+
+  return { running: state, error, setError, failure, clearError, run, stop }
 }
 
 // นาฬิกานับวินาทีระหว่างแปล

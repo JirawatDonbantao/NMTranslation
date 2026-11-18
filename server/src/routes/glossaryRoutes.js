@@ -1,4 +1,5 @@
 const express = require('express');
+const { MODELS } = require('../config/models');
 const repo = require('../db/glossaryRepo');
 const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
 
@@ -58,6 +59,14 @@ function parseCover(dataUrl) {
   return { cover: { data, type: match[1] } };
 }
 
+// โมเดลประจำเรื่อง: undefined = ไม่แก้ · '' = อัตโนมัติ · id ที่รู้จักใน config/models.js
+function validateModelPref(value) {
+  if (value === undefined) return {};
+  if (value === '' || value === null) return { modelPref: '' };
+  if (typeof value !== 'string' || !MODELS[value]) return { error: 'ไม่รู้จักโมเดลที่เลือก' };
+  return { modelPref: value };
+}
+
 // ---------- เรื่อง ----------
 router.get('/series', (req, res) => res.json(repo.listSeries()));
 
@@ -75,7 +84,9 @@ router.post('/series', (req, res) => {
   const { synopsis, error: synopsisError } = validateSynopsis(req.body?.synopsis);
   if (synopsisError) return res.status(400).json({ error: synopsisError });
   try {
-    return res.status(201).json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? [], synopsis ?? ''));
+    const { modelPref, error: modelError } = validateModelPref(req.body?.modelPref);
+    if (modelError) return res.status(400).json({ error: modelError });
+    return res.status(201).json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? [], synopsis ?? '', modelPref ?? ''));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
@@ -91,8 +102,10 @@ router.put('/series/:id', (req, res) => {
   if (error) return res.status(400).json({ error });
   const { synopsis, error: synopsisError } = validateSynopsis(req.body?.synopsis);
   if (synopsisError) return res.status(400).json({ error: synopsisError });
+  const { modelPref, error: modelError } = validateModelPref(req.body?.modelPref);
+  if (modelError) return res.status(400).json({ error: modelError });
   try {
-    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres, synopsis }));
+    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres, synopsis, modelPref }));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;

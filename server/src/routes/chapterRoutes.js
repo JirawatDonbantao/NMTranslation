@@ -11,8 +11,17 @@ const { findAvoidHits } = require('../services/glossary');
 const { streamNdjson } = require('../utils/ndjson');
 const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
 const queueWorker = require('../services/queueWorker');
+const { MODELS } = require('../config/models');
 
 const router = express.Router();
+
+// โมเดลที่จะใช้: query (auto/ไม่ส่ง/id) → โมเดลประจำเรื่อง → อัตโนมัติ (null) · ไม่รู้จัก = false
+function pickModel(query, series) {
+  if (query === 'auto') return null;
+  const id = query || series?.modelPref || '';
+  if (!id) return null;
+  return MODELS[id] ? id : false;
+}
 
 const toId = (value) => {
   const id = Number(value);
@@ -296,7 +305,32 @@ router.delete('/chapters/:id', (req, res) => {
   return res.status(204).end();
 });
 
+// ย่อหน้าที่ข้ามไปตอนแปลต่อ (แปลไม่ได้ เก็บต้นฉบับไว้) → แจ้งเตือนในตอน ให้ผู้ใช้แก้เอง
+function flagSkipped(chapterId, skipped, translation) {
+  const paragraphs = splitParagraphs(translation);
+  for (const index of skipped ?? []) {
+    if (!paragraphs[index]) continue;
+    flagRepo.addFlag({
+      chapterId,
+      paragraphIndex: index,
+      reason: 'other',
+      note: 'ย่อหน้านี้ Gemini ไม่ยอมแปล (ระบบกรองของ Google) จึงเก็บต้นฉบับไว้ แก้เป็นภาษาไทยเองได้',
+      excerpt: paragraphs[index].text.trim().slice(0, 300),
+    });
+  }
+}
+
+// ทิ้งคำแปลค้าง (จะเริ่มแปลใหม่ทั้งตอน)
+router.delete('/chapters/:id/partial', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  chapterRepo.clearPartial(id);
+  return res.json(chapterView(chapterRepo.getChapter(id)));
+});
+
 // แปลตอน (stream แบบเดียวกับ /api/translate/stream) · ?force=1 = แปลใหม่ข้ามแคช
+// เฟส 3: ?resume=1 = แปลต่อจากคำแปลค้าง (&skip=1 = ข้ามย่อหน้าที่ติดบล็อก เก็บต้นฉบับไว้) · ?model=<id> = ใช้โมเดลนี้ตัวเดียว
+//   ไม่ส่ง model = ใช้โมเดลประจำเรื่อง ('' = อัตโนมัติ) · model=auto = อัตโนมัติแม้เรื่องตั้งโมเดลไว้
 // event "done" มี chapter (สถานะล่าสุด) ด้วย
 router.post('/chapters/:id/translate/stream', async (req, res) => {
   const id = toId(req.params.id);
@@ -304,6 +338,10 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
   if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   if (chapter.status === 'translating') return res.status(409).json({ error: 'ตอนนี้กำลังแปลอยู่' });
   const series = seriesRepo.getSeries(chapter.seriesId);
+  const resume = req.query.resume === '1' ? chapterRepo.getPartial(id) : null;
+  if (req.query.resume === '1' && !resume) return res.status(409).json({ error: 'ตอนนี้ไม่มีคำแปลค้าง' });
+  const modelId = pickModel(req.query.model, series);
+  if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
 
   chapterRepo.dequeueOne(id); // กดแปลเองระหว่างรอคิว = เอาออกจากคิว
   chapterRepo.setStatus(id, 'translating');
@@ -316,6 +354,8 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
           series,
           force: req.query.force === '1',
           previousSummary: chapterRepo.previousSummaryFor(id),
+          resume: resume ? { ...resume, skip: req.query.skip === '1' } : null,
+          modelId,
         },
         (text) => send(text === null ? { type: 'restart' } : { type: 'chunk', text }),
         signal,
@@ -323,10 +363,13 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
       );
       chapterRepo.saveTranslation(id, result.translation, result.model?.id);
       chapterRepo.saveSummary(id, result.summary);
+      flagSkipped(id, result.skipped, result.translation);
       return { ...result, chapter: chapterRepo.getChapter(id) };
     } catch (err) {
-      if (err.code === 'ABORTED') chapterRepo.markCancelled(id);
-      else chapterRepo.markFailed(id, toErrorResponse(err).error);
+      // เก็บย่อหน้าที่แปลครบแล้วไว้ (แปลต่อได้) · บอกผู้ใช้ในข้อความ error
+      if (err.partial) err.partialSaved = !chapter.hasTranslation;
+      if (err.code === 'ABORTED') chapterRepo.markCancelled(id, err.partial);
+      else chapterRepo.markFailed(id, toErrorResponse(err).error, err.partial);
       throw err;
     }
   });

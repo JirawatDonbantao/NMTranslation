@@ -23,23 +23,29 @@ function validateTranslateRequest(body) {
     series = Number.isInteger(seriesId) ? glossaryRepo.getSeries(seriesId) : null;
     if (!series) return { error: 'ไม่พบเรื่องที่เลือก' };
   }
-  return { input: { text, profile, series } };
+  // เฟส 3 ก้อน D: model = 'auto' | id · ไม่ส่ง = โมเดลประจำเรื่อง (ถ้ามี) ไม่งั้นอัตโนมัติ
+  const model = body?.model;
+  if (model !== undefined && model !== 'auto' && model !== '' && !MODELS[model]) return { error: 'ไม่รู้จักโมเดลที่เลือก' };
+  const modelId = model === 'auto' ? null : model || series?.modelPref || null;
+  return { input: { text, profile, series, modelId } };
 }
 
 // systemInstruction + คีย์แคช จากสถานะ Glossary ตอนนี้
 // previousSummary = สรุปของตอนก่อนหน้า (เฟส 3) แนบเป็นบริบท · ขอสรุปตอนนี้ + โน้ตสไตล์ (ครั้งแรก) เฉพาะตอนเลือกเรื่อง
-function buildContext({ text, profile, series, previousSummary = '' }) {
+// continuationOf = คำแปลส่วนต้นของตอนเดียวกัน (แปลต่อ/บทยาว) · wantSummary = ขอสรุป (ส่วนกลางของบทยาวไม่ขอ) · allowStyle = ขอโน้ตสไตล์ได้ (ส่วนแรกเท่านั้น)
+function buildContext({ text, profile, series, previousSummary = '', continuationOf = '', wantSummary = true, allowStyle = true }) {
   const allEntries = series ? glossaryRepo.listEntries(series.id) : [];
   const glossaryEntries = matchEntries(text, allEntries);
-  const collectStyle = wantsStyleSuggestion(series);
+  const collectStyle = allowStyle && wantsStyleSuggestion(series);
   const systemInstruction = gemini.buildSystemInstruction(profile, {
     glossaryEntries,
     styleNote: series?.styleNote ?? '',
     genres: series?.genres ?? [],
     collectTerms: Boolean(series), // จดศัพท์อัตโนมัติเฉพาะตอนเลือกเรื่อง
     previousSummary: series ? previousSummary : '',
-    summaryParts: series ? 1 : 0,
+    summaryParts: series && wantSummary ? 1 : 0,
     collectStyle,
+    continuationOf,
   });
   return {
     allEntries,
@@ -92,73 +98,240 @@ function buildResult(sourceText, translation, fromCache, glossaryEntries, newTer
 
 const modelInfo = (id) => (id ? { id, label: MODELS[id]?.label ?? id, fallback: false } : null);
 
+// ---------- บทยาว / แปลต่อจากที่ค้าง (เฟส 3 ก้อน C) ----------
+// โมเดลตอบได้ราว 65,536 โทเคน · คำแปลไทยใช้ราว 1 โทเคนต่ออักษรต้นฉบับ + โทเคนคิด + ส่วนท้าย → แบ่งเมื่อเกิน 30,000 ตัว
+// Shadow Slave หนึ่งบท ≈ 10,000–15,000 ตัว จึงไม่ถูกแบ่ง · ปรับได้ด้วย env NMT_MAX_PART_CHARS
+const MAX_PART_CHARS = 30_000;
+const maxPartChars = () => Number(process.env.NMT_MAX_PART_CHARS) || MAX_PART_CHARS;
+
+// แบ่งย่อหน้า [from, จบ) เป็นช่วงความยาวใกล้เคียงกัน ไม่เกินเพดาน (ย่อหน้าเดียวยาวเกินก็ไม่ตัดกลางย่อหน้า) → [[start, end], ...]
+function planParts(paragraphs, from, limit = maxPartChars()) {
+  const rest = paragraphs.slice(from);
+  if (!rest.length) return [];
+  const total = rest.reduce((sum, p) => sum + p.text.length + 1, 0);
+  const target = Math.ceil(total / Math.ceil(total / limit));
+  const parts = [];
+  let start = from;
+  let size = 0;
+  for (let i = from; i < paragraphs.length; i++) {
+    const length = paragraphs[i].text.length + 1;
+    if (i > start && size + length > target) {
+      parts.push([start, i]);
+      start = i;
+      size = 0;
+    }
+    size += length;
+  }
+  parts.push([start, paragraphs.length]);
+  return parts;
+}
+
+// ต้นฉบับช่วงย่อหน้า [start, end) (รวมบรรทัดว่างระหว่างย่อหน้า)
+function sourceSlice(lines, paragraphs, start, end) {
+  const to = end < paragraphs.length ? paragraphs[end].index : lines.length;
+  return lines.slice(paragraphs[start].index, to).join('\n').trim();
+}
+
+// ตัวคั่นระหว่างย่อหน้า k-1 กับ k = จำนวนขึ้นบรรทัดเท่าต้นฉบับ
+const gapBefore = (paragraphs, k) => '\n'.repeat(k > 0 && k < paragraphs.length ? Math.max(1, paragraphs[k].index - paragraphs[k - 1].index) : 2);
+
+// ต่อคำแปลส่วนใหม่ (เริ่มที่ย่อหน้า k) ท้ายส่วนเดิม
+function joinParts(done, next, paragraphs, k) {
+  if (!done) return next.trim();
+  return `${done.trimEnd()}${gapBefore(paragraphs, k)}${next.trim()}`;
+}
+
+// จากคำแปลที่ขาดกลางทาง เก็บเฉพาะย่อหน้าที่ครบ (ย่อหน้าสุดท้ายอาจขาดกลางประโยค → ทิ้ง)
+// ถ้าคำแปลจบแล้ว (เจอเส้นแบ่งส่วนท้าย) แต่มาถูกบล็อกตอนเขียนสรุป/ศัพท์ → เก็บได้ทุกย่อหน้า
+function completeParagraphs(raw, maxCount) {
+  if (!raw) return { text: '', count: 0 };
+  const splitter = createTermsSplitter();
+  splitter.push(raw);
+  const { translation, termsRaw, summaries } = splitter.finish();
+  const finished = termsRaw !== null || summaries.size > 0;
+  const paragraphs = splitParagraphs(translation);
+  const keep = Math.min(maxCount, finished ? paragraphs.length : paragraphs.length - 1);
+  if (keep <= 0) return { text: '', count: 0 };
+  const lines = translation.split(/\r?\n/);
+  return { text: lines.slice(0, paragraphs[keep - 1].index + 1).join('\n').trimEnd(), count: keep };
+}
+
+// ถูกบล็อกกลางทางแล้วแปลต่ออัตโนมัติได้กี่ครั้งต่อการกดแปลหนึ่งครั้ง (ครั้งละ 1 คำขอ) · เกินนี้ = เก็บคำแปลค้าง ให้ผู้ใช้ตัดสินเอง
+const MAX_AUTO_RESUMES = 2;
+const maxAutoResumes = () => (process.env.NMT_AUTO_RESUMES !== undefined ? Number(process.env.NMT_AUTO_RESUMES) : MAX_AUTO_RESUMES);
+
 // แปลหนึ่งบท onChunk (ถ้ามี) จะถูกเรียกด้วยคำแปลที่ทยอยมา (ไม่มีส่วนรายการศัพท์ปน) · signal = AbortSignal สำหรับยกเลิก
 // onChunk(null) = เริ่มใหม่ (โมเดลก่อนหน้าถูกบล็อกกลางทาง) ผู้รับต้องล้างข้อความที่ขึ้นจอไปแล้ว
-// onEvent(event): ข้อมูลสถานะระหว่างแปล เช่น { type: 'attempt', model, previous } (เปลี่ยนโมเดล)
+// onEvent(event): สถานะระหว่างแปล เช่น { type: 'attempt', model, previous } (เปลี่ยนโมเดล), { type: 'part', index, total } (บทยาว)
+// input.resume = { text, count, skip? }: แปลต่อจากคำแปลค้าง (count ย่อหน้าแรกแปลแล้ว) · skip = ย่อหน้าถัดไปแปลไม่ได้ ใส่ต้นฉบับไว้แล้วข้ามไป
+// input.modelId = ผู้ใช้เลือกโมเดลเอง (ไม่สลับ)
+// ล้มกลางทาง: error.partial = { text, count, total, skipped } (ย่อหน้าที่แปลครบแล้ว ผู้เรียกเก็บไว้แปลต่อ)
 async function translateChapter(input, onChunk, signal, onEvent) {
   const { text, profile, series } = input;
-  const context = buildContext(input);
+  const paragraphs = splitParagraphs(text);
+  const lines = text.split(/\r?\n/);
+  const resume = input.resume ?? null;
+  let doneText = resume?.text?.trimEnd() ?? '';
+  let doneCount = Math.min(resume?.count ?? 0, paragraphs.length);
+  const skipped = [...(resume?.skipped ?? [])];
+  if (resume?.skip && doneCount < paragraphs.length) {
+    // ย่อหน้าที่แปลไม่ได้จริงๆ (ถูกบล็อกทุกโมเดลตรงนี้) → ใส่ต้นฉบับไว้ แล้วแปลต่อจากย่อหน้าถัดไป
+    doneText = joinParts(doneText, paragraphs[doneCount].text, paragraphs, doneCount);
+    skipped.push(doneCount);
+    doneCount += 1;
+  }
+  let parts = planParts(paragraphs, doneCount);
+  let whole = !resume && parts.length <= 1;
+  let autoResumes = 0;
 
+  // แคช: เฉพาะการแปลทั้งบทในคำขอเดียว (prompt เหมือนเดิมทุกตัวอักษร คีย์แคชเดิมยังใช้ได้)
   // input.force = ผู้ใช้กด "แปลใหม่" → ข้ามแคช
-  const cached = input.force ? null : getCached(text, profile, [context.contextHash, context.legacyHash]);
+  const firstContext = whole ? buildContext(input) : null;
+  const cached = whole && !input.force ? getCached(text, profile, [firstContext.contextHash, firstContext.legacyHash]) : null;
   if (cached !== null) {
     console.log('✅ ดึงจาก Cache');
-    return buildResult(text, cached.text, true, context.glossaryEntries, [], modelInfo(cached.model), context.allEntries);
+    return buildResult(text, cached.text, true, firstContext.glossaryEntries, [], modelInfo(cached.model), firstContext.allEntries);
   }
 
-  console.log(`🔄 ยิง Gemini ใหม่ (Glossary ${context.glossaryEntries.length} คำ${series ? ', จดศัพท์ใหม่' : ''})`);
-  let splitter = createTermsSplitter();
-  let usedModel = null;
-  const raw = await gemini.translateText(text, profile, {
-    systemInstruction: context.systemInstruction,
-    signal,
-    hiddenStream: Boolean(input.hiddenStream), // คิวแปล: ไม่มีใครเห็นข้อความระหว่างทาง สลับโมเดลกลางทางได้
-    onModel: (model) => {
-      usedModel = model;
-    },
-    onAttempt: onEvent ? (info) => onEvent({ type: 'attempt', ...info }) : undefined,
-    onRestart: () => {
-      splitter = createTermsSplitter();
-      onChunk?.(null);
-    },
-    onChunk: onChunk
-      ? (piece) => {
-          const visible = splitter.push(piece);
-          if (visible) onChunk(visible);
-        }
-      : undefined,
-  });
-  if (!onChunk) splitter.push(raw);
-  const { rest, translation: rawTranslation, termsRaw, summary, style } = splitter.finish();
-  if (onChunk && rest) onChunk(rest);
+  // ส่งขึ้นจอ + จำว่าท้ายสุดที่ส่งไปมีขึ้นบรรทัดกี่ตัว (ตัวคั่นระหว่างส่วนจะได้ไม่เว้นบรรทัดเกิน)
+  let trailing = 0;
+  const emit = (piece) => {
+    onChunk(piece);
+    const newlines = /\n*$/.exec(piece)[0].length;
+    trailing = newlines === piece.length ? trailing + newlines : newlines;
+  };
+  // แปลต่อ: ให้จอเห็นส่วนที่แปลแล้วก่อน แล้วส่วนใหม่ทยอยต่อท้าย
+  let shownPrefix = doneText;
+  if (onChunk && doneText) emit(doneText);
 
-  const result = buildResult(text, rawTranslation, false, context.glossaryEntries, [], usedModel, context.allEntries);
+  let usedModel = null;
+  let summary = '';
+  let styleSuggestion = null;
+  const newTerms = [];
+  const glossaryUsed = new Map();
+  if (parts.length > 1) console.log(`✂️ บทยาว ${text.length} ตัว แบ่งแปล ${parts.length} ส่วน`);
+
+  for (let i = 0; i < parts.length; i++) {
+    const [start, end] = parts[i];
+    const isLast = i === parts.length - 1;
+    const segment = sourceSlice(lines, paragraphs, start, end);
+    const continuing = Boolean(doneText);
+    const context = whole
+      ? firstContext
+      : buildContext({ ...input, text: segment, continuationOf: doneText, wantSummary: isLast, allowStyle: !continuing });
+    context.glossaryEntries.forEach((e) => glossaryUsed.set(e.source, e));
+    if (parts.length > 1) onEvent?.({ type: 'part', index: i + 1, total: parts.length });
+    console.log(
+      `🔄 ยิง Gemini ใหม่ (Glossary ${context.glossaryEntries.length} คำ${series ? ', จดศัพท์ใหม่' : ''}${
+        continuing ? `, ต่อจากย่อหน้า ${start + 1}/${paragraphs.length}` : ''
+      })`
+    );
+
+    // ระหว่างแปล ส่วนที่ขึ้นจอ = ส่วนที่แปลแล้ว + ตัวคั่น + ส่วนใหม่
+    const separator = continuing ? gapBefore(paragraphs, start) : '';
+    let separatorSent = false;
+    const show = (visible) => {
+      if (!visible) return;
+      const body = separatorSent ? visible : visible.replace(/^\n+/, '');
+      if (!body) return;
+      if (!separatorSent && separator.length > trailing) emit(separator.slice(trailing));
+      separatorSent = true;
+      emit(body);
+    };
+    let splitter = createTermsSplitter();
+    let raw;
+    try {
+      raw = await gemini.translateText(segment, profile, {
+        systemInstruction: context.systemInstruction,
+        signal,
+        modelId: input.modelId ?? null,
+        hiddenStream: Boolean(input.hiddenStream), // คิวแปล: ไม่มีใครเห็นข้อความระหว่างทาง สลับโมเดลกลางทางได้
+        onModel: (model) => {
+          usedModel = model;
+        },
+        onAttempt: onEvent ? (info) => onEvent({ type: 'attempt', ...info }) : undefined,
+        onRestart: () => {
+          splitter = createTermsSplitter();
+          separatorSent = false;
+          onChunk?.(null);
+          trailing = 0;
+          if (onChunk && shownPrefix) emit(shownPrefix);
+        },
+        onChunk: onChunk ? (piece) => show(splitter.push(piece)) : undefined,
+        // ถูกบล็อกกลางทางแต่ได้ย่อหน้าครบมาบ้าง → หยุด แล้วแปลต่ออัตโนมัติจากตรงนั้น (ไม่ให้โมเดลถัดไปเริ่มใหม่ทั้งบท)
+        canContinueFrom: autoResumes < maxAutoResumes() ? (rawText) => completeParagraphs(rawText, end - start).count > 0 : undefined,
+      });
+    } catch (error) {
+      // เก็บย่อหน้าที่ครบไว้ (ทั้งของส่วนก่อนๆ และของส่วนนี้ที่ขาดกลางทาง)
+      const piece = completeParagraphs(error.partialText, end - start);
+      if (error.blockedMidway && piece.count > 0) {
+        autoResumes += 1;
+        doneText = joinParts(doneText, piece.text, paragraphs, start);
+        doneCount = start + piece.count;
+        shownPrefix = doneText;
+        if (onChunk) {
+          onChunk(null);
+          trailing = 0;
+          emit(doneText);
+        }
+        console.log(`↪️ ถูกบล็อกที่ย่อหน้า ${doneCount + 1}/${paragraphs.length} → แปลต่ออัตโนมัติ (ครั้งที่ ${autoResumes})`);
+        onEvent?.({ type: 'resume', count: doneCount, total: paragraphs.length });
+        parts = planParts(paragraphs, doneCount);
+        whole = false;
+        i = -1;
+        continue;
+      }
+      const partialText = piece.count ? joinParts(doneText, piece.text, paragraphs, start) : doneText;
+      const count = doneCount + piece.count;
+      if (count > 0 && partialText) {
+        const sourceDone = count < paragraphs.length ? sourceSlice(lines, paragraphs, 0, count) : text;
+        error.partial = { text: postprocessTranslation(partialText, sourceDone).text, count, total: paragraphs.length, skipped };
+      }
+      throw error;
+    }
+    if (!onChunk) splitter.push(raw);
+    const finished = splitter.finish();
+    if (onChunk) show(finished.rest);
+
+    if (series) {
+      if (isLast) summary = finished.summary;
+      if (context.collectStyle) styleSuggestion = saveStyleSuggestion(series, finished.style);
+      const candidates = validateNewTerms(parseTermsJson(finished.termsRaw), {
+        sourceText: segment,
+        translation: finished.translation,
+        existingSources: context.allEntries.map((e) => e.source),
+        rejectedSources: glossaryRepo.listRejected(series.id),
+      });
+      newTerms.push(...glossaryRepo.addAutoEntries(series.id, candidates));
+      if (finished.termsRaw === null) console.log('ℹ️ Gemini ไม่ได้ส่งรายการศัพท์มา');
+    }
+    doneText = joinParts(doneText, finished.translation, paragraphs, start);
+    doneCount = end;
+    shownPrefix = doneText;
+  }
+
+  const allEntries = series ? glossaryRepo.listEntries(series.id) : [];
+  const result = buildResult(text, doneText, false, [...glossaryUsed.values()], [], usedModel, allEntries);
+  result.skipped = skipped;
+  result.parts = parts.length;
+  result.resumed = Boolean(resume);
 
   if (series) {
     result.summary = summary;
     if (!summary) console.log('ℹ️ Gemini ไม่ได้ส่งสรุปตอนมา');
-    result.styleSuggestion = context.collectStyle ? saveStyleSuggestion(series, style) : null;
-    // ชั้นที่ 2 (เดิม: ยืนยันอัตโนมัติเมื่อ AI ใช้คำเดิมซ้ำ) ถูกยกเลิก 17 พ.ย. — AI ใช้คำของตัวเองซ้ำได้เสมอ
-    // แต่ไม่ได้แปลว่าคำนั้นดี (เช่น มหาเวทฝันร้าย ถูกล็อกตั้งแต่ตอน 0) → ศัพท์ทดลองยังถูกใช้ต่อเพื่อความสม่ำเสมอ
-    // แต่จะเป็น "ยืนยันแล้ว" ได้ก็ต่อเมื่อผู้ใช้กด ✓ หรือแก้เอง
-
-    // Glossary อัตโนมัติ: ตรวจศัพท์ที่ Gemini เสนอ (ชั้นที่ 1 + 3) แล้วบันทึกเฉพาะคำใหม่เป็น "ทดลอง"
-    const candidates = validateNewTerms(parseTermsJson(termsRaw), {
-      sourceText: text,
-      translation: result.translation,
-      existingSources: context.allEntries.map((e) => e.source),
-      rejectedSources: glossaryRepo.listRejected(series.id),
-    });
-    result.newTerms = glossaryRepo.addAutoEntries(series.id, candidates);
-    if (termsRaw === null) console.log('ℹ️ Gemini ไม่ได้ส่งรายการศัพท์มา');
-    else console.log(`📝 จดศัพท์ใหม่ ${result.newTerms.length} คำ (ทดลอง รอผู้ใช้ตรวจ)`);
+    result.styleSuggestion = styleSuggestion;
+    // ชั้นที่ 2 (เดิม: ยืนยันอัตโนมัติเมื่อ AI ใช้คำเดิมซ้ำ) ถูกยกเลิก 17 พ.ย. — ศัพท์ทดลองเป็น "ยืนยันแล้ว" ได้เมื่อผู้ใช้กด ✓ หรือแก้เอง
+    // Glossary อัตโนมัติ: ตรวจศัพท์ที่ Gemini เสนอ (ชั้นที่ 1 + 3) แล้วบันทึกเฉพาะคำใหม่เป็น "ทดลอง" (ทำทีละส่วนข้างบน)
+    result.newTerms = newTerms;
+    console.log(`📝 จดศัพท์ใหม่ ${newTerms.length} คำ (ทดลอง รอผู้ใช้ตรวจ)`);
   }
 
-  // ย่อหน้าหาย → ไม่เก็บลงแคช (กดแปลอีกครั้งจะได้ยิงใหม่ ไม่ได้ฉบับที่ขาดกลับมา)
+  // แคชเฉพาะการแปลทั้งบทในคำขอเดียว · ย่อหน้าหาย → ไม่เก็บ (กดแปลอีกครั้งจะได้ยิงใหม่ ไม่ได้ฉบับที่ขาดกลับมา)
+  if (!whole) return result;
   if (result.paragraphs.missing > 0) {
     console.log(`⚠️ ย่อหน้าหาย ${result.paragraphs.missing} ย่อหน้า (${result.paragraphs.sourceCount} → ${result.paragraphs.translationCount}) ไม่เก็บลงแคช`);
   } else {
-    saveTranslation(text, profile, context.contextHash, result.translation, usedModel?.id);
+    saveTranslation(text, profile, firstContext.contextHash, result.translation, usedModel?.id);
   }
   // พอจดศัพท์ใหม่แล้ว Glossary เปลี่ยน → คีย์แคชของการแปลบทเดิมรอบหน้าจะเปลี่ยนตาม
   // บันทึกคำแปลนี้ไว้ใต้คีย์ใหม่ด้วย (คำแปลนี้ใช้ศัพท์ชุดนั้นอยู่แล้ว) กันการเสียโควตาแปลบทเดิมซ้ำ
@@ -168,12 +341,45 @@ async function translateChapter(input, onChunk, signal, onEvent) {
   return result;
 }
 
-// แปลง error เป็น { status, error } สำหรับตอบผู้ใช้
+const timeText = (ms) => new Date(ms).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
+const SKIP_REASON = {
+  exhausted: 'โควตาหมด',
+  daily: 'ใช้ครบโควตาของวันนี้แล้ว',
+  minute: 'ส่งคำขอถี่เกินลิมิตต่อนาที',
+  busy: 'เพิ่งตอบว่าคนใช้เยอะ/ไม่ตอบ ระบบพักไว้',
+};
+
+// แปลง error เป็น { status, error } สำหรับตอบผู้ใช้ (ภาษาไทย + บอกว่าควรทำอะไรต่อ)
+// มีคำแปลค้างที่เก็บไว้แล้ว (partialSaved) → ต่อท้ายว่าแปลได้กี่ย่อหน้า และให้กด "แปลต่อ" · ส่ง partial { count, total } ให้หน้าเว็บ
 function toErrorResponse(error) {
+  const response = baseErrorResponse(error);
+  if (error.partial && error.partialSaved) {
+    const { count, total } = error.partial;
+    response.error += ` · เก็บส่วนที่แปลแล้ว ${count}/${total} ย่อหน้าไว้ให้แล้ว กด “แปลต่อ” เพื่อแปลเฉพาะส่วนที่เหลือ`;
+    response.partial = { count, total };
+  }
+  return response;
+}
+
+function baseErrorResponse(error) {
   if (error.code === 'ABORTED') return { status: 499, error: 'ยกเลิกการแปลแล้ว' };
+  if (error.code === 'GEMINI_DISABLED') return { status: 503, error: 'ปิดการเรียก Gemini ไว้ (NMT_DISABLE_GEMINI=1) แปลไม่ได้จนกว่าจะเปิด' };
+  if (error.code === 'UNKNOWN_MODEL') return { status: 400, error: 'ไม่รู้จักโมเดลที่เลือก ลองเลือกใหม่หรือใช้ “อัตโนมัติ”' };
+  // ผู้ใช้เลือกโมเดลเอง แต่ตัวนั้นใช้ไม่ได้ → ไม่สลับเอง ให้ผู้ใช้ตัดสิน
+  if (error.code === 'MODEL_NOT_AVAILABLE') {
+    const why = SKIP_REASON[error.reason] ?? 'ใช้ไม่ได้ตอนนี้';
+    const when = error.until ? ` (ใช้ได้อีกครั้งราว ${timeText(error.until)} น.)` : '';
+    return {
+      status: 429,
+      error: `${error.model.label} ${why}${when} — เลือก “อัตโนมัติ” ให้ระบบสลับโมเดลให้ หรือเลือกโมเดลอื่น`,
+      modelUnavailable: error.model.id,
+    };
+  }
+  if (error.code === 'MODEL_TIMEOUT') {
+    return { status: 504, error: `${error.message} — ลองใหม่อีกครั้ง หรือเลือกโมเดลอื่น` };
+  }
   if (error.code === 'ALL_EXHAUSTED') {
-    const at = new Date(error.resetAt).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
-    return { status: 429, error: `โควตาฟรีของทุกโมเดลหมดแล้ว ใช้ได้อีกครั้งราว ${at} น.` };
+    return { status: 429, error: `โควตาฟรีของทุกโมเดลหมดแล้ว ใช้ได้อีกครั้งราว ${timeText(error.resetAt)} น. (เพิ่มเข้าคิวไว้ได้ ระบบจะแปลต่อเองเมื่อโควตากลับมา)` };
   }
   if (error.code === 'ALL_BUSY') {
     const minutes = Math.max(1, Math.ceil((error.busyUntil - Date.now()) / 60_000));
@@ -198,16 +404,19 @@ function toErrorResponse(error) {
     (error.code === 'EMPTY_RESPONSE' || error.code === 'INCOMPLETE_RESPONSE') &&
     /PROHIBITED|SAFETY|BLOCK/i.test(error.finishReason ?? error.message)
   ) {
-    return { status: 502, error: 'Gemini ปฏิเสธการแปลบทนี้ (ระบบกรองเนื้อหาของ Google) ลองกดแปลใหม่ หรือแบ่งบทเป็นส่วนเล็กลง' };
+    return { status: 502, error: 'Gemini ปฏิเสธการแปลบทนี้ (ระบบกรองเนื้อหาของ Google ทุกโมเดลที่ลอง)' };
   }
   if (error.code === 'EMPTY_RESPONSE' || error.code === 'INCOMPLETE_RESPONSE') {
     return { status: 502, error: 'Gemini ส่งคำแปลกลับมาไม่ครบ ลองกดแปลใหม่อีกครั้ง' };
   }
   // stream ขาดกลางทาง (เจอจริงตอน Gemini คนใช้เยอะ: SDK โยน "Incomplete JSON segment at the end")
   if (/Incomplete JSON|ECONNRESET|fetch failed|terminated|socket/i.test(error.message ?? '')) {
-    return { status: 502, error: 'การเชื่อมต่อกับ Gemini ขาดกลางทาง (มักเกิดตอนคนใช้เยอะ) ลองกดแปลใหม่อีกครั้ง' };
+    return { status: 502, error: 'การเชื่อมต่อกับ Gemini ขาดกลางทาง (มักเกิดตอนคนใช้เยอะ หรือเน็ตหลุด) ลองใหม่อีกครั้ง' };
   }
-  return { status: 500, error: 'แปลไม่สำเร็จ' };
+  if (error.status === 400 || error.status === 403) {
+    return { status: 502, error: 'Gemini ไม่รับคำขอ (key ไม่ถูกต้อง หรือไม่มีสิทธิ์ใช้โมเดลนี้) ตรวจ GEMINI_API_KEY ในไฟล์ .env ของ server' };
+  }
+  return { status: 500, error: `แปลไม่สำเร็จ (${String(error.message ?? 'ไม่ทราบสาเหตุ').slice(0, 120)}) ลองใหม่อีกครั้ง` };
 }
 
 module.exports = {

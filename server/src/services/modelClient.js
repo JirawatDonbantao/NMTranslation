@@ -43,6 +43,7 @@ async function callModel({ model, systemInstruction, text, onChunk, signal }) {
     } catch (error) {
       // บอกคนเรียกว่ามีข้อความออกไปถึงผู้ใช้แล้วหรือยัง (ถ้าออกไปแล้ว สลับโมเดลไม่ได้ เพราะคำแปลจะซ้ำ)
       error.chunksEmitted = chunksEmitted;
+      error.partialText = fullText; // ข้อความที่ได้ก่อนขาด (เฟส 3 ก้อน C: เก็บไว้แปลต่อ)
       throw error;
     }
   } else {
