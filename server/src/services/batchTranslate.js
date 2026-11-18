@@ -73,6 +73,7 @@ async function translateBatch(chapters, series, signal) {
     // (เจอจริง 17 พ.ย.: Hydrogen แปลรวด 3 ตอนนานเกิน 300 วิ → "fetch failed") · stream มีข้อมูลไหลมาเรื่อยๆ จึงไม่โดนตัด
     onChunk: () => {},
     hiddenStream: true,
+    stopOnBlock: true, // ถูกบล็อก → คิวแยกแปลเดี่ยว (มีแปลต่ออัตโนมัติ) แทนลองรวดกับทุกโมเดล
     modelId: series.modelPref || null, // เฟส 3 ก้อน D: โมเดลประจำเรื่อง ('' = อัตโนมัติ)
     onModel: (model) => {
       usedModel = model;

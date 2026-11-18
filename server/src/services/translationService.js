@@ -8,6 +8,8 @@ const { matchEntries, findMissingTerms, findAvoidHits } = require('./glossary');
 const { createTermsSplitter, parseTermsJson, validateNewTerms } = require('./termExtraction');
 const { postprocessTranslation } = require('../utils/postprocess');
 const { splitParagraphs } = require('../utils/paragraphs');
+const { parseHeading, formatThaiTitle } = require('../utils/chapterTitle');
+const { looksLikeTitle } = require('../utils/chapters');
 
 // ตรวจคำขอ คืน { error } (400) หรือ { input }
 function validateTranslateRequest(body) {
@@ -143,11 +145,24 @@ function joinParts(done, next, paragraphs, k) {
 
 // จากคำแปลที่ขาดกลางทาง เก็บเฉพาะย่อหน้าที่ครบ (ย่อหน้าสุดท้ายอาจขาดกลางประโยค → ทิ้ง)
 // ถ้าคำแปลจบแล้ว (เจอเส้นแบ่งส่วนท้าย) แต่มาถูกบล็อกตอนเขียนสรุป/ศัพท์ → เก็บได้ทุกย่อหน้า
-function completeParagraphs(raw, maxCount) {
+// AI ตกบรรทัดชื่อบท (ต้นฉบับขึ้นต้นด้วย "Chapter N ..." แต่คำแปลขึ้นต้นด้วยเนื้อเรื่องเลย) → ใส่ "บทที่ N" กลับไป
+// ไม่งั้นนับย่อหน้าเลื่อนไปหนึ่ง: แปลต่อแล้วย่อหน้าซ้ำ + ชื่อบทหาย (เจอจริง 18 พ.ย. Shadow Slave บท 10)
+// sourceFirst = ย่อหน้าแรกของต้นฉบับส่วนนี้ (ส่งเฉพาะส่วนที่เริ่มต้นบท)
+function restoreMissingHeading(translation, sourceFirst) {
+  const heading = sourceFirst ? parseHeading(sourceFirst) : null;
+  if (!heading || !translation) return translation;
+  const first = translation.split(/\r?\n/).find((line) => line.trim())?.trim() ?? '';
+  if (!first || parseHeading(first) || looksLikeTitle(first)) return translation;
+  console.log(`🩹 AI ตกชื่อบท ${heading.number} → ใส่ชื่อบทกลับให้ย่อหน้าตรงกับต้นฉบับ`);
+  return `${formatThaiTitle(heading.number, '')}\n\n${translation.replace(/^\s+/, '')}`;
+}
+
+function completeParagraphs(raw, maxCount, sourceFirst = '') {
   if (!raw) return { text: '', count: 0 };
   const splitter = createTermsSplitter();
   splitter.push(raw);
-  const { translation, termsRaw, summaries } = splitter.finish();
+  const { termsRaw, summaries, translation: rawTranslation } = splitter.finish();
+  const translation = restoreMissingHeading(rawTranslation, sourceFirst);
   const finished = termsRaw !== null || summaries.size > 0;
   const paragraphs = splitParagraphs(translation);
   const keep = Math.min(maxCount, finished ? paragraphs.length : paragraphs.length - 1);
@@ -213,6 +228,8 @@ async function translateChapter(input, onChunk, signal, onEvent) {
 
   for (let i = 0; i < parts.length; i++) {
     const [start, end] = parts[i];
+    // ส่วนที่เริ่มต้นบท: ตรวจว่า AI ไม่ตกบรรทัดชื่อบท (ดู restoreMissingHeading)
+    const headingSource = start === 0 ? paragraphs[0]?.text ?? '' : '';
     const isLast = i === parts.length - 1;
     const segment = sourceSlice(lines, paragraphs, start, end);
     const continuing = Boolean(doneText);
@@ -259,11 +276,12 @@ async function translateChapter(input, onChunk, signal, onEvent) {
         },
         onChunk: onChunk ? (piece) => show(splitter.push(piece)) : undefined,
         // ถูกบล็อกกลางทางแต่ได้ย่อหน้าครบมาบ้าง → หยุด แล้วแปลต่ออัตโนมัติจากตรงนั้น (ไม่ให้โมเดลถัดไปเริ่มใหม่ทั้งบท)
-        canContinueFrom: autoResumes < maxAutoResumes() ? (rawText) => completeParagraphs(rawText, end - start).count > 0 : undefined,
+        canContinueFrom:
+          autoResumes < maxAutoResumes() ? (rawText) => completeParagraphs(rawText, end - start, headingSource).count > 0 : undefined,
       });
     } catch (error) {
       // เก็บย่อหน้าที่ครบไว้ (ทั้งของส่วนก่อนๆ และของส่วนนี้ที่ขาดกลางทาง)
-      const piece = completeParagraphs(error.partialText, end - start);
+      const piece = completeParagraphs(error.partialText, end - start, headingSource);
       if (error.blockedMidway && piece.count > 0) {
         autoResumes += 1;
         doneText = joinParts(doneText, piece.text, paragraphs, start);
@@ -305,7 +323,7 @@ async function translateChapter(input, onChunk, signal, onEvent) {
       newTerms.push(...glossaryRepo.addAutoEntries(series.id, candidates));
       if (finished.termsRaw === null) console.log('ℹ️ Gemini ไม่ได้ส่งรายการศัพท์มา');
     }
-    doneText = joinParts(doneText, finished.translation, paragraphs, start);
+    doneText = joinParts(doneText, restoreMissingHeading(finished.translation, headingSource), paragraphs, start);
     doneCount = end;
     shownPrefix = doneText;
   }

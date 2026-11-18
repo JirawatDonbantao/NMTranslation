@@ -10,7 +10,7 @@ export function RefineBar({ refine, r, className = '' }) {
       <div role="status" className={`flex flex-wrap items-center gap-2 rounded-lg border border-translator/40 bg-translator-soft p-3 text-sm ${className}`}>
         <Loader2 size={18} className="animate-spin text-translator" aria-hidden="true" />
         <span className="min-w-48 flex-1">
-          AI กำลังตรวจทั้งบท (ความหมาย · สำนวนแปล · Glossary · สรรพนาม) มักใช้ 20–60 วิ
+          AI กำลังตรวจทั้งบท (ความหมาย · สำนวนแปล · Glossary · สรรพนาม) มักใช้ 1–2 นาที
           {r.running.attempt && (
             <span className="block text-xs">
               {r.running.attempt.previous ? attemptText(r.running.attempt) : `ตรวจด้วย ${r.running.attempt.model.label}`}

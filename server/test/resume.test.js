@@ -53,6 +53,37 @@ test('ถูกบล็อกกลางทางแต่ได้ย่อ�
   assert.equal(run.shown.trimEnd(), THAI.join('\n\n'));
 });
 
+test('AI ตกบรรทัดชื่อบทแล้วถูกบล็อก → ใส่ "บทที่ N" กลับ นับย่อหน้าถูก แปลต่อแล้วไม่มีย่อหน้าซ้ำ (บัคจริงบท 10)', async () => {
+  delete process.env.NMT_AUTO_RESUMES;
+  const { chapter } = await newChapter();
+  const long = 'บรรทัดหนึ่งเป็นประโยคยาวที่บรรยายเรื่องราวต่อไปเรื่อยๆ ยาวเกินกว่าที่ชื่อบทจะเป็นได้ และจบด้วยเครื่องหมายจบประโยค ซึ่งไม่ใช่ชื่อบทแน่นอน!';
+  const calls = fakeModel((args, n) =>
+    n === 1
+      ? { text: `${[long, THAI[2], THAI[3]].join('\n\n')}\n\nบรรทัดส`, finishReason: 'PROHIBITED_CONTENT' }
+      : { text: `${THAI.slice(4).join('\n\n')}\n<<<NMT_TERMS>>>\n[]` }
+  );
+  const run = await stream(`/chapters/${chapter.id}/translate/stream`);
+  assert.equal(run.last.type, 'done', run.last.error);
+  assert.equal(calls[1].text, 'Line four.\n\nLine five.');
+  assert.equal(run.last.translation, ['บทที่ 9', long, ...THAI.slice(2)].join('\n\n'));
+  assert.deepEqual(run.last.paragraphs, { sourceCount: 6, translationCount: 6, missing: 0 });
+});
+
+test('AI ตกบรรทัดชื่อบท (แปลสำเร็จ) → ใส่ "บทที่ N" ให้ย่อหน้าตรงกับต้นฉบับ · ชื่อบทสั้นที่ไม่มีคำว่าบทที่ไม่ถูกแตะ', async () => {
+  const { chapter } = await newChapter();
+  fakeModel(() => ({ text: `${THAI.slice(1).join('\n\n')}\n<<<NMT_TERMS>>>\n[]` }));
+  const run = await stream(`/chapters/${chapter.id}/translate/stream`);
+  // บรรทัดแรกของคำแปลเป็นประโยคสั้น ("บรรทัดหนึ่ง") ดูเหมือนชื่อบท → ไม่เดา ปล่อยเตือนย่อหน้าหายแทน
+  assert.equal(run.last.paragraphs.missing, 1);
+
+  const other = await newChapter(SOURCE.replace('Line one.', 'Line one is a long sentence that keeps going and going, well past what a chapter title would be.'));
+  const long = 'บรรทัดหนึ่งเป็นประโยคยาวที่บรรยายเรื่องราวต่อไปเรื่อยๆ ยาวเกินกว่าที่ชื่อบทจะเป็นได้ และจบด้วยเครื่องหมายจบประโยค ซึ่งไม่ใช่ชื่อบทแน่นอน!';
+  fakeModel(() => ({ text: `${[long, ...THAI.slice(2)].join('\n\n')}\n<<<NMT_TERMS>>>\n[]` }));
+  const fixed = await stream(`/chapters/${other.chapter.id}/translate/stream`);
+  assert.equal(fixed.last.paragraphs.missing, 0);
+  assert.match(fixed.last.translation, /^บทที่ 9\n\nบรรทัดหนึ่งเป็น/);
+});
+
 test('แปลต่ออัตโนมัติมีเพดาน: ติดบล็อกซ้ำๆ → หยุดแล้วเก็บคำแปลค้างให้ผู้ใช้ตัดสิน', async () => {
   delete process.env.NMT_AUTO_RESUMES;
   const { chapter } = await newChapter();
@@ -279,6 +310,25 @@ test('เลือกโมเดลนอกลำดับใช้งาน�
   assert.equal(run.last.type, 'error');
   assert.deepEqual(calls.map((c) => c.model), ['gemini-3.1-flash-lite']);
   assert.equal((await stream(`/chapters/${chapter.id}/translate/stream?model=bogus`)).status, 400);
+});
+
+test('คิวแปลรวดถูกบล็อก → แยกแปลเดี่ยวทันที ไม่ลองรวดกับโมเดลถัดไป (ประหยัดโควตา)', async () => {
+  delete process.env.NMT_AUTO_RESUMES;
+  const queueWorker = require('../src/services/queueWorker');
+  const { series } = await newChapter();
+  await call('POST', `/series/${series.id}/chapters`, { items: [{ text: SOURCE.replace('Chapter 9', 'Chapter 10') }] });
+  const calls = fakeModel(({ text }) =>
+    /NMT_PART/.test(text)
+      ? { text: '<<<NMT_PART 1>>>\nบทที่ 9', finishReason: 'PROHIBITED_CONTENT' }
+      : { text: `${THAI.join('\n\n')}\n<<<NMT_TERMS>>>\n[]` }
+  );
+  await call('POST', `/series/${series.id}/queue`, {});
+  await queueWorker.whenIdle();
+  const batchCalls = calls.filter((c) => /NMT_PART/.test(c.text));
+  assert.equal(batchCalls.length, 1, 'รวดลองแค่โมเดลเดียว');
+  assert.equal(calls.length, 3); // รวด 1 + เดี่ยว 2
+  const list = (await call('GET', `/series/${series.id}/chapters`)).data;
+  assert.deepEqual(list.map((c) => c.status), ['done', 'done']);
 });
 
 test('คิวแปล: ตอนที่มีคำแปลค้าง → แปลต่อจากตรงนั้น (เดี่ยว ไม่รวด)', async () => {

@@ -51,7 +51,7 @@ const stream = async (path) => {
 function fakeModel(behaviour) {
   const calls = [];
   modelClient.callModel = async (args) => {
-    calls.push({ model: args.model.id, text: args.text, system: args.systemInstruction });
+    calls.push({ model: args.model.id, text: args.text, system: args.systemInstruction, thinking: args.thinking });
     const out = await behaviour(args, calls.length);
     if (out.text) args.onChunk?.(out.text);
     return { finishReason: 'STOP', usage: {}, chunksEmitted: out.text ? 1 : 0, ...out };
@@ -88,6 +88,7 @@ test('เกลา: ส่งคู่ต้นฉบับ/คำแปลร�
   assert.equal(run.last.type, 'done', run.last.error);
   assert.equal(calls.length, 1);
   assert.match(calls[0].system, /REFINE/);
+  assert.equal(calls[0].thinking, 'MEDIUM'); // ตรวจทานต้องคิดมากกว่าตอนแปล
   assert.match(calls[0].system, /Spell → มนต์/);
   assert.match(calls[0].system, /never write: มหาเวท/);
   assert.match(calls[0].system, /ผู้เล่าบุรุษที่สาม/);

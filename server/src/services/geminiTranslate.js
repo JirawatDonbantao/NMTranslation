@@ -193,7 +193,9 @@ async function translateText(text, profile = 'novel', options = {}) {
 
   // เหตุผลที่โมเดลก่อนหน้าไม่สำเร็จ (บอกผู้ใช้ตอนเปลี่ยนโมเดล): quota | unavailable | blocked | timeout
   let previous = null;
-  const firstChunkMs = Number(process.env.NMT_FIRST_CHUNK_MS) || (options.hiddenStream ? FIRST_CHUNK_BATCH_MS : FIRST_CHUNK_MS);
+  // options.firstChunkMs: งานที่คิดนานก่อนตอบ (เกลาบท) ขอรอนานกว่านี้ได้
+  const firstChunkMs =
+    Number(process.env.NMT_FIRST_CHUNK_MS) || options.firstChunkMs || (options.hiddenStream ? FIRST_CHUNK_BATCH_MS : FIRST_CHUNK_MS);
 
   for (const model of usable) {
     if (options.signal?.aborted) throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
@@ -232,6 +234,7 @@ async function translateText(text, profile = 'novel', options = {}) {
         text,
         onChunk,
         signal: attempt.signal,
+        thinking: options.thinking,
       });
     } catch (error) {
       if (timedOut && !options.signal?.aborted) {
@@ -282,7 +285,7 @@ async function translateText(text, profile = 'novel', options = {}) {
       durationMs: Date.now() - startedAt,
     });
     console.log(
-      `🧠 ${model.id} thinking=${model.thinking ?? 'ค่าเริ่มต้น'} โทเคนคิด=${usage?.thoughtsTokenCount ?? 0} โทเคนคำแปล=${usage?.candidatesTokenCount ?? '?'}`
+      `🧠 ${model.id} thinking=${(model.thinking && options.thinking) || model.thinking || 'ค่าเริ่มต้น'} โทเคนคิด=${usage?.thoughtsTokenCount ?? 0} โทเคนคำแปล=${usage?.candidatesTokenCount ?? '?'}`
     );
 
     // Gemini อาจตอบกลับโดยไม่มีข้อความ (เช่น ถูกบล็อก) หรือถูกตัดกลางคัน
@@ -295,6 +298,7 @@ async function translateText(text, profile = 'novel', options = {}) {
       );
       // ถูกบล็อกก่อนมีข้อความออกจอ → โมเดลอื่นอาจแปลได้
       if (isBlocked(error.finishReason)) {
+        if (options.stopOnBlock) throw error; // แปลรวด: ถูกบล็อก = ให้คิวแยกแปลเดี่ยวเลย ไม่เปลืองโควตาลองทุกโมเดล
         console.log(`🚫 ${model.id} ไม่ยอมแปลบทนี้ (${error.finishReason}) → ลองโมเดลถัดไป`);
         lastError = error;
         previous = { id: model.id, label: model.label, reason: 'blocked' };
@@ -311,6 +315,12 @@ async function translateText(text, profile = 'novel', options = {}) {
       keepPartial(result.text, model);
       // เฟส 3 ก้อน C: ผู้เรียกบอกว่าส่วนที่ได้ใช้ต่อได้ (มีย่อหน้าครบ) → หยุดตรงนี้ ให้ผู้เรียกแปลต่อจากที่ค้าง
       // (ประหยัดกว่าให้โมเดลถัดไปเริ่มใหม่ทั้งบท ซึ่งมักถูกบล็อกที่จุดเดิมอีก)
+      // แปลรวด: ถูกบล็อก = แยกแปลเดี่ยวทันที (ทดสอบจริง 18 พ.ย.: รวดบท 10–12 ถูกบล็อกทุกโมเดล เสีย 5 คำขอก่อนแยก)
+      // แปลเดี่ยวมีแปลต่ออัตโนมัติจากย่อหน้าที่ติด จึงถูกกว่าลองรวดกับทุกโมเดล
+      if (options.stopOnBlock) {
+        console.log(`🚫 ${model.id} ถูกบล็อกกลางคำตอบแปลรวด (${result.finishReason}) → แยกแปลเดี่ยว`);
+        throw withPartial(lastError);
+      }
       if (options.canContinueFrom?.(result.text)) {
         console.log(`🚫 ${model.id} ถูกบล็อกกลางคำตอบ (${result.finishReason}) → เก็บส่วนที่ได้แล้วแปลต่อ`);
         lastError.blockedMidway = true;

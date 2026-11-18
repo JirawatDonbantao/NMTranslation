@@ -130,6 +130,7 @@ function splitItems(items) {
 
 module.exports = {
   CHAPTER_HEADING,
+  looksLikeTitle,
   splitText,
   splitItems,
   titleOf,

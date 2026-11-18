@@ -48,6 +48,11 @@ test('จัดชื่อตอนให้เป็นแบบเดีย�
     title: 'Chapter 7: Three Slaves and a Hero',
   });
   assert.deepEqual(info('บท 2: Slave Caravan\n\nx'), { number: 2, title: 'Chapter 2: Slave Caravan' });
+  // หัวตอนซ้ำจากเว็บต้นทาง (Shadow Slave บท 15–20)
+  assert.deepEqual(info('Chapter 15 - Chapter 15 - 15: Shadow Slave\n\nx'), { number: 15, title: 'Chapter 15: Shadow Slave' });
+  assert.equal(translatedTitleOf('Chapter 15 - Chapter 15 - 15: Shadow Slave', 'บทที่ 15 - บทที่ 15 - 15: ทาสเงา\nx'), 'บทที่ 15: ทาสเงา');
+  // เลขต่างกัน = ไม่ใช่หัวซ้ำ ไม่ตัด
+  assert.deepEqual(info('Chapter 3: Chapter 4 Plan\n\nx'), { number: 3, title: 'Chapter 3: Chapter 4 Plan' });
   assert.deepEqual(info('Chapter1 Nightmare Begins\nx'), { number: 1, title: 'Chapter 1: Nightmare Begins' });
   // บรรทัดแรกเป็นเนื้อเรื่อง → ใช้เลขและชื่อจากชื่อไฟล์
   assert.deepEqual(info('He walked in. It was cold.\nMore.', '8 Nothing at All.txt'), { number: 8, title: 'Chapter 8: Nothing at All' });

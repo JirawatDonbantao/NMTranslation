@@ -20,7 +20,15 @@ function parseHeading(text, { allowBareNumber = false } = {}) {
   const line = clean(text);
   if (!line) return null;
   const heading = HEADING.exec(line);
-  if (heading) return { number: Number(heading[1]), name: clean(heading[2]) };
+  if (heading) {
+    const number = Number(heading[1]);
+    let name = clean(heading[2]);
+    // หัวตอนซ้ำจากเว็บต้นทาง "Chapter 15 - Chapter 15 - 15: X" → ตัดหัวที่ซ้ำเลขเดิมออก (เจอจริง Shadow Slave บท 15–20)
+    for (let again = HEADING.exec(name); again && Number(again[1]) === number; again = HEADING.exec(name)) {
+      name = clean(again[2]);
+    }
+    return { number, name };
+  }
   if (allowBareNumber) {
     const bare = LEADING_NUMBER.exec(line);
     if (bare) return { number: Number(bare[1]), name: clean(bare[2]) };

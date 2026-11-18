@@ -16,10 +16,10 @@ const REFINE_RULES = [
   'Find only paragraphs whose Thai has a real problem, in this order of importance:',
   '1) mistranslation: the Thai says something different from the source, or drops/adds meaning;',
   '2) translationese: stiff, literal English structure that a Thai reader would notice (overused มัน, passive ถูก..., ซึ่ง, ของ chains, ประสบกับ/ทำการ/ได้รับการ, needless เขา/พวกเขา);',
-  '3) glossary: a term in the MANDATORY GLOSSARY is translated differently, or a "never write" word is used;',
-  '4) pronouns and register: a character\'s pronouns or particles do not match earlier chapters, the style note, or the relationship;',
+  '3) glossary: a term in the MANDATORY GLOSSARY is translated differently, or a "never write" word is used. Apply a glossary term only when its English source word actually appears in that SRC paragraph. Nicknames the narrator uses (e.g. "Hero") are not how other characters address that person: forms of address in dialogue must translate what the SRC says (e.g. "your lordship" → ใต้เท้า/ท่าน, not the nickname);',
+  '4) pronouns and register: a character\'s pronouns or particles do not match the glossary notes, the style note, earlier chapters, or the relationship;',
   '5) leftover English words, wrong punctuation (dialogue must use “ ”, no full stops at sentence ends, no colon before dialogue).',
-  'Do not rewrite paragraphs that are already fine, and do not change style for taste alone. Keep the author\'s tone, sentence length, and paragraph structure; do not embellish. Keep names and terms consistent with the glossary.',
+  'Read every SRC paragraph against its TH before deciding. Only propose a change you are confident fixes a real error; when unsure, leave the paragraph alone. Never replace a correct word with a synonym, and never introduce a word whose meaning differs from the SRC. Do not rewrite paragraphs that are already fine, and do not change style for taste alone. Keep the author\'s tone, sentence length, and paragraph structure; do not embellish. Keep names and terms consistent with the glossary.',
   'For each paragraph you fix, give the full corrected Thai paragraph as one line (no line breaks) and a short reason in Thai (under 15 words).',
   'Reply with JSON only, no Markdown fences or other text: an array of objects {"index": <paragraph number>, "text": "<corrected Thai paragraph>", "reason": "<short Thai reason>"}. Reply [] if nothing needs fixing. At most 40 items, most important first.',
 ].join('\n');
@@ -99,6 +99,9 @@ async function refineChapter({ chapter, series, previousSummary = '', modelId = 
     // stream แต่ไม่แสดงบนจอ (กัน Node ตัดที่ 300 วิ และสลับโมเดลกลางทางได้)
     onChunk: () => {},
     hiddenStream: true,
+    thinking: 'MEDIUM', // งานตรวจทาน ต้องเทียบความหมายทีละย่อหน้า คิดมากกว่าตอนแปล (โทเคนเพิ่ม แต่ยังเป็น 1 คำขอ)
+    // คิดก่อนตอบนาน (ทดสอบจริงบท 9: 3.6 Flash คิด ~5,000 โทเคน รวม 84 วิ) → รอข้อความแรกได้ถึง 3 นาที
+    firstChunkMs: 180_000,
     modelId,
     onAttempt: (event) => onEvent?.({ type: 'attempt', ...event }),
     onModel: (model) => {

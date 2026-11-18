@@ -1,6 +1,6 @@
 // ตัวเรียกโมเดลหนึ่งครั้ง (ไม่มี retry ไม่มีสลับโมเดล — เรื่องพวกนั้นอยู่ใน geminiTranslate.js)
 // แยกเป็นไฟล์เดียวเพื่อ (1) test แทนที่ด้วยตัวปลอมได้ (2) V2 เพิ่มผู้ให้บริการอื่นที่หน้าตาเดียวกันได้
-// callModel({ model, systemInstruction, text, onChunk, signal }) → { text, finishReason, blockReason, usage, chunksEmitted }
+// callModel({ model, systemInstruction, text, onChunk, signal, thinking }) → { text, finishReason, blockReason, usage, chunksEmitted }
 require('dotenv').config();
 const { GoogleGenAI } = require('@google/genai');
 
@@ -15,9 +15,10 @@ const SAFETY_SETTINGS = [
   'HARM_CATEGORY_DANGEROUS_CONTENT',
 ].map((category) => ({ category, threshold: 'BLOCK_NONE' }));
 
-async function callModel({ model, systemInstruction, text, onChunk, signal }) {
+// thinking = ระดับการคิดสำหรับงานนี้ (เช่น เกลาบทใช้ MEDIUM) · ใช้เฉพาะโมเดลที่ตั้งระดับการคิดไว้ (รองรับ thinkingLevel)
+async function callModel({ model, systemInstruction, text, onChunk, signal, thinking }) {
   const config = { systemInstruction, abortSignal: signal, safetySettings: SAFETY_SETTINGS };
-  if (model.thinking) config.thinkingConfig = { thinkingLevel: model.thinking };
+  if (model.thinking) config.thinkingConfig = { thinkingLevel: thinking || model.thinking };
   const request = { model: model.id, contents: text, config };
 
   let fullText = '';
