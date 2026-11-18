@@ -4,6 +4,8 @@ import { API_BASE, apiRequest } from '../api'
 import ReaderSettings from '../components/ReaderSettings'
 import { FlagForm, ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
 import { Notice, Spinner } from '../components/ui'
+import { RefineBar, RefineSuggestion } from '../components/RefineTools'
+import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { navigate } from '../lib/router'
 import { useReaderSettings } from '../lib/prefs'
@@ -41,6 +43,8 @@ function Reader({ chapterId, mode }) {
   const [busy, setBusy] = useState(false)
   const [toast, showToast] = useToast()
   const translator = mode === 'translator'
+  // เกลาบท (เฟส 3 ก้อน B) เฉพาะโหมดนักแปล
+  const refine = useRefine(translator ? chapter?.id : null, setChapter, showToast)
 
   useEffect(() => {
     let cancelled = false
@@ -132,6 +136,7 @@ function Reader({ chapterId, mode }) {
   const aligned = chapter.paragraphs?.aligned
   const editedSet = new Set(chapter.editedParagraphs ?? [])
   const flagsAt = (i) => (chapter.flags ?? []).filter((f) => f.paragraphIndex === i)
+  const refineAt = new Map(translator ? (chapter.refine?.items ?? []).map((item) => [item.index, item]) : [])
 
   // แก้ย่อหน้า (นักแปล) → server คืนตอนทั้งตอนกลับมา (ย่อหน้าใหม่ + ป้าย + เรื่องที่แจ้งไว้ที่ปิดแล้ว)
   const saveParagraph = async (i, body) => {
@@ -227,6 +232,7 @@ function Reader({ chapterId, mode }) {
           style={{ fontFamily, fontSize: `${settings.size}px`, lineHeight: settings.lineHeight }}
           lang="th"
         >
+          {translator && <RefineBar refine={chapter.refine} r={refine} className="mb-6 font-ui" />}
           {pairs.map((pair, i) => {
             const isSelected = selected === i
             const isSystem = SYSTEM_LINE.test(pair.translation)
@@ -253,6 +259,7 @@ function Reader({ chapterId, mode }) {
                   </p>
                 )}
                 {translator && <ParagraphBadges edited={editedSet.has(i)} flags={flagsAt(i)} />}
+                {refineAt.has(i) && <RefineSuggestion item={refineAt.get(i)} current={pair.translation} r={refine} />}
                 {isSelected && tool === 'edit' && (
                   <ParagraphEditor
                     initial={pair.translation}

@@ -1,0 +1,113 @@
+// เฟส 3 ก้อน B: ปุ่ม "เกลาบทนี้" (+1 คำขอต่อการกด)
+// ส่งต้นฉบับ + คำแปลปัจจุบันเป็นคู่รายย่อหน้า + Glossary + โน้ตสไตล์ + สรุปตอนก่อน ให้ AI ตรวจแบบบรรณาธิการ
+// AI ตอบเป็น JSON รายการแก้รายย่อหน้า (ไม่ส่งทั้งบทกลับ → ประหยัดโทเคน ไม่ทำย่อหน้าหาย) → ผู้ใช้กดรับ/ไม่รับทีละข้อ
+const gemini = require('./geminiTranslate');
+const glossaryRepo = require('../db/glossaryRepo');
+const { matchEntries, buildGlossaryBlock } = require('./glossary');
+const { PREVIOUS_SUMMARY_LABEL } = require('./termExtraction');
+const { splitParagraphs } = require('../utils/paragraphs');
+const { postprocessTranslation } = require('../utils/postprocess');
+
+const makeError = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra);
+
+// เกณฑ์เดียวกับที่ใช้ตรวจบท 7 ด้วยมือ (docs/style-guide-novel.md)
+const REFINE_RULES = [
+  'You are a senior Thai literary editor (REFINE task). You receive a web-novel chapter as numbered pairs: the source paragraph (SRC) and its current Thai translation (TH).',
+  'Find only paragraphs whose Thai has a real problem, in this order of importance:',
+  '1) mistranslation: the Thai says something different from the source, or drops/adds meaning;',
+  '2) translationese: stiff, literal English structure that a Thai reader would notice (overused มัน, passive ถูก..., ซึ่ง, ของ chains, ประสบกับ/ทำการ/ได้รับการ, needless เขา/พวกเขา);',
+  '3) glossary: a term in the MANDATORY GLOSSARY is translated differently, or a "never write" word is used;',
+  '4) pronouns and register: a character\'s pronouns or particles do not match earlier chapters, the style note, or the relationship;',
+  '5) leftover English words, wrong punctuation (dialogue must use “ ”, no full stops at sentence ends, no colon before dialogue).',
+  'Do not rewrite paragraphs that are already fine, and do not change style for taste alone. Keep the author\'s tone, sentence length, and paragraph structure; do not embellish. Keep names and terms consistent with the glossary.',
+  'For each paragraph you fix, give the full corrected Thai paragraph as one line (no line breaks) and a short reason in Thai (under 15 words).',
+  'Reply with JSON only, no Markdown fences or other text: an array of objects {"index": <paragraph number>, "text": "<corrected Thai paragraph>", "reason": "<short Thai reason>"}. Reply [] if nothing needs fixing. At most 40 items, most important first.',
+].join('\n');
+
+const MAX_ITEMS = 40;
+const MAX_REASON = 200;
+
+// คู่ต้นฉบับ/คำแปลรายย่อหน้า · จำนวนย่อหน้าไม่เท่ากัน = จับคู่ไม่ได้ (ต้องแก้ให้ครบก่อนเกลา)
+function pairParagraphs(sourceText, translation) {
+  const source = splitParagraphs(sourceText);
+  const target = splitParagraphs(translation);
+  if (!source.length || source.length !== target.length) return null;
+  return source.map((s, i) => ({ index: i, source: s.text.trim(), thai: target[i].text.trim() }));
+}
+
+function buildRefineRequest({ pairs, series, previousSummary = '' }) {
+  const sourceText = pairs.map((p) => p.source).join('\n');
+  const entries = series ? matchEntries(sourceText, glossaryRepo.listEntries(series.id)) : [];
+  const parts = [REFINE_RULES];
+  const block = buildGlossaryBlock(entries, series?.styleNote ?? '', series?.genres ?? []);
+  if (block) parts.push(block);
+  if (previousSummary.trim()) parts.push(`${PREVIOUS_SUMMARY_LABEL}\n${previousSummary.trim()}`);
+  const text = pairs.map((p) => `[${p.index}]\nSRC: ${p.source}\nTH: ${p.thai}`).join('\n\n');
+  return { systemInstruction: parts.join('\n\n'), text, glossaryCount: entries.length };
+}
+
+// แปลงคำตอบของ AI เป็นรายการแก้ที่ใช้ได้ · ทิ้งรายการที่เลขย่อหน้าผิด/ว่าง/ไม่ต่างจากเดิม/ซ้ำ
+function parseRefineResponse(raw, pairs) {
+  const cleaned = String(raw ?? '')
+    .replace(/^\s*```(?:json)?/i, '')
+    .replace(/```\s*$/, '');
+  const start = cleaned.indexOf('[');
+  const end = cleaned.lastIndexOf(']');
+  if (start === -1 || end < start) throw makeError('AI ไม่ได้ตอบเป็นรายการแก้ (JSON)', 'REFINE_BAD_RESPONSE', { status: 502 });
+  let list;
+  try {
+    list = JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    throw makeError('อ่านรายการแก้จาก AI ไม่ได้ (JSON ไม่สมบูรณ์)', 'REFINE_BAD_RESPONSE', { status: 502 });
+  }
+  if (!Array.isArray(list)) throw makeError('AI ไม่ได้ตอบเป็นรายการแก้ (JSON)', 'REFINE_BAD_RESPONSE', { status: 502 });
+
+  const seen = new Set();
+  const items = [];
+  for (const entry of list) {
+    const index = Number(entry?.index);
+    const pair = Number.isInteger(index) ? pairs[index] : null;
+    if (!pair || seen.has(index) || typeof entry.text !== 'string') continue;
+    const oneLine = entry.text.replace(/\s*\r?\n\s*/g, ' ').trim();
+    if (!oneLine) continue;
+    const text = postprocessTranslation(oneLine, pair.source).text.trim();
+    if (!text || text === pair.thai) continue;
+    seen.add(index);
+    const reason = typeof entry.reason === 'string' ? entry.reason.trim().slice(0, MAX_REASON) : '';
+    items.push({ index, original: pair.thai, text, reason });
+    if (items.length >= MAX_ITEMS) break;
+  }
+  return items.sort((a, b) => a.index - b.index);
+}
+
+// เกลาหนึ่งตอน · chapter = getChapter() · คืน { createdAt, model, items }
+async function refineChapter({ chapter, series, previousSummary = '', modelId = null, signal, onEvent }) {
+  const current = chapter.editedTranslation ?? chapter.aiTranslation;
+  if (!current) throw makeError('ตอนนี้ยังไม่มีคำแปลให้เกลา', 'NO_TRANSLATION', { status: 409 });
+  const pairs = pairParagraphs(chapter.sourceText, current);
+  if (!pairs) {
+    throw makeError('จำนวนย่อหน้าคำแปลไม่เท่าต้นฉบับ เกลารายย่อหน้าไม่ได้ (แก้ให้ครบในโต๊ะนักแปลก่อน)', 'PARAGRAPH_MISMATCH', {
+      status: 409,
+    });
+  }
+  const { systemInstruction, text, glossaryCount } = buildRefineRequest({ pairs, series, previousSummary });
+  console.log(`🪄 เกลาตอน ${chapter.id} (${pairs.length} ย่อหน้า, Glossary ${glossaryCount} คำ)`);
+  let usedModel = null;
+  const raw = await gemini.translateText(text, 'novel', {
+    systemInstruction,
+    signal,
+    // stream แต่ไม่แสดงบนจอ (กัน Node ตัดที่ 300 วิ และสลับโมเดลกลางทางได้)
+    onChunk: () => {},
+    hiddenStream: true,
+    modelId,
+    onAttempt: (event) => onEvent?.({ type: 'attempt', ...event }),
+    onModel: (model) => {
+      usedModel = model;
+    },
+  });
+  const items = parseRefineResponse(raw, pairs);
+  console.log(`🪄 ได้ข้อเสนอแก้ ${items.length} ย่อหน้า`);
+  return { createdAt: Date.now(), model: usedModel, items };
+}
+
+module.exports = { refineChapter, parseRefineResponse, pairParagraphs, buildRefineRequest, REFINE_RULES };

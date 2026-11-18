@@ -375,6 +375,10 @@ function baseErrorResponse(error) {
       modelUnavailable: error.model.id,
     };
   }
+  // เกลาบท (ก้อน B): ข้อความไทยพร้อมใช้อยู่แล้ว
+  if (['REFINE_BAD_RESPONSE', 'NO_TRANSLATION', 'PARAGRAPH_MISMATCH'].includes(error.code)) {
+    return { status: error.status ?? 500, error: error.message };
+  }
   if (error.code === 'MODEL_TIMEOUT') {
     return { status: 504, error: `${error.message} — ลองใหม่อีกครั้ง หรือเลือกโมเดลอื่น` };
   }

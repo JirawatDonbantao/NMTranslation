@@ -7,6 +7,8 @@ import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
 import SummaryEditor from '../components/SummaryEditor'
 import { Button, Notice, Spinner } from '../components/ui'
+import { RefineBar, RefineSuggestion } from '../components/RefineTools'
+import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
 import { flagLabel } from '../lib/flags'
@@ -119,6 +121,9 @@ function Desk({ seriesId, route }) {
     setChapters((list) => list.map((c) => (c.id === data.id ? { ...c, hasEdit: data.hasEdit, flagCount: data.flags.length, error: data.error, titleTh: data.titleTh } : c)))
   }
 
+  // เกลาบท (เฟส 3 ก้อน B)
+  const refine = useRefine(chapter?.id ?? null, applyChapter, showToast)
+
   const run = async (task, message) => {
     setBusy(true)
     try {
@@ -157,6 +162,7 @@ function Desk({ seriesId, route }) {
   const aligned = chapter?.paragraphs?.aligned
   const edited = new Set(chapter?.editedParagraphs ?? [])
   const flagsAt = (i) => (chapter?.flags ?? []).filter((f) => f.paragraphIndex === i)
+  const refineAt = new Map((chapter?.refine?.items ?? []).map((item) => [item.index, item]))
 
   return (
     <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)_320px]">
@@ -245,6 +251,7 @@ function Desk({ seriesId, route }) {
                     · แก้ทีละย่อหน้าได้ แต่ควรกดแปลใหม่ที่หน้าเรื่อง
                   </Notice>
                 )}
+                <RefineBar refine={chapter.refine} r={refine} className="mt-2" />
                 <ol className="mt-2 space-y-1">
                   {pairs.map((pair, i) => {
                     const flags = flagsAt(i)
@@ -280,6 +287,7 @@ function Desk({ seriesId, route }) {
                             </button>
                           )}
                           <ParagraphBadges edited={edited.has(i)} flags={flags} />
+                          {refineAt.has(i) && <RefineSuggestion item={refineAt.get(i)} current={pair.translation} r={refine} />}
                         </div>
                       </li>
                     )

@@ -12,6 +12,7 @@ const { streamNdjson } = require('../utils/ndjson');
 const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
 const queueWorker = require('../services/queueWorker');
 const { MODELS } = require('../config/models');
+const { refineChapter } = require('../services/refine');
 
 const router = express.Router();
 
@@ -373,6 +374,77 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
       throw err;
     }
   });
+});
+
+// ---------- เกลาบท (เฟส 3 ก้อน B) ----------
+// POST /chapters/:id/refine (NDJSON: attempt → done { refine, chapter }) · ?model= แบบเดียวกับแปล · 1 คำขอ
+// ข้อเสนอเก็บใน refine_json จนกว่าผู้ใช้กดรับ/ไม่รับ (เกลาใหม่ = ทับข้อเสนอเดิม)
+const refining = new Set();
+router.post('/chapters/:id/refine', (req, res) => {
+  const id = toId(req.params.id);
+  const chapter = id ? chapterRepo.getChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  if (!(chapter.editedTranslation ?? chapter.aiTranslation)) return res.status(409).json({ error: 'ตอนนี้ยังไม่มีคำแปลให้เกลา' });
+  if (chapter.status === 'translating') return res.status(409).json({ error: 'ตอนนี้กำลังแปลอยู่ รอแปลเสร็จก่อนค่อยเกลา' });
+  if (refining.has(id)) return res.status(409).json({ error: 'กำลังเกลาตอนนี้อยู่' });
+  const series = seriesRepo.getSeries(chapter.seriesId);
+  const modelId = pickModel(req.query.model, series);
+  if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
+
+  refining.add(id);
+  return streamNdjson(res, async (send, signal) => {
+    try {
+      const refine = await refineChapter({
+        chapter,
+        series,
+        previousSummary: chapterRepo.previousSummaryFor(id),
+        modelId,
+        signal,
+        onEvent: send,
+      });
+      chapterRepo.saveRefine(id, refine);
+      return { refine, chapter: chapterView(chapterRepo.getChapter(id)) };
+    } finally {
+      refining.delete(id);
+    }
+  });
+});
+
+// รับ/ไม่รับข้อเสนอเกลา body: { accept: [เลขย่อหน้า], reject: [เลขย่อหน้า] } หรือ { acceptAll: true } / { rejectAll: true }
+// รับ = แทนย่อหน้านั้นในฉบับแก้ (ฉบับ AI ยังอยู่) · ย่อหน้าที่ถูกแก้ไปแล้วหลังกดเกลา (ไม่ตรงกับตอนเกลา) ไม่ทับ → คืนใน stale
+router.post('/chapters/:id/refine/resolve', (req, res) => {
+  const id = toId(req.params.id);
+  const chapter = id ? chapterRepo.getChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const refine = chapter.refine;
+  if (!refine?.items) return res.status(409).json({ error: 'ตอนนี้ไม่มีข้อเสนอเกลา' });
+  const all = refine.items.map((item) => item.index);
+  const asSet = (list) => new Set(Array.isArray(list) ? list.map(Number).filter(Number.isInteger) : []);
+  const accept = req.body?.acceptAll ? new Set(all) : asSet(req.body?.accept);
+  const reject = req.body?.rejectAll ? new Set(all) : asSet(req.body?.reject);
+
+  const current = chapter.editedTranslation ?? chapter.aiTranslation ?? '';
+  const paragraphs = splitParagraphs(current);
+  const lines = current.split(/\r?\n/);
+  const applied = [];
+  const stale = [];
+  for (const item of refine.items) {
+    if (!accept.has(item.index)) continue;
+    const paragraph = paragraphs[item.index];
+    if (paragraph && paragraph.text.trim() === item.original) {
+      lines[paragraph.index] = item.text;
+      applied.push(item.index);
+    } else {
+      stale.push(item.index);
+    }
+  }
+  if (applied.length) {
+    chapterRepo.saveEdited(id, lines.join('\n'));
+    for (const index of applied) flagRepo.resolveParagraph(id, index);
+  }
+  const remaining = refine.items.filter((item) => !accept.has(item.index) && !reject.has(item.index));
+  chapterRepo.saveRefine(id, remaining.length ? { ...refine, items: remaining } : null);
+  return res.json({ applied, stale, chapter: chapterView(chapterRepo.getChapter(id)) });
 });
 
 // ---------- คิวแปล (Q2) ----------
