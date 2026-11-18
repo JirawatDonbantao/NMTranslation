@@ -1,6 +1,7 @@
 // แยกข้อความ/ไฟล์ที่ผู้ใช้วาง เป็นตอนๆ (ไม่แตะฐานข้อมูล ทดสอบแบบ offline ได้)
 const crypto = require('crypto');
 const { parseHeading, formatSourceTitle, thaiTitleFromLine, stripExtension } = require('./chapterTitle');
+const { stripMarkdownLinks } = require('./postprocess');
 
 // บรรทัดหัวตอนที่ใช้ตัดข้อความยาว: Chapter 12 / Ch. 12 / Episode 3 / บทที่ 4 / บท 4 / ตอนที่ 5 / Prologue / Epilogue
 const CHAPTER_HEADING =
@@ -104,7 +105,7 @@ function splitItems(items) {
   const files = items.map((item, index) => ({
     index,
     name: typeof item?.name === 'string' ? item.name : '',
-    text: typeof item?.text === 'string' ? item.text : '',
+    text: typeof item?.text === 'string' ? stripMarkdownLinks(item.text) : '',
   }));
   const numbered = files.map((f) => ({ ...f, number: chapterNumberOf(f.name, titleOf(f.text, f.name)) }));
   if (numbered.length > 1 && numbered.every((f) => f.number !== null)) {

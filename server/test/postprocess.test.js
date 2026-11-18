@@ -152,3 +152,17 @@ test('จับคู่ย่อหน้าไม่ได้: ตัดเฉ
 test('postprocess รวมขั้นตอนตัด ":" กลางประโยคไว้แล้ว', () => {
   assert.equal(postprocessTranslation('เขาเดินไป: อย่างช้าๆ', 'He walked slowly.').text, 'เขาเดินไป อย่างช้าๆ');
 });
+
+test('ลิงก์ markdown → เหลือข้อความ, รูปลบทิ้ง, ไม่แตะ [ข้อความระบบ]', () => {
+  const { stripMarkdownLinks } = require('../src/utils/postprocess');
+  assert.equal(
+    stripMarkdownLinks('อ่าน [Chapter 5](https://x.com/a) ต่อ![img](https://x/y.png)\n[ระดับ: ผู้หลับใหล]'),
+    'อ่าน Chapter 5 ต่อ\n[ระดับ: ผู้หลับใหล]'
+  );
+  assert.equal(postprocessTranslation('ดู [ที่นี่](https://a.b/c) นะ').text, 'ดู ที่นี่ นะ');
+});
+
+test('เตือนลิงก์เว็บที่หลุดในคำแปล โดยไม่นับ https เป็นคำอังกฤษซ้ำ', () => {
+  const found = findLeftovers('ไปที่ https://foo.com/bar นะ');
+  assert.deepEqual(found.map((f) => [f.type, f.text]), [['ลิงก์', 'https://foo.com/bar']]);
+});

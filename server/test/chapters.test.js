@@ -108,3 +108,9 @@ test('แนวเรื่องเข้า prompt เฉพาะเมื่
   const withGenre = buildGlossaryBlock([], '', ['แฟนตาซี', 'ระบบ/เกม']);
   assert.match(withGenre, /SERIES GENRE: แฟนตาซี, ระบบ\/เกม\./);
 });
+
+test('เพิ่มตอน: ตัดลิงก์ markdown ออกจากต้นฉบับ', () => {
+  const [ch] = splitItems([{ name: '', text: 'Chapter 3 Test\n\nHe ran. [Next chapter](https://example.com/4)' }]);
+  assert.equal(ch.text.includes('https://'), false);
+  assert.equal(ch.text.includes('Next chapter'), true);
+});

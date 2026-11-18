@@ -42,9 +42,17 @@ function normalizeEllipsis(text) {
 }
 
 // ภาษาไทยไม่ใช้จุด (.) ปิดประโยค: ลบจุดเดี่ยวท้ายบรรทัดที่ต่อจากอักษรไทย (เช่น "ระดับ: ผู้ท้าชิง.")
-// ไม่แตะ ... / … และจุดหลังตัวเลขหรือภาษาอังกฤษ
+// ไม่แตะ ... / … จุดหลังตัวเลขหรือภาษาอังกฤษ และจุดกลางบรรทัด (ตั้งใจเป็นจังหวะ เช่น "ก้าว. ก้าว. อีกก้าว")
 function removeThaiTrailingPeriods(text) {
   return text.replace(/([฀-๿])\.(?!\.)(\s*)$/gm, '$1$2');
+}
+
+// ลิงก์ markdown ที่ติดมากับข้อความที่ก๊อปจากเว็บ เช่น "[Chapter 5](https://...)" → "Chapter 5"
+// รูป ![...](...) ลบทิ้งทั้งก้อน · ใช้กับต้นฉบับตอนเพิ่มตอน และกับคำแปล (AI บางทีลอกลิงก์ตาม)
+function stripMarkdownLinks(text) {
+  return text
+    .replace(/!\[[^\]\n]*\]\((?:https?:\/\/|www\.)[^)\s]*\)/g, '')
+    .replace(/\[([^\]\n]+)\]\((?:https?:\/\/|www\.)[^)\s]*\)/g, '$1');
 }
 
 // ภาษาไทยไม่ใส่ : ท้ายบรรทัดบรรยายก่อนบทพูด ("เขาพูดต่อ:" แล้วขึ้นบรรทัดใหม่เป็น “...”) ลบออก
@@ -82,6 +90,8 @@ function removeMidSentenceColons(text, sourceText = '') {
 }
 
 const LEFTOVER_PATTERNS = [
+  // ลิงก์เว็บต้องเช็กก่อนคำอังกฤษ (แล้วลบออกจากบรรทัด ไม่งั้นนับ https ซ้ำเป็นคำหลุด)
+  { type: 'ลิงก์', regex: /(?:https?:\/\/|www\.)[^\s)\]”"]+/g, consume: true },
   { type: 'อังกฤษ', regex: /[A-Za-z][A-Za-z'’-]*[A-Za-z]/g },
   { type: 'ญี่ปุ่น/จีน', regex: /[぀-ヿ㐀-䶿一-鿿]+/g },
   { type: 'เกาหลี', regex: /[가-힯ᄀ-ᇿ]+/g },
@@ -108,9 +118,11 @@ const THAI_GLOSS = /([฀-๿]\s*)\((?:[A-Za-z][A-Za-z0-9 '’./-]*)\)/g;
 function findLeftovers(text) {
   const found = new Map();
   text.split('\n').forEach((rawLine, index) => {
-    const lineText = rawLine.replace(THAI_GLOSS, '$1');
-    for (const { type, regex } of LEFTOVER_PATTERNS) {
-      for (const match of lineText.matchAll(regex)) {
+    let lineText = rawLine.replace(THAI_GLOSS, '$1');
+    for (const { type, regex, consume } of LEFTOVER_PATTERNS) {
+      const matches = [...lineText.matchAll(regex)];
+      if (consume) lineText = lineText.replace(regex, ' ');
+      for (const match of matches) {
         const key = `${type}:${match[0]}`;
         const existing = found.get(key);
         if (existing) {
@@ -188,7 +200,7 @@ function postprocessTranslation(text, sourceText = '') {
   const normalized = removeMidSentenceColons(
     removeAddedEndMarker(
       removeThaiTrailingPeriods(
-        removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(normalizeEllipsis(text))))
+        removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(normalizeEllipsis(stripMarkdownLinks(text)))))
       ),
       sourceText
     ),
@@ -206,6 +218,7 @@ module.exports = {
   removeMidSentenceColons,
   removeThaiTrailingPeriods,
   removeAddedEndMarker,
+  stripMarkdownLinks,
   findLeftovers,
   restoreQuestionMarks,
   postprocessTranslation,
