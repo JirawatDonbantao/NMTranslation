@@ -15,6 +15,7 @@ const REFINE_RULES = [
   'You are a senior Thai literary editor (REFINE task). You receive a web-novel chapter as numbered pairs: the source paragraph (SRC) and its current Thai translation (TH).',
   'Find only paragraphs whose Thai has a real problem, in this order of importance:',
   '1) mistranslation: the Thai says something different from the source, or drops/adds meaning;',
+  '1b) unclear: a Thai reader cannot picture the action or tell who does what to whom on the first read (vague or abstract word for a concrete thing, literal English movement words, missing subject/object). Fix it with plain concrete Thai; you may make explicit what the source or story already established, never invent details;',
   '2) translationese: stiff, literal English structure that a Thai reader would notice (overused มัน, passive ถูก..., ซึ่ง, ของ chains, ประสบกับ/ทำการ/ได้รับการ, needless เขา/พวกเขา);',
   '3) glossary: a term in the MANDATORY GLOSSARY is translated differently, or a "never write" word is used. Apply a glossary term only when its English source word actually appears in that SRC paragraph. Nicknames the narrator uses (e.g. "Hero") are not how other characters address that person: forms of address in dialogue must translate what the SRC says (e.g. "your lordship" → ใต้เท้า/ท่าน, not the nickname);',
   '4) pronouns and register: a character\'s pronouns or particles do not match the glossary notes, the style note, earlier chapters, or the relationship;',

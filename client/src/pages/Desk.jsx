@@ -305,7 +305,7 @@ function Desk({ seriesId, route }) {
           <div className="space-y-5">
             <section>
               <h2 className="mb-2 font-semibold">จุดที่ต้องตรวจ</h2>
-              {chapter.flags?.length || chapter.leftovers?.length || chapter.avoidHits?.length || chapter.error ? (
+              {chapter.flags?.length || chapter.leftovers?.length || chapter.avoidHits?.length || chapter.styleHits?.length || chapter.error ? (
                 <ul className="space-y-2">
                   {chapter.error && (
                     <li className="flex gap-1 text-danger">
@@ -331,6 +331,14 @@ function Desk({ seriesId, route }) {
                       <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
                       <span>
                         ใช้คำต้องห้าม “{h.word}”{h.count > 1 ? ` ×${h.count}` : ''} · Glossary ให้ใช้ “{h.target}” ({h.source})
+                      </span>
+                    </li>
+                  ))}
+                  {chapter.styleHits?.map((h) => (
+                    <li key={`style:${h.word}`} className="flex gap-1 text-text-muted">
+                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+                      <span>
+                        สำนวนแปล “{h.word}” ×{h.count} · {h.hint}
                       </span>
                     </li>
                   ))}

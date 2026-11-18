@@ -8,6 +8,7 @@ const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
 const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { findAvoidHits } = require('../services/glossary');
+const { findStyleHits } = require('../utils/styleCheck');
 const { streamNdjson } = require('../utils/ndjson');
 const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
 const queueWorker = require('../services/queueWorker');
@@ -92,6 +93,7 @@ function chapterView(chapter) {
     editedParagraphs: editedParagraphIndexes(chapter.aiTranslation, chapter.editedTranslation),
     leftovers: text ? findLeftovers(text) : [],
     avoidHits: text ? findAvoidHits(text, seriesRepo.listEntries(chapter.seriesId)) : [],
+    styleHits: findStyleHits(text),
     flags: flagRepo.listForChapter(chapter.id),
   };
 }

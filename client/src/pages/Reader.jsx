@@ -310,7 +310,7 @@ function Reader({ chapterId, mode }) {
             )
           })}
 
-          {translator && (chapter.model || chapter.leftovers?.length > 0 || chapter.avoidHits?.length > 0 || !aligned) && (
+          {translator && (chapter.model || chapter.leftovers?.length > 0 || chapter.avoidHits?.length > 0 || chapter.styleHits?.length > 0 || !aligned) && (
             <div className="mt-8 space-y-2 rounded-lg border border-info/30 bg-info-soft p-3 font-ui text-sm" style={{ lineHeight: 1.5 }}>
               {chapter.model && <p>โมเดล: {chapter.model}</p>}
               {!aligned && (
@@ -330,6 +330,9 @@ function Reader({ chapterId, mode }) {
                   <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
                   ใช้คำต้องห้าม: {chapter.avoidHits.map((h) => `“${h.word}” (ควรเป็น “${h.target}”)`).join(', ')}
                 </p>
+              )}
+              {chapter.styleHits?.length > 0 && (
+                <p>สำนวนแปลที่ใช้บ่อยเกิน: {chapter.styleHits.map((h) => `“${h.word}” ×${h.count}`).join(', ')}</p>
               )}
             </div>
           )}

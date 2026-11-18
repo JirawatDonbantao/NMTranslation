@@ -7,6 +7,7 @@ const glossaryRepo = require('../db/glossaryRepo');
 const { matchEntries, findMissingTerms, findAvoidHits } = require('./glossary');
 const { createTermsSplitter, parseTermsJson, validateNewTerms } = require('./termExtraction');
 const { postprocessTranslation } = require('../utils/postprocess');
+const { findStyleHits } = require('../utils/styleCheck');
 const { splitParagraphs } = require('../utils/paragraphs');
 const { parseHeading, formatThaiTitle } = require('../utils/chapterTitle');
 const { looksLikeTitle } = require('../utils/chapters');
@@ -89,6 +90,7 @@ function buildResult(sourceText, translation, fromCache, glossaryEntries, newTer
     glossaryUsed: glossaryEntries.length,
     glossaryMissing: findMissingTerms(text, glossaryEntries),
     avoidHits: findAvoidHits(text, allEntries),
+    styleHits: findStyleHits(text),
     summary: '', // สรุปตอนนี้ (มีเมื่อแปลใหม่และเลือกเรื่องไว้)
     styleSuggestion: null,
     newTerms,
@@ -154,7 +156,8 @@ function restoreMissingHeading(translation, sourceFirst) {
   const first = translation.split(/\r?\n/).find((line) => line.trim())?.trim() ?? '';
   if (!first || parseHeading(first) || looksLikeTitle(first)) return translation;
   console.log(`🩹 AI ตกชื่อบท ${heading.number} → ใส่ชื่อบทกลับให้ย่อหน้าตรงกับต้นฉบับ`);
-  return `${formatThaiTitle(heading.number, '')}\n\n${translation.replace(/^\s+/, '')}`;
+  // ใส่ชื่อบทภาษาอังกฤษไว้ด้วย (18 พ.ย. บท 11 "Crossroads" หายเงียบ) → ตัวตรวจคำหลุดเตือน ผู้ใช้แก้ชื่อบทได้ทันที
+  return `${formatThaiTitle(heading.number, heading.name)}\n\n${translation.replace(/^\s+/, '')}`;
 }
 
 function completeParagraphs(raw, maxCount, sourceFirst = '') {
