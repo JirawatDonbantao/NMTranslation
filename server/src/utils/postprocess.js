@@ -36,6 +36,11 @@ function normalizeSingleQuotes(text) {
     .join('\n');
 }
 
+// จุดไข่ปลาให้เหมือนกันทุกบท: "..." (จุด 3 ตัวขึ้นไป) → "…" (บท 1–7 ใช้ … แต่ AI บางรอบตอบ ...)
+function normalizeEllipsis(text) {
+  return text.replace(/\.{3,}/g, '…');
+}
+
 // ภาษาไทยไม่ใช้จุด (.) ปิดประโยค: ลบจุดเดี่ยวท้ายบรรทัดที่ต่อจากอักษรไทย (เช่น "ระดับ: ผู้ท้าชิง.")
 // ไม่แตะ ... / … และจุดหลังตัวเลขหรือภาษาอังกฤษ
 function removeThaiTrailingPeriods(text) {
@@ -182,7 +187,9 @@ function restoreQuestionMarks(sourceText, translation) {
 function postprocessTranslation(text, sourceText = '') {
   const normalized = removeMidSentenceColons(
     removeAddedEndMarker(
-      removeThaiTrailingPeriods(removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(text)))),
+      removeThaiTrailingPeriods(
+        removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(normalizeEllipsis(text))))
+      ),
       sourceText
     ),
     sourceText
@@ -194,6 +201,7 @@ function postprocessTranslation(text, sourceText = '') {
 module.exports = {
   normalizeQuotes,
   normalizeSingleQuotes,
+  normalizeEllipsis,
   removeColonBeforeDialogue,
   removeMidSentenceColons,
   removeThaiTrailingPeriods,

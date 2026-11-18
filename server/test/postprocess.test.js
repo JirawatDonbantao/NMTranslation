@@ -119,6 +119,15 @@ test('ลบจุดท้ายบรรทัดภาษาไทย แต�
   assert.equal(removeThaiTrailingPeriods('แต่ว่า...\nรุ่น 2.\nOK.'), 'แต่ว่า...\nรุ่น 2.\nOK.');
 });
 
+test('จุดไข่ปลา ... เปลี่ยนเป็น … ทุกที่ (รวมก่อน ? และในบทพูด)', () => {
+  const { normalizeEllipsis } = require('../src/utils/postprocess');
+  assert.equal(normalizeEllipsis('แต่ว่า...\n“ไม่นะ....”\nจริงเหรอ...?'), 'แต่ว่า…\n“ไม่นะ…”\nจริงเหรอ…?');
+  assert.equal(normalizeEllipsis('รุ่น 2. ก้าว.'), 'รุ่น 2. ก้าว.');
+  assert.equal(postprocessTranslation('“แต่ว่า...”', '"But..."').text, '“แต่ว่า…”');
+  // เดิมก็ไม่เติม ? หลังจุดไข่ปลา (กัน "...?" แปลกๆ) → ยังเหมือนเดิม
+  assert.equal(postprocessTranslation('จริงเหรอ...', 'Really...?').text, 'จริงเหรอ…');
+});
+
 // ---------- เฟส 3: ":" กลางประโยค ----------
 const { removeMidSentenceColons } = require('../src/utils/postprocess');
 
