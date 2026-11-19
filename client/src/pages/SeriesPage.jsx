@@ -8,6 +8,7 @@ import {
   Flag,
   Loader2,
   PanelsTopLeft,
+  Keyboard,
   Pencil,
   Play,
   Plus,
@@ -131,6 +132,15 @@ function SeriesPage({ seriesId, mode, route }) {
     ready[0]
 
   const model = modelChoice || undefined
+  // เฟส 3.8 B: แปลเอง (ไม่ใช้ AI · 0 คำขอ) → ไปโต๊ะนักแปลที่ตอนนี้
+  const startManual = async (chapter) => {
+    try {
+      await apiRequest(`/chapters/${chapter.id}/manual`, { method: 'POST' })
+      navigate(`/s/${seriesId}/desk?ch=${chapter.id}`)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
   const translateOne = (chapter) => {
     // มีคำแปลค้าง (เฟส 3 ก้อน C) → แปลต่อจากตรงนั้น ไม่เริ่มใหม่
     if (!chapter.hasTranslation && chapter.partialCount) return runner.run([chapter.id], { resume: true, model })
@@ -504,7 +514,9 @@ function SeriesPage({ seriesId, mode, route }) {
                       )}
                       {translator && (chapter.hasEdit || chapter.flagCount > 0) && (
                         <span className="mt-0.5 flex flex-wrap gap-1 text-xs">
-                          {chapter.hasEdit && <span className="rounded-full bg-translator-soft px-2 text-translator">แก้แล้ว</span>}
+                          {chapter.hasEdit && (
+                            <span className="rounded-full bg-translator-soft px-2 text-translator">{chapter.manual ? 'แปลเอง' : 'แก้แล้ว'}</span>
+                          )}
                           {chapter.flagCount > 0 && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2">
                               <Flag size={11} aria-hidden="true" /> นักอ่านแจ้ง {chapter.flagCount}
@@ -527,6 +539,15 @@ function SeriesPage({ seriesId, mode, route }) {
                         className="text-text-muted"
                         onClick={() => setEditingId(chapter.id)}
                       />
+                      {!chapter.hasTranslation && !chapter.hasEdit && (
+                        <IconButton
+                          label={`แปลเอง (ไม่ใช้ AI) ${chapter.title}`}
+                          icon={Keyboard}
+                          disabled={isRunning || ['queued', 'translating'].includes(chapter.status)}
+                          className="text-text-muted disabled:opacity-30"
+                          onClick={() => startManual(chapter)}
+                        />
+                      )}
                       <IconButton
                         label={chapter.hasTranslation ? `แปลใหม่ ${chapter.title}` : `แปล ${chapter.title}`}
                         icon={chapter.hasTranslation ? RotateCcw : Sparkles}

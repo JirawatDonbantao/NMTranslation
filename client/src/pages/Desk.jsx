@@ -138,8 +138,11 @@ function Desk({ seriesId, route }) {
 
   const saveParagraph = (i, body) =>
     run(async () => {
-      applyChapter(await apiRequest(`/chapters/${chapter.id}/paragraphs/${i}`, { method: 'PUT', body }))
-      setEditing(null)
+      const saved = await apiRequest(`/chapters/${chapter.id}/paragraphs/${i}`, { method: 'PUT', body })
+      applyChapter(saved)
+      // เฟส 3.8 B แปลเอง: บันทึกแล้วไปย่อหน้าที่ยังไม่แปลถัดไปเลย (พิมพ์ต่อเนื่องได้)
+      const next = saved.manualProgress?.untranslated?.find((n) => n > i)
+      setEditing(saved.manual && !body.revert && next !== undefined ? next : null)
     }, body.revert ? 'ย้อนเป็นฉบับ AI แล้ว' : 'บันทึกแล้ว')
 
   const resolveFlag = (flag) =>
@@ -149,7 +152,10 @@ function Desk({ seriesId, route }) {
     }, 'ปิดเรื่องที่แจ้งแล้ว')
 
   const revertChapter = () => {
-    if (!window.confirm('ทิ้งทุกจุดที่แก้ในตอนนี้ แล้วกลับไปใช้ฉบับ AI?')) return
+    const question = chapter.manual
+      ? 'ทิ้งคำแปลที่พิมพ์เองทั้งตอน? ตอนนี้จะกลับเป็น “ยังไม่แปล”'
+      : 'ทิ้งทุกจุดที่แก้ในตอนนี้ แล้วกลับไปใช้ฉบับ AI?'
+    if (!window.confirm(question)) return
     run(async () => applyChapter(await apiRequest(`/chapters/${chapter.id}/translation`, { method: 'DELETE' })), 'กลับไปใช้ฉบับ AI แล้ว')
   }
 
@@ -163,6 +169,8 @@ function Desk({ seriesId, route }) {
   const edited = new Set(chapter?.editedParagraphs ?? [])
   const flagsAt = (i) => (chapter?.flags ?? []).filter((f) => f.paragraphIndex === i)
   const refineAt = new Map((chapter?.refine?.items ?? []).map((item) => [item.index, item]))
+  const untranslated = new Set(chapter?.manualProgress?.untranslated ?? []) // เฟส 3.8 B: ย่อหน้าที่ยังไม่ได้แปลเอง
+  const progress = chapter?.manualProgress
 
   return (
     <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)_320px]">
@@ -251,6 +259,34 @@ function Desk({ seriesId, route }) {
                     · แก้ทีละย่อหน้าได้ แต่ควรกดแปลใหม่ที่หน้าเรื่อง
                   </Notice>
                 )}
+                {progress && (
+                  <div className="mt-2 rounded-md border border-translator/40 bg-translator-soft p-3 text-sm">
+                    <p className="mb-1 font-medium">
+                      แปลเอง (ไม่ใช้ AI): แปลแล้ว {progress.done}/{progress.total} ย่อหน้า
+                      {progress.untranslated.length > 0 && (
+                        <button
+                          type="button"
+                          className="ml-2 cursor-pointer text-translator underline"
+                          onClick={() => {
+                            setEditing(progress.untranslated[0])
+                            jumpTo(progress.untranslated[0])
+                          }}
+                        >
+                          ไปย่อหน้าที่ยังไม่แปล
+                        </button>
+                      )}
+                    </p>
+                    <div
+                      className="h-2 overflow-hidden rounded-full bg-surface"
+                      role="progressbar"
+                      aria-valuenow={progress.done}
+                      aria-valuemax={progress.total}
+                    >
+                      <div className="h-full bg-translator" style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
+                    </div>
+                    <p className="mt-1 text-xs text-text-muted">คลิกย่อหน้าเพื่อพิมพ์ · Enter = บันทึกแล้วไปย่อหน้าถัดไป · คลิกที่อื่น = บันทึกให้เอง</p>
+                  </div>
+                )}
                 <RefineBar refine={chapter.refine} r={refine} className="mt-2" />
                 <ol className="mt-2 space-y-1">
                   {pairs.map((pair, i) => {
@@ -269,7 +305,9 @@ function Desk({ seriesId, route }) {
                         <div lang="th" className="min-w-0">
                           {isEditing ? (
                             <ParagraphEditor
-                              initial={pair.translation}
+                              initial={untranslated.has(i) ? '' : pair.translation}
+                              autosave={Boolean(chapter.manual)}
+                              placeholder={untranslated.has(i) ? 'พิมพ์คำแปลย่อหน้านี้' : undefined}
                               busy={busy}
                               onSave={(text) => saveParagraph(i, { text })}
                               onRevert={edited.has(i) ? () => saveParagraph(i, { revert: true }) : null}
@@ -283,7 +321,7 @@ function Desk({ seriesId, route }) {
                               className="w-full cursor-text rounded text-left font-reading"
                               style={{ lineHeight: 1.7 }}
                             >
-                              {pair.translation}
+                              {untranslated.has(i) ? <span className="italic text-text-muted">— ยังไม่แปล คลิกเพื่อพิมพ์ —</span> : pair.translation}
                             </button>
                           )}
                           <ParagraphBadges edited={edited.has(i)} flags={flags} />

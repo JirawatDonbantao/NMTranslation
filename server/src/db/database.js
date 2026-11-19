@@ -199,6 +199,8 @@ if (!chapterColumns.includes('partial_skipped')) db.exec("ALTER TABLE chapters A
 if (!chapterColumns.includes('refine_json')) db.exec('ALTER TABLE chapters ADD COLUMN refine_json TEXT');
 // เฟส 3 ก้อน D: โมเดลประจำเรื่อง ('' = อัตโนมัติ)
 if (!seriesColumns.includes('model_pref')) db.exec("ALTER TABLE series ADD COLUMN model_pref TEXT NOT NULL DEFAULT ''");
+// เฟส 3.8 B: ตอนที่ผู้ใช้แปลเอง (ไม่ใช้ AI) · ฉบับแก้เริ่มจากสำเนาต้นฉบับ แล้วแทนทีละย่อหน้า
+if (!chapterColumns.includes('manual')) db.exec('ALTER TABLE chapters ADD COLUMN manual INTEGER NOT NULL DEFAULT 0');
 // เฟส 3.7: สิทธิ์ของเรื่อง (config/rights.js) · เรื่องเดิมทั้งหมด = ส่วนตัว
 if (!seriesColumns.includes('rights')) db.exec("ALTER TABLE series ADD COLUMN rights TEXT NOT NULL DEFAULT 'private'");
 

@@ -1,5 +1,5 @@
 // เครื่องมือรายย่อหน้า ใช้ร่วมกันในห้องอ่านและโต๊ะนักแปล: ฟอร์มแจ้งว่าแปลแปลก + กล่องแก้คำแปล
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Flag, RotateCcw } from 'lucide-react'
 import { Button, Chip } from './ui'
 import { FLAG_REASONS, flagLabel } from '../lib/flags'
@@ -38,12 +38,21 @@ export function FlagForm({ onSubmit, onCancel, busy }) {
 }
 
 // แก้ย่อหน้าเดียว · ขึ้นบรรทัดใหม่ไม่ได้ (หนึ่งย่อหน้า = หนึ่งบรรทัด) Enter = บันทึก, Shift+Enter ถูกตัดเป็นเว้นวรรค
-export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, source }) {
+// autosave (เฟส 3.8 B แปลเอง): คลิกออกนอกกล่อง = บันทึกให้เลย (ไม่ทิ้งสิ่งที่พิมพ์) · placeholder = ข้อความในกล่องว่าง
+export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, source, autosave = false, placeholder }) {
   const [text, setText] = useState(initial)
+  const box = useRef(null)
   const clean = text.replace(/\s*\n+\s*/g, ' ').trim()
   const save = () => clean && clean !== initial && onSave(clean)
   return (
-    <div className="mt-2 w-full space-y-2 font-ui text-sm" style={{ lineHeight: 1.5 }}>
+    <div
+      ref={box}
+      className="mt-2 w-full space-y-2 font-ui text-sm"
+      style={{ lineHeight: 1.5 }}
+      onBlur={(e) => {
+        if (autosave && !box.current?.contains(e.relatedTarget)) save()
+      }}
+    >
       {source && (
         <p lang="en" className="border-l-2 border-border pl-3 text-text-muted">
           {source}
@@ -59,7 +68,8 @@ export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, sou
           } else if (e.key === 'Escape') onCancel()
         }}
         autoFocus
-        rows={Math.min(10, Math.max(3, Math.ceil(initial.length / 60)))}
+        rows={Math.min(10, Math.max(3, Math.ceil(Math.max(initial.length, (source ?? '').length) / 60)))}
+        placeholder={placeholder}
         aria-label="แก้คำแปลย่อหน้านี้"
         className="w-full rounded-md border border-translator bg-surface p-3 text-base"
         style={{ lineHeight: 1.7 }}
@@ -76,7 +86,7 @@ export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, sou
             ย้อนเป็นฉบับ AI
           </Button>
         )}
-        <span className="text-xs text-text-muted">Enter = บันทึก · Esc = ยกเลิก</span>
+        <span className="text-xs text-text-muted">Enter = บันทึก · Esc = ยกเลิก{autosave ? ' · คลิกที่อื่น = บันทึกให้เอง' : ''}</span>
       </div>
     </div>
   )

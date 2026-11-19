@@ -7,8 +7,8 @@ const { splitParagraphs } = require('../utils/paragraphs');
 // คอลัมน์สำหรับรายการตอน (ไม่ดึงข้อความยาว)
 const LIST_COLUMNS = `id, series_id AS seriesId, position, number, title, title_th AS titleTh, title_custom AS titleCustom, status, error, model,
   translated_at AS translatedAt, read_at AS readAt, created_at AS createdAt,
-  (ai_translation IS NOT NULL) AS hasTranslation, (edited_translation IS NOT NULL) AS hasEdit,
-  LENGTH(source_text) AS sourceLength, partial_count AS partialCount,
+  (ai_translation IS NOT NULL OR (manual = 1 AND edited_translation IS NOT NULL)) AS hasTranslation, (edited_translation IS NOT NULL) AS hasEdit,
+  manual, LENGTH(source_text) AS sourceLength, partial_count AS partialCount,
   (SELECT COUNT(*) FROM chapter_flags f WHERE f.chapter_id = chapters.id AND f.resolved_at IS NULL) AS flagCount`;
 
 // name / nameTh = ชื่อตอนแบบไม่มี "Chapter N:" / "บทที่ N:" นำหน้า (ใช้ในช่องแก้ชื่อ)
@@ -19,6 +19,7 @@ const toListItem = (row) =>
     partialCount: row.partialCount ?? null, // เฟส 3 ก้อน C: แปลค้างไว้กี่ย่อหน้า (null = ไม่มีคำแปลค้าง)
     hasTranslation: Boolean(row.hasTranslation),
     hasEdit: Boolean(row.hasEdit),
+    manual: Boolean(row.manual), // เฟส 3.8 B: แปลเอง
     titleCustom: Boolean(row.titleCustom),
     name: nameOf(row.title),
     nameTh: nameOf(row.titleTh),
@@ -245,6 +246,8 @@ function saveEdited(id, text) {
     .get(id);
   if (!row) return null;
   const edited = text === null || text === row.ai ? null : text;
+  // ทิ้งฉบับแก้ของตอนที่แปลเอง = เลิกโหมดแปลเอง (กลับเป็นยังไม่แปล)
+  if (edited === null) db.prepare('UPDATE chapters SET manual = 0 WHERE id = ?').run(id);
   const shown = edited ?? row.ai ?? '';
   // คำเตือน "ย่อหน้าหาย" คิดจากฉบับที่ใช้แสดง (แก้ครบแล้ว = หายเตือน, ทิ้งฉบับแก้ = เตือนตามฉบับ AI) · ข้อความ error แบบอื่นไม่แตะ
   const isWarning = row.error === null || row.error.startsWith('ย่อหน้าหาย');
@@ -256,6 +259,17 @@ function saveEdited(id, text) {
     id
   );
   return getChapter(id);
+}
+
+// เฟส 3.8 B: เริ่มแปลเอง · ใช้ได้เฉพาะตอนที่ยังไม่มีคำแปลเลย · ฉบับแก้ = สำเนาต้นฉบับ (ย่อหน้าตรงกันทุกย่อหน้า) แล้วผู้ใช้แทนทีละย่อหน้า
+function startManual(id) {
+  const info = db
+    .prepare(
+      `UPDATE chapters SET manual = 1, edited_translation = source_text, partial_translation = NULL, partial_count = NULL, partial_skipped = '[]'
+       WHERE id = ? AND ai_translation IS NULL AND edited_translation IS NULL`
+    )
+    .run(id);
+  return info.changes > 0 ? getChapter(id) : null;
 }
 
 // เฟส 3 ก้อน C: เก็บคำแปลค้าง { text, count, skipped } · เก็บเฉพาะตอนที่ยังไม่มีคำแปล AI (แปลใหม่ทับของเดิมแล้วล้ม = ของเดิมยังอยู่ ไม่ต้องเก็บ)
@@ -404,6 +418,7 @@ module.exports = {
   listTexts,
   listHashes,
   listNumbers,
+  startManual,
   addChapters,
   ensureChapter,
   updateChapter,

@@ -117,18 +117,41 @@ router.put('/series/:id/progress', (req, res) => {
 
 // ---------- ตอนเดียว ----------
 // คืนตอน + คำแปลที่ใช้แสดง (ฉบับแก้ถ้ามี ไม่งั้นฉบับ AI) + ย่อหน้าที่จับคู่กับต้นฉบับ + คำหลุด (คำนวณใหม่ทุกครั้ง ไม่เก็บ)
+// เฟส 3.8 B: แปลเองไปกี่ย่อหน้า (ย่อหน้าที่ยังเหมือนต้นฉบับ = ยังไม่แปล) · untranslated = เลขย่อหน้าที่ยังไม่แปล
+function manualProgress(sourceText, edited) {
+  const source = splitParagraphs(sourceText ?? '');
+  const current = splitParagraphs(edited ?? '');
+  const untranslated = source.map((p, i) => (current[i] && current[i].text.trim() !== p.text.trim() ? -1 : i)).filter((i) => i !== -1);
+  return { done: source.length - untranslated.length, total: source.length, untranslated };
+}
+
 function chapterView(chapter) {
   const text = chapter.editedTranslation ?? chapter.aiTranslation;
+  // แปลเอง: ย่อหน้าที่ยังไม่แปลยังเป็นอังกฤษ → ตัวตรวจ (คำหลุด/สำนวน/คำต้องห้าม) ดูเฉพาะย่อหน้าที่แปลแล้ว
+  const progress = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation) : null;
+  const checked = progress && text ? translatedOnly(text, progress.untranslated) : text;
   return {
     ...chapter,
     text,
     paragraphs: text ? alignParagraphs(chapter.sourceText, text) : null,
     editedParagraphs: editedParagraphIndexes(chapter.aiTranslation, chapter.editedTranslation),
-    leftovers: text ? findLeftovers(text) : [],
-    avoidHits: text ? findAvoidHits(text, seriesRepo.listEntries(chapter.seriesId)) : [],
-    styleHits: findStyleHits(text),
+    leftovers: checked ? findLeftovers(checked) : [],
+    avoidHits: checked ? findAvoidHits(checked, seriesRepo.listEntries(chapter.seriesId)) : [],
+    styleHits: findStyleHits(checked),
+    manualProgress: progress,
     flags: flagRepo.listForChapter(chapter.id),
   };
+}
+
+// ข้อความเฉพาะย่อหน้าที่แปลแล้ว (ย่อหน้าที่ยังไม่แปลเปลี่ยนเป็นบรรทัดว่าง · เลขบรรทัดของคำหลุดยังตรงกับของเดิม)
+function translatedOnly(text, untranslated) {
+  if (!untranslated.length) return text;
+  const skip = new Set(untranslated);
+  const lines = text.split(/\r?\n/);
+  splitParagraphs(text).forEach((p, i) => {
+    if (skip.has(i)) lines[p.index] = '';
+  });
+  return lines.join('\n');
 }
 
 // เลขย่อหน้าที่ฉบับแก้ต่างจากฉบับ AI (ป้าย "แก้แล้ว") · จำนวนย่อหน้าไม่เท่ากัน = เทียบรายย่อหน้าไม่ได้ คืน null
@@ -163,6 +186,16 @@ router.put('/chapters/:id/translation', (req, res) => {
 });
 
 // ทิ้งฉบับแก้ทั้งตอน กลับไปใช้ฉบับ AI
+// เฟส 3.8 B: เริ่มแปลเอง (ไม่ใช้ AI · 0 คำขอ)
+router.post('/chapters/:id/manual', (req, res) => {
+  const id = toId(req.params.id);
+  const row = id ? chapterRepo.getChapterRow(id) : null;
+  if (!row) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const started = chapterRepo.startManual(id);
+  if (!started) return res.status(409).json({ error: 'ตอนนี้มีคำแปลอยู่แล้ว (แก้ในโต๊ะนักแปลได้เลย)' });
+  return res.json(chapterView(started));
+});
+
 router.delete('/chapters/:id/translation', (req, res) => {
   const id = toId(req.params.id);
   if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
