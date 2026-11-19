@@ -5,6 +5,7 @@ import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Monitor, Pe
 import { apiRequest } from '../api'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
+import HighlightedSource from '../components/HighlightedSource'
 import SummaryEditor from '../components/SummaryEditor'
 import { Button, Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
@@ -300,7 +301,7 @@ function Desk({ seriesId, route }) {
                       >
                         <p lang="en" className="text-sm text-text-muted" style={{ lineHeight: 1.6 }}>
                           <span className="mr-1 font-mono text-xs opacity-60">{i}</span>
-                          {pair.source ?? '—'}
+                          {pair.source ? <HighlightedSource text={pair.source} terms={terms} /> : '—'}
                         </p>
                         <div lang="th" className="min-w-0">
                           {isEditing ? (
