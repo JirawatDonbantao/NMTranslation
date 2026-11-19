@@ -1,7 +1,7 @@
 // 05 โต๊ะนักแปล (คอม): ซ้าย = รายการตอน · กลาง = ต้นฉบับคู่คำแปลทีละย่อหน้า คลิกแก้ได้ · ขวา = ศัพท์ในตอน + จุดที่ต้องตรวจ + ข้อมูลโมเดล
 // จอแคบกว่า 1024px: ซ่อนคอลัมน์ซ้าย/ขวา แสดงป้ายแนะนำให้ใช้คอม หรือแก้รายย่อหน้าในห้องอ่านแทน
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Monitor, Pencil, RotateCcw, Undo2 } from 'lucide-react'
+import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Keyboard, Monitor, Pencil, RotateCcw, Undo2 } from 'lucide-react'
 import { apiRequest, streamRequest } from '../api'
 import { refreshQuota } from '../lib/quota'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
@@ -177,6 +177,13 @@ function Desk({ seriesId, route }) {
     return result.text
   }
 
+  // เฟส 3.8 B: เริ่มแปลเองจากโต๊ะนักแปลได้เลย (ไม่ต้องกลับไปหน้าเรื่อง)
+  const startManual = () =>
+    run(async () => {
+      applyChapter(await apiRequest(`/chapters/${chapter.id}/manual`, { method: 'POST' }))
+      setEditing(0)
+    }, 'เริ่มแปลเองแล้ว')
+
   const jumpTo = (i) => document.getElementById(`desk-p-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 
   // ย้อนการบันทึกล่าสุด: ส่งข้อความก่อนหน้าของย่อหน้านั้นกลับไป (ย่อหน้าที่ยังไม่แปล = ข้อความต้นฉบับ → กลับเป็นยังไม่แปล)
@@ -313,12 +320,19 @@ function Desk({ seriesId, route }) {
             )}
 
             {!chapter.hasTranslation ? (
-              <p className="py-10 text-center text-text-muted">
-                ตอนนี้ยังไม่ได้แปล · สั่งแปลได้ที่{' '}
-                <a className="text-brand underline" href={`#/s/${series.id}`}>
-                  หน้าเรื่อง
-                </a>
-              </p>
+              <div className="space-y-3 py-10 text-center text-text-muted">
+                <p>
+                  ตอนนี้ยังไม่ได้แปล · ให้ AI แปลได้ที่{' '}
+                  <a className="text-brand underline" href={`#/s/${series.id}`}>
+                    หน้าเรื่อง
+                  </a>
+                </p>
+                {!chapter.hasEdit && (
+                  <Button variant="translator" icon={Keyboard} disabled={busy} onClick={startManual}>
+                    แปลเอง (ไม่ใช้ AI)
+                  </Button>
+                )}
+              </div>
             ) : (
               <>
                 {!aligned && (
