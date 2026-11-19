@@ -36,7 +36,10 @@ function chapterInfoOf(text, fileName = '') {
   const first = firstLine(text);
   const file = parseHeading(stripExtension(fileName), { allowBareNumber: true });
   const fileLabel = file?.name || stripExtension(fileName).trim();
-  const heading = parseHeading(first);
+  // บรรทัดแรกแบบ "21: First Performance" (ก๊อปจากเว็บที่ไม่มีคำว่า Chapter · เจอจริง 19 พ.ย.) = บทที่ 21
+  // ต้องเป็นบรรทัดสั้นแบบชื่อตอน + มีตัวคั่นหลังเลข (กันประโยคเนื้อเรื่องที่ขึ้นต้นด้วยตัวเลข)
+  const bareNumbered = /^\s*\d{1,5}\s*[-–—:.]\s*\S/.test(first) && looksLikeTitle(first);
+  const heading = parseHeading(first) ?? (bareNumbered ? parseHeading(first, { allowBareNumber: true }) : null);
   let number = null;
   let name;
   if (heading) {

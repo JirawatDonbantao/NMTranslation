@@ -186,17 +186,34 @@ const looksBlocked = (status, html) =>
   status === 503 ||
   /cf-chl|challenge-platform|Just a moment\.\.\.|Attention Required|captcha|Checking your browser/i.test(html.slice(0, 20_000));
 
+// ต่อเว็บหลุดเป็นพักๆ (เจอจริง 19 พ.ย. shadowslave.space ล้ม 1 ใน 3 ครั้ง) → ลองใหม่เองสูงสุด 2 ครั้ง
+const NETWORK_RETRIES = 2;
+const RETRY_DELAY_MS = 1_500;
+
+async function request(url, signal) {
+  for (let attempt = 0; ; attempt++) {
+    const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    try {
+      return await fetch(url, {
+        redirect: 'follow',
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
+      });
+    } catch (error) {
+      if (signal?.aborted) throw makeError('ยกเลิกแล้ว', 'ABORTED');
+      if (error.name === 'TimeoutError') throw makeError('เว็บไม่ตอบภายใน 20 วินาที', 'TIMEOUT');
+      if (attempt >= NETWORK_RETRIES) {
+        const cause = error.cause?.code ? ` · ${error.cause.code}` : '';
+        throw makeError(`ต่อเว็บไม่ได้ (ลองแล้ว ${NETWORK_RETRIES + 1} ครั้ง เน็ตหลุด หรือเว็บล่ม${cause}) → ลองกดดึงอีกครั้ง หรือก๊อปวางแทน`, 'NETWORK');
+      }
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    }
+  }
+}
+
 async function fetchPage(rawUrl, { signal } = {}) {
   const url = await checkUrl(rawUrl);
-  const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-  const res = await fetch(url, {
-    redirect: 'follow',
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
-  }).catch((error) => {
-    if (error.name === 'TimeoutError') throw makeError('เว็บไม่ตอบภายใน 20 วินาที', 'TIMEOUT');
-    throw makeError('ต่อเว็บไม่ได้ (เน็ตหลุด หรือเว็บล่ม)', 'NETWORK');
-  });
+  const res = await request(url, signal);
   // redirect ไปที่อยู่ในวงแลน = ไม่อ่าน
   if (res.url && res.url !== url.href) await checkUrl(res.url);
   const type = res.headers.get('content-type') ?? '';

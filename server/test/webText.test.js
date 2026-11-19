@@ -67,6 +67,14 @@ test('วางหลายตอนรวด (มีเมนูคั่น) �
   assert.ok(chapters.every((c) => !/Chapter$/m.test(c.text.split('\n').slice(1).join('\n'))));
 });
 
+test('บรรทัดแรก "21: First Performance" (ไม่มีคำว่า Chapter) = บทที่ 21 · ประโยคที่ขึ้นต้นด้วยเลขไม่นับ', () => {
+  const [c] = splitItems([{ text: ' 21: First Performance\nHis words hung in silence. The Sleepers looked at Sunny.' }]);
+  assert.equal(c.number, 21);
+  assert.equal(c.title, 'Chapter 21: First Performance');
+  const [s] = splitItems([{ text: '3. He counted the coins slowly, one by one, and frowned.\nMore story.' }]);
+  assert.equal(s.number, null, 'จบด้วยจุด = ประโยค ไม่ใช่ชื่อตอน');
+});
+
 test('บทนำยาวก่อนหัวตอนแรกยังเป็นตอนของมันเอง (ไม่ถูกตัดเป็นหัวเว็บ)', () => {
   const prologue = `${'This is the prologue of the story and it keeps going. '.repeat(8)}\n\nChapter 1: A\nBody one.\n\nChapter 2: B\nBody two.`;
   assert.equal(splitItems([{ text: prologue }]).length, 3);
