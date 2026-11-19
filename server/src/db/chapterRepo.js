@@ -123,6 +123,14 @@ function listHashes(seriesId) {
   return db.prepare('SELECT source_hash AS hash FROM chapters WHERE series_id = ?').all(seriesId).map((r) => r.hash);
 }
 
+// เลขบทที่มีอยู่แล้วในเรื่อง (ไม่นับตอนนำ number = null)
+function listNumbers(seriesId) {
+  return db
+    .prepare('SELECT number FROM chapters WHERE series_id = ? AND number IS NOT NULL')
+    .all(seriesId)
+    .map((r) => r.number);
+}
+
 const findByHash = (seriesId, hash) =>
   db.prepare('SELECT id, title FROM chapters WHERE series_id = ? AND source_hash = ?').get(seriesId, hash) || null;
 
@@ -395,6 +403,7 @@ module.exports = {
   getChapterRow,
   listTexts,
   listHashes,
+  listNumbers,
   addChapters,
   ensureChapter,
   updateChapter,

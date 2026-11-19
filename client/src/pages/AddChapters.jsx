@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, Clock, FileText, Play, Save, Upload, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Clock, FileText, Link2, Play, Save, Upload, X } from 'lucide-react'
+import { rightsLabel } from '../lib/rights'
 import { apiRequest } from '../api'
 import { Button, Notice, Spinner } from '../components/ui'
 import { CHAPTERS_PER_REQUEST, formatNumber, inputClass, requestsFor } from '../lib/styles'
@@ -17,15 +18,46 @@ function AddChapters({ seriesId }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
+  const [linkImport, setLinkImport] = useState(false) // เฟส 3.7 C: เปิดด้วย NMT_LINK_IMPORT=1 ที่ server
+  const [links, setLinks] = useState('')
+  const [linkResults, setLinkResults] = useState(null) // [{ url, text } | { url, error }]
   const inputRef = useRef(null)
   const previewRun = useRef(0) // กันคำตอบเก่าที่มาช้าทับรายการไฟล์ล่าสุด
 
   useEffect(() => {
     apiRequest(`/series/${seriesId}`).then(setSeries).catch((e) => setError(e.message))
     apiRequest('/quota').then(setQuota).catch(() => setQuota(null))
+    apiRequest('/features')
+      .then((f) => setLinkImport(Boolean(f?.linkImport)))
+      .catch(() => setLinkImport(false))
   }, [seriesId])
 
-  const items = tab === 'files' ? files : pasted.trim() ? [{ text: pasted }] : []
+  // ไม่ส่งลิงก์เป็นชื่อไฟล์ (ไม่งั้นชื่อตอนกลายเป็น URL) · ชื่อตอนมาจากหัวตอนในเนื้อหา
+  const fetchedItems = (linkResults ?? []).filter((r) => r.text).map((r) => ({ text: r.text }))
+  const items = tab === 'files' ? files : tab === 'links' ? fetchedItems : pasted.trim() ? [{ text: pasted }] : []
+
+  const fetchLinks = async () => {
+    const urls = links
+      .split(/\s+/)
+      .map((u) => u.trim())
+      .filter(Boolean)
+    if (!urls.length) return setError('ใส่ลิงก์อย่างน้อยหนึ่งลิงก์ (บรรทัดละลิงก์)')
+    setBusy(true)
+    setError('')
+    setPreview(null)
+    setLinkResults(null)
+    try {
+      const data = await apiRequest(`/series/${seriesId}/links/fetch`, { method: 'POST', body: { urls } })
+      const results = Array.isArray(data?.results) ? data.results : []
+      setLinkResults(results)
+      const ok = results.filter((r) => r.text).map((r) => ({ text: r.text }))
+      setBusy(false)
+      if (ok.length) runPreview(ok)
+    } catch (err) {
+      setError(err.message || 'ดึงจากลิงก์ไม่สำเร็จ')
+      setBusy(false)
+    }
+  }
 
   const runPreview = async (list) => {
     const run = ++previewRun.current
@@ -34,7 +66,7 @@ function AddChapters({ seriesId }) {
     setBusy(true)
     setError('')
     try {
-      const data = await apiRequest(`/series/${seriesId}/chapters`, { method: 'POST', body: { items: list, dryRun: true } })
+      const data = await apiRequest(`/series/${seriesId}/chapters`, { method: 'POST', body: { items: list, dryRun: true, skipSameNumber: true } })
       if (run !== previewRun.current) return
       if (!Array.isArray(data?.chapters)) throw new Error('server ไม่ได้ส่งรายการตอนกลับมา ลองกด “แบ่งตอนอีกครั้ง”')
       setPreview(data.chapters)
@@ -70,7 +102,7 @@ function AddChapters({ seriesId }) {
     setBusy(true)
     setError('')
     try {
-      await apiRequest(`/series/${seriesId}/chapters`, { method: 'POST', body: { items } })
+      await apiRequest(`/series/${seriesId}/chapters`, { method: 'POST', body: { items, skipSameNumber: true } })
       navigate(`/s/${seriesId}${translateNow ? '?translate=1' : ''}`, { replace: true })
     } catch (err) {
       setError(err.message)
@@ -96,6 +128,7 @@ function AddChapters({ seriesId }) {
         {[
           ['files', 'ไฟล์ .txt'],
           ['paste', 'วางข้อความ'],
+          ...(linkImport ? [['links', 'ลิงก์']] : []),
         ].map(([key, label]) => (
           <button
             key={key}
@@ -164,6 +197,50 @@ function AddChapters({ seriesId }) {
             </ul>
           )}
         </div>
+      ) : tab === 'links' ? (
+        <div className="space-y-2">
+          {series?.rights && series.rights !== 'private' ? (
+            <Notice type="error">
+              ดึงจากลิงก์ได้เฉพาะเรื่องที่ตั้งสิทธิ์เป็น “ส่วนตัว (อ่านเอง)” · เรื่องนี้ตั้งเป็น “{rightsLabel(series.rights)}” ให้ใช้ไฟล์หรือวางข้อความแทน
+            </Notice>
+          ) : (
+            <>
+              <textarea
+                className={`${inputClass} h-40 text-sm`}
+                value={links}
+                onChange={(e) => {
+                  setLinks(e.target.value)
+                  setLinkResults(null)
+                  setPreview(null)
+                }}
+                placeholder={'วางลิงก์ตอน บรรทัดละลิงก์ (ไม่เกิน 20)\nhttps://…/chapters/11/\nhttps://…/chapters/12/'}
+              />
+              <p className="text-sm text-text-muted">
+                ใช้กับเรื่องที่แปลไว้อ่านเองเท่านั้น · ระบบดึงทีละลิงก์ เว้นช่วง 1 วินาที · เว็บที่กันบอทดึงไม่ได้ ให้เปิดหน้าเว็บแล้วก๊อปมาวางแทน
+              </p>
+              <Button icon={Link2} onClick={fetchLinks} disabled={!links.trim() || busy}>
+                ดึงเนื้อหา
+              </Button>
+              {linkResults && (
+                <ul className="space-y-1 text-sm">
+                  {linkResults.map((r) => (
+                    <li key={r.url} className={`flex items-start gap-2 rounded-md px-2 py-1 ${r.text ? 'bg-surface-2' : 'bg-danger-soft'}`}>
+                      {r.text ? (
+                        <Check size={16} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
+                      )}
+                      <span className="min-w-0 flex-1 break-all">
+                        {r.url}
+                        {r.error && <span className="block break-normal">{r.error}</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
       ) : (
         <div className="space-y-2">
           <textarea
@@ -202,7 +279,7 @@ function AddChapters({ seriesId }) {
                 <span className="min-w-0 flex-1 truncate">{c.title}</span>
                 {c.duplicate ? (
                   <span className="inline-flex items-center gap-1 text-sm">
-                    <AlertTriangle size={14} aria-hidden="true" /> มีแล้ว ข้าม
+                    <AlertTriangle size={14} aria-hidden="true" /> {c.sameNumber ? 'มีบทนี้แล้ว ข้าม' : 'มีแล้ว ข้าม'}
                   </span>
                 ) : (
                   <span className="text-sm text-text-muted tabular-nums">{formatNumber(c.words)} คำ</span>

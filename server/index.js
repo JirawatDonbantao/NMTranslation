@@ -66,6 +66,9 @@ app.post('/api/translate/stream', async (req, res) => {
 // สรุปโควตาของแต่ละโมเดล (ป้ายโควตาในหน้าเว็บ)
 app.get('/api/quota', (req, res) => res.json(quotaSnapshot()));
 
+// ฟีเจอร์ที่เปิดด้วย env (หน้าเว็บซ่อนปุ่มที่ปิดไว้)
+app.get('/api/features', (req, res) => res.json({ linkImport: require('./src/services/linkImport').linkImportEnabled() }));
+
 // error ที่ไม่ได้ดักไว้ในแต่ละ route ให้ตอบเป็น JSON แทนหน้า HTML ของ Express
 app.use((error, req, res, next) => {
   console.error(error);

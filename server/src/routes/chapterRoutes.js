@@ -14,6 +14,7 @@ const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace
 const queueWorker = require('../services/queueWorker');
 const { MODELS } = require('../config/models');
 const { refineChapter } = require('../services/refine');
+const linkImport = require('../services/linkImport');
 
 const router = express.Router();
 
@@ -52,24 +53,56 @@ router.post('/series/:id/chapters', (req, res) => {
     return res.status(400).json({ error: 'ข้อความต้องเป็นตัวอักษร และยาวไม่เกิน 400,000 ตัวต่อไฟล์' });
   }
 
-  const chapters = splitItems(items);
-  if (!chapters.length) return res.status(400).json({ error: 'ไม่พบเนื้อหาในข้อความที่ส่งมา' });
+  const all = splitItems(items);
+  if (!all.length) return res.status(400).json({ error: 'ไม่พบเนื้อหาในข้อความที่ส่งมา' });
+
+  // เฟส 3.7: skipSameNumber = ข้ามตอนที่เลขบทซ้ำกับที่มีในเรื่องแล้ว (ข้อความจากเว็บ/ลิงก์ต่างจากไฟล์เดิมนิดหน่อย hash จึงไม่ซ้ำ)
+  // หน้าเพิ่มตอนส่งมาเสมอ · API เดิมที่ไม่ส่ง = ทำงานแบบเดิม (ซ้ำเฉพาะเนื้อหาตรงกันทุกตัว)
+  const numbers = req.body?.skipSameNumber ? new Set(chapterRepo.listNumbers(id)) : new Set();
+  const sameNumber = (c) => c.number !== null && c.number !== undefined && numbers.has(c.number);
 
   if (req.body?.dryRun) {
     const existing = new Set(chapterRepo.listHashes(id));
     const seen = new Set();
     return res.json({
-      chapters: chapters.map(({ title, words, number, hash }) => {
-        const duplicate = existing.has(hash) || seen.has(hash);
+      chapters: all.map(({ title, words, number, hash }) => {
+        const exists = sameNumber({ number });
+        const duplicate = exists || existing.has(hash) || seen.has(hash);
         seen.add(hash);
-        return { title, words, number, duplicate };
+        return { title, words, number, duplicate, sameNumber: exists };
       }),
     });
   }
+  const chapters = all.filter((c) => !sameNumber(c));
+  if (!chapters.length) return res.status(200).json({ added: [], duplicates: all.map((c) => ({ title: c.title, existingId: null })) });
   return res.status(201).json(chapterRepo.addChapters(id, chapters));
 });
 
 // จำตำแหน่งที่อ่าน body: { chapterId, percent (0–1) } · อ่านถึง 90% = นับว่าอ่านตอนนี้แล้ว
+// เฟส 3.7 ก้อน C: ดึงเนื้อหาจากลิงก์ → คืนข้อความ (ยังไม่บันทึก) ให้หน้าเว็บส่งต่อเข้า POST /series/:id/chapters เหมือนวางข้อความ
+// ใช้ได้เมื่อเปิด NMT_LINK_IMPORT=1 และเรื่องตั้งสิทธิ์เป็น "ส่วนตัว" เท่านั้น
+router.post('/series/:id/links/fetch', async (req, res) => {
+  const id = toId(req.params.id);
+  const series = id ? seriesRepo.getSeries(id) : null;
+  if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!linkImport.linkImportEnabled()) {
+    return res.status(403).json({ error: 'ปิดการดึงจากลิงก์ไว้ (เปิดด้วย NMT_LINK_IMPORT=1 ใน server/.env แล้ว restart server)' });
+  }
+  if (series.rights !== 'private') {
+    return res.status(403).json({ error: 'ดึงจากลิงก์ได้เฉพาะเรื่องที่ตั้งสิทธิ์เป็น “ส่วนตัว (อ่านเอง)”' });
+  }
+  const urls = req.body?.urls;
+  if (!Array.isArray(urls) || !urls.length || !urls.every((u) => typeof u === 'string' && u.trim())) {
+    return res.status(400).json({ error: 'กรุณาใส่ลิงก์อย่างน้อยหนึ่งลิงก์' });
+  }
+  const unique = [...new Set(urls.map((u) => u.trim()))];
+  if (unique.length > linkImport.MAX_LINKS) return res.status(400).json({ error: `ดึงได้ครั้งละไม่เกิน ${linkImport.MAX_LINKS} ลิงก์` });
+  const controller = new AbortController();
+  res.on('close', () => controller.abort());
+  const results = await linkImport.fetchLinks(unique, { signal: controller.signal });
+  return res.json({ results });
+});
+
 router.put('/series/:id/progress', (req, res) => {
   const id = toId(req.params.id);
   if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });

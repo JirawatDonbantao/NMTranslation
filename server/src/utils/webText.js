@@ -67,6 +67,7 @@ const UI_PATTERNS = [
   /^tip:\s*you can use left.{0,60}$/i, // ปุ่มลัดของเว็บอ่านนิยาย
   /^use arrow keys.{0,40}$/i,
   /^(?:previous|prev|next)\s+chapter\s*[»>→]?$/i,
+  /^(?:read|visit|find|support).{0,80}\b(?:online|free|website|site|original)\b.{0,40}(?:https?:\/\/|www\.)\S+$/i, // "Read this chapter online for free on https://…"
   /^[«<←]?\s*(?:previous|prev)\s*(?:chapter)?\s*\|\s*(?:next)\s*(?:chapter)?\s*[»>→]?$/i, // Prev | Next
 ];
 
