@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const { parseHeading, formatSourceTitle, thaiTitleFromLine, stripExtension } = require('./chapterTitle');
 const { stripMarkdownLinks } = require('./postprocess');
+const { cleanWebText } = require('./webText');
 
 // บรรทัดหัวตอนที่ใช้ตัดข้อความยาว: Chapter 12 / Ch. 12 / Episode 3 / บทที่ 4 / บท 4 / ตอนที่ 5 / Prologue / Epilogue
 const CHAPTER_HEADING =
@@ -88,15 +89,30 @@ function chapterNumberOf(...candidates) {
 
 // ตัดข้อความหนึ่งก้อนตามบรรทัดหัวตอน ถ้าเจอหัวตอนน้อยกว่า 2 ครั้ง = ทั้งก้อนคือหนึ่งตอน
 // ข้อความก่อนหัวตอนแรก (ถ้ามีเนื้อหา) เป็นตอนแยกของมันเอง
+// เฟส 3.7 (วางทั้งหน้าเว็บ): หัวตอนที่ซ้ำติดกัน (breadcrumb + หัวเรื่อง) จะได้ "ตอน" ที่มีแค่บรรทัดหัวตอน → ทิ้ง
+// และข้อความสั้นๆ ก่อนหัวตอนแรกที่ไม่มีประโยคเลย (หัวเว็บที่เหลือหลังล้างเมนู เช่นชื่อเรื่อง) ไม่นับเป็นตอน
+// ข้อความสั้นที่เป็นประโยค (โน้ตผู้เขียน) ยังเป็นตอนของมันเองเหมือนเดิม
+const MIN_PREAMBLE_WORDS = 40;
+const nonEmptyLines = (part) => part.split('\n').filter((l) => l.trim()).length;
+const hasSentence = (part) => /[.!?…”"]\s*$/m.test(part);
+
 function splitText(text) {
   const lines = normalizeNewlines(text).split('\n');
   const headingIndexes = lines.map((l, i) => (CHAPTER_HEADING.test(l) ? i : -1)).filter((i) => i !== -1);
   if (headingIndexes.length < 2) return [lines.join('\n').trim()].filter(Boolean);
 
   const starts = headingIndexes[0] > 0 ? [0, ...headingIndexes] : headingIndexes;
-  return starts
-    .map((start, i) => lines.slice(start, starts[i + 1] ?? lines.length).join('\n').trim())
-    .filter(Boolean);
+  const parts = starts.map((start, i) => ({
+    text: lines.slice(start, starts[i + 1] ?? lines.length).join('\n').trim(),
+    preamble: start === 0 && headingIndexes[0] > 0,
+  }));
+  return parts
+    .filter(({ text: part, preamble }) => {
+      if (!part) return false;
+      if (preamble) return countWords(part) >= MIN_PREAMBLE_WORDS || hasSentence(part);
+      return nonEmptyLines(part) > 1; // หัวตอนล้วน (ซ้ำกับหัวถัดไป) ไม่ใช่ตอน
+    })
+    .map(({ text: part }) => part);
 }
 
 // items = [{ text, name? }] (หนึ่ง item = ไฟล์หนึ่งไฟล์หรือข้อความที่วางหนึ่งครั้ง)
@@ -105,7 +121,7 @@ function splitItems(items) {
   const files = items.map((item, index) => ({
     index,
     name: typeof item?.name === 'string' ? item.name : '',
-    text: typeof item?.text === 'string' ? stripMarkdownLinks(item.text) : '',
+    text: typeof item?.text === 'string' ? cleanWebText(stripMarkdownLinks(item.text)) : '',
   }));
   const numbered = files.map((f) => ({ ...f, number: chapterNumberOf(f.name, titleOf(f.text, f.name)) }));
   if (numbered.length > 1 && numbered.every((f) => f.number !== null)) {

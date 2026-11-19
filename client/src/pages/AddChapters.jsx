@@ -175,7 +175,10 @@ function AddChapters({ seriesId }) {
             }}
             placeholder={'วางต้นฉบับภาษาอังกฤษ (วางหลายตอนต่อกันได้)\n\nChapter 1: ...\n...\n\nChapter 2: ...'}
           />
-          <p className="text-sm text-text-muted">มีหัว “Chapter 1”, “บท 2”, “ตอนที่ 3” หลายหัว ระบบจะแบ่งเป็นหลายตอนให้</p>
+          <p className="text-sm text-text-muted">
+            มีหัว “Chapter 1”, “บท 2”, “ตอนที่ 3” หลายหัว ระบบจะแบ่งเป็นหลายตอนให้ · ก๊อปทั้งหน้าเว็บ (Ctrl+A) มาวางได้ ระบบตัดเมนู ปุ่มตอนก่อน/ถัดไป
+            และลิงก์ออกให้ (ดูผลในรายการก่อนบันทึก)
+          </p>
           <Button onClick={() => runPreview(items)} disabled={!items.length || busy}>
             แบ่งตอนให้ดูก่อน
           </Button>
