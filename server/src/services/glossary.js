@@ -1,4 +1,5 @@
 // Logic ของ Glossary ที่ไม่ต้องแตะฐานข้อมูล (ทดสอบแบบ offline ได้)
+const { profilePromptLine } = require('./characterProfile');
 
 const KINDS = ['character', 'term', 'place', 'skill', 'item', 'other'];
 const KIND_LABELS = {
@@ -93,6 +94,15 @@ function buildGlossaryBlock(entries, styleNote = '', genres = []) {
         'Notes describe the character (gender, how they speak); use them to choose pronouns and register.\n' +
         lines.join('\n')
     );
+    // เฟส 3.8 A: ตารางสรรพนามของตัวละครที่อยู่ในบทนี้ (ไม่มีข้อมูลตัวละคร = ไม่ใส่บล็อกนี้ → prompt เดิมทุกตัวอักษร)
+    const voices = entries.filter((e) => e.kind === 'character').map(profilePromptLine).filter(Boolean);
+    if (voices.length) {
+      parts.push(
+        'CHARACTER VOICE TABLE (mandatory). Use exactly these Thai pronouns for each character in dialogue and inner thoughts; ' +
+          'a specific listener rule ("to X") wins over "calls others". Narration still refers to them by name or เขา/เธอ.\n' +
+          voices.join('\n')
+      );
+    }
   }
   return parts.join('\n\n');
 }

@@ -1,6 +1,7 @@
 const express = require('express');
 const { MODELS } = require('../config/models');
 const { isRights } = require('../config/rights');
+const { normalizeProfile, serializeProfile } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
 const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
 
@@ -26,6 +27,13 @@ function validateEntry(body, { partial = false } = {}) {
   if (body?.kind !== undefined) {
     if (!KINDS.includes(body.kind)) return { error: `kind ต้องเป็นหนึ่งใน: ${KINDS.join(', ')}` };
     entry.kind = body.kind;
+  }
+  // เฟส 3.8 A: ข้อมูลตัวละคร · null/{} = ลบ · object = ตั้งค่า (ช่องที่ไม่รู้จักถูกทิ้ง)
+  if (body?.profile !== undefined) {
+    if (body.profile !== null && (typeof body.profile !== 'object' || Array.isArray(body.profile))) {
+      return { error: 'ข้อมูลตัวละคร (profile) ต้องเป็น object' };
+    }
+    entry.profile = serializeProfile(normalizeProfile(body.profile));
   }
   if (!partial && (!entry.source || !entry.target)) return { error: 'ต้องมีทั้งคำต้นฉบับ (source) และคำแปล (target)' };
   if (partial && (entry.source === '' || entry.target === '')) return { error: 'คำต้นฉบับและคำแปลห้ามว่าง' };

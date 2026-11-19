@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { KIND_LABEL, KIND_OPTIONS, glossaryStatus } from './glossaryKinds'
+import CharacterProfileForm from './components/CharacterProfileForm'
+import { profileSummary } from './lib/characterProfile'
 
 const cellInput =
   'w-full rounded border border-border bg-bg px-1.5 py-1 text-sm text-text focus:border-translator focus:outline-none'
@@ -33,6 +35,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [editing, setEditing] = useState(null) // { id, target, kind, note, avoid }
+  const [profileOf, setProfileOf] = useState(null) // id ของตัวละครที่เปิดฟอร์มข้อมูลตัวละคร (เฟส 3.8 A)
 
   const counts = entries.reduce((acc, e) => ({ ...acc, [statusOf(e).key]: (acc[statusOf(e).key] ?? 0) + 1 }), {})
   const q = query.trim().toLowerCase()
@@ -103,7 +106,8 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
               const status = statusOf(entry)
               const isEditing = editing?.id === entry.id
               return (
-                <tr key={entry.id} className="border-t border-border align-top">
+                <Fragment key={entry.id}>
+                <tr className="border-t border-border align-top">
                   <td className="px-3 py-1.5 font-mono text-text">{entry.source}</td>
                   <td className="px-3 py-1.5 text-text">
                     {isEditing ? (
@@ -115,7 +119,12 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                         className={cellInput}
                       />
                     ) : (
-                      entry.target
+                      <>
+                        {entry.target}
+                        {entry.kind === 'character' && entry.profile && (
+                          <span className="block text-xs text-translator">{profileSummary(entry.profile)}</span>
+                        )}
+                      </>
                     )}
                   </td>
                   <td className="px-3 py-1.5 text-danger">
@@ -190,6 +199,17 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                             ✓
                           </button>
                         )}
+                        {entry.kind === 'character' && (
+                          <button
+                            type="button"
+                            title="ข้อมูลตัวละคร: เพศ โลก สรรพนาม (AI ใช้ตอนแปล)"
+                            onClick={() => setProfileOf(profileOf === entry.id ? null : entry.id)}
+                            aria-label={`ข้อมูลตัวละคร ${entry.source}`}
+                            className="cursor-pointer rounded px-2 py-1.5 text-translator hover:bg-surface-2"
+                          >
+                            ตัวละคร
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setEditing({ id: entry.id, target: entry.target, kind: entry.kind, note: entry.note, avoid: entry.avoid ?? '' })}
@@ -211,6 +231,21 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                     )}
                   </td>
                 </tr>
+                {profileOf === entry.id && (
+                  <tr className="border-t border-border">
+                    <td colSpan={7} className="px-3 py-2">
+                      <CharacterProfileForm
+                        entry={entry}
+                        onCancel={() => setProfileOf(null)}
+                        onSave={async (id, changes) => {
+                          await onSave(id, changes)
+                          setProfileOf(null)
+                        }}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               )
             })}
           </tbody>

@@ -62,6 +62,8 @@ if (!glossaryColumns.includes('origin')) {
 if (!glossaryColumns.includes('avoid')) {
   db.exec("ALTER TABLE glossary_entries ADD COLUMN avoid TEXT NOT NULL DEFAULT ''");
 }
+// เฟส 3.8 A: ข้อมูลตัวละครแบบมีช่อง (JSON, services/characterProfile.js) · '' = ไม่มี
+if (!glossaryColumns.includes('profile')) db.exec("ALTER TABLE glossary_entries ADD COLUMN profile TEXT NOT NULL DEFAULT ''");
 if (!glossaryColumns.includes('status')) {
   db.exec("ALTER TABLE glossary_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'");
   db.exec("UPDATE glossary_entries SET status = 'trial' WHERE origin = 'auto'");

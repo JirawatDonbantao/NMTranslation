@@ -1,4 +1,5 @@
 const db = require('./database');
+const { parseProfile } = require('../services/characterProfile');
 
 // ---------- เรื่อง (series) ----------
 const parseGenres = (raw) => {
@@ -119,16 +120,23 @@ function deleteSeries(id) {
 }
 
 // ---------- ศัพท์ (glossary entries) ----------
-const ENTRY_COLUMNS = 'id, series_id AS seriesId, source, target, kind, note, avoid, origin, status';
+const ENTRY_COLUMNS = 'id, series_id AS seriesId, source, target, kind, note, avoid, origin, status, profile AS profileRaw';
+// แถว DB → object (profile เป็น object หรือ null · เฟส 3.8 A)
+const toEntry = (row) => {
+  if (!row) return null;
+  const { profileRaw, ...rest } = row;
+  return { ...rest, profile: parseProfile(profileRaw) };
+};
 
 function listEntries(seriesId) {
   return db
     .prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? ORDER BY source COLLATE NOCASE`)
-    .all(seriesId);
+    .all(seriesId)
+    .map(toEntry);
 }
 
 function getEntry(id) {
-  return db.prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE id = ?`).get(id) || null;
+  return toEntry(db.prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE id = ?`).get(id));
 }
 
 // ---------- คำที่ผู้ใช้ปฏิเสธ (ลบทิ้ง) ----------
@@ -188,9 +196,9 @@ function confirmEntries(ids) {
 
 function upsertEntry(seriesId, entry) {
   db.transaction(() => upsertOne(seriesId, entry))();
-  return db
-    .prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? AND source = ?`)
-    .get(seriesId, entry.source);
+  return toEntry(
+    db.prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? AND source = ?`).get(seriesId, entry.source)
+  );
 }
 
 // นำเข้าทีละหลายคำในธุรกรรมเดียว (ทั้งหมดสำเร็จ หรือไม่บันทึกเลย)
@@ -204,12 +212,13 @@ function importEntries(seriesId, entries) {
 }
 
 // ผู้ใช้แก้หรือกดยืนยัน → กลายเป็นคำของผู้ใช้ (manual + confirmed) ระบบไม่แตะอีก
-function updateEntry(id, { source, target, kind, note, avoid }) {
+// profile: undefined = ไม่แก้ · '' = ลบ · ข้อความ JSON = แทนที่ (validateEntry แปลงมาแล้ว)
+function updateEntry(id, { source, target, kind, note, avoid, profile }) {
   db.prepare(
     `UPDATE glossary_entries SET source = COALESCE(?, source), target = COALESCE(?, target),
-     kind = COALESCE(?, kind), note = COALESCE(?, note), avoid = COALESCE(?, avoid),
+     kind = COALESCE(?, kind), note = COALESCE(?, note), avoid = COALESCE(?, avoid), profile = COALESCE(?, profile),
      origin = 'manual', status = 'confirmed' WHERE id = ?`
-  ).run(source ?? null, target ?? null, kind ?? null, note ?? null, avoid ?? null, id);
+  ).run(source ?? null, target ?? null, kind ?? null, note ?? null, avoid ?? null, profile ?? null, id);
   return getEntry(id);
 }
 
