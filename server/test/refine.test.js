@@ -207,3 +207,20 @@ test('parseRefineResponse: ตัด ```json · ทิ้งเลขย่อ�
     ]
   );
 });
+
+// เฟส 3.8 C: ขอ AI ช่วยย่อหน้านี้ — แปลย่อหน้าเดียว ใช้ย่อหน้าก่อนหน้าเป็นบริบท ไม่บันทึกเอง
+test('ขอ AI ช่วยย่อหน้า: ส่งเฉพาะย่อหน้านั้น + บริบท 2 ย่อหน้าก่อน + Glossary · ได้ข้อเสนอ 1 บรรทัด ไม่แตะคำแปลเดิม', async () => {
+  const { chapter } = await translatedChapter();
+  const calls = fakeModel(() => ({ text: 'อากาศหนาว\nเยือก' }));
+  const run = await stream(`/chapters/${chapter.id}/paragraphs/3/suggest`);
+  assert.equal(run.last.type, 'done', run.last.error);
+  assert.equal(run.last.result?.text ?? run.last.text, 'อากาศหนาว เยือก');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].text, 'It was cold.');
+  assert.match(calls[0].system, /SINGLE PARAGRAPH TASK/);
+  assert.match(calls[0].system, /SRC: "Run," he said\.\nTH: “วิ่ง” เขาพูด/);
+  assert.match(calls[0].system, /Spell → มนต์/, 'ศัพท์ในย่อหน้าบริบทเข้า Glossary ด้วย');
+  const after = await call('GET', `/chapters/${chapter.id}`);
+  assert.equal(after.data.editedTranslation ?? null, null, 'ไม่บันทึกเอง');
+  assert.equal((await stream(`/chapters/${chapter.id}/paragraphs/99/suggest`)).last.type, 'error');
+});

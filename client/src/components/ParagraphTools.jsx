@@ -1,6 +1,6 @@
 // เครื่องมือรายย่อหน้า ใช้ร่วมกันในห้องอ่านและโต๊ะนักแปล: ฟอร์มแจ้งว่าแปลแปลก + กล่องแก้คำแปล
 import { useRef, useState } from 'react'
-import { Flag, RotateCcw } from 'lucide-react'
+import { Flag, RotateCcw, Sparkles } from 'lucide-react'
 import { Button, Chip } from './ui'
 import { FLAG_REASONS, flagLabel } from '../lib/flags'
 
@@ -39,9 +39,23 @@ export function FlagForm({ onSubmit, onCancel, busy }) {
 
 // แก้ย่อหน้าเดียว · ขึ้นบรรทัดใหม่ไม่ได้ (หนึ่งย่อหน้า = หนึ่งบรรทัด) Enter = บันทึก, Shift+Enter ถูกตัดเป็นเว้นวรรค
 // autosave (เฟส 3.8 B แปลเอง): คลิกออกนอกกล่อง = บันทึกให้เลย (ไม่ทิ้งสิ่งที่พิมพ์) · placeholder = ข้อความในกล่องว่าง
-export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, source, autosave = false, placeholder }) {
+// suggest (เฟส 3.8 C): ฟังก์ชันขอคำแปลจาก AI ของย่อหน้านี้ (+1 คำขอ) → ใส่ลงกล่องให้แก้ต่อ ไม่บันทึกเอง
+export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, source, autosave = false, placeholder, suggest }) {
   const [text, setText] = useState(initial)
+  const [asking, setAsking] = useState(false)
+  const [askError, setAskError] = useState('')
   const box = useRef(null)
+  const askAi = async () => {
+    setAsking(true)
+    setAskError('')
+    try {
+      setText(await suggest())
+    } catch (err) {
+      setAskError(err.message || 'ขอ AI ช่วยไม่สำเร็จ')
+    } finally {
+      setAsking(false)
+    }
+  }
   const clean = text.replace(/\s*\n+\s*/g, ' ').trim()
   const save = () => clean && clean !== initial && onSave(clean)
   return (
@@ -86,7 +100,13 @@ export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, sou
             ย้อนเป็นฉบับ AI
           </Button>
         )}
+        {suggest && (
+          <Button size="sm" variant="ghost" icon={Sparkles} disabled={busy || asking} onClick={askAi} title="ใช้โควตา 1 คำขอ · ได้คำแปลมาใส่กล่องให้แก้ต่อ ยังไม่บันทึก">
+            {asking ? 'AI กำลังแปล…' : 'ขอ AI ช่วยย่อหน้านี้'}
+          </Button>
+        )}
         <span className="text-xs text-text-muted">Enter = บันทึก · Esc = ยกเลิก{autosave ? ' · คลิกที่อื่น = บันทึกให้เอง' : ''}</span>
+        {askError && <span className="w-full text-xs text-danger">{askError}</span>}
       </div>
     </div>
   )

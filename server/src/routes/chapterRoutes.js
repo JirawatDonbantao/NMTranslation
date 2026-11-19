@@ -15,6 +15,7 @@ const queueWorker = require('../services/queueWorker');
 const { MODELS } = require('../config/models');
 const { refineChapter } = require('../services/refine');
 const linkImport = require('../services/linkImport');
+const { suggestParagraph } = require('../services/paragraphSuggest');
 
 const router = express.Router();
 
@@ -447,6 +448,22 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
 // ---------- เกลาบท (เฟส 3 ก้อน B) ----------
 // POST /chapters/:id/refine (NDJSON: attempt → done { refine, chapter }) · ?model= แบบเดียวกับแปล · 1 คำขอ
 // ข้อเสนอเก็บใน refine_json จนกว่าผู้ใช้กดรับ/ไม่รับ (เกลาใหม่ = ทับข้อเสนอเดิม)
+// เฟส 3.8 C: ขอ AI ช่วยย่อหน้านี้ (NDJSON: attempt → done { index, text, model }) · +1 คำขอ · ไม่บันทึก (ผู้ใช้แก้แล้วกดบันทึกเอง)
+router.post('/chapters/:id/paragraphs/:index/suggest', (req, res) => {
+  const id = toId(req.params.id);
+  const chapter = id ? chapterRepo.getChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const index = Number(req.params.index);
+  if (!Number.isInteger(index) || index < 0) return res.status(400).json({ error: 'ไม่พบย่อหน้านี้' });
+  const series = seriesRepo.getSeries(chapter.seriesId);
+  const modelId = pickModel(req.query.model, series);
+  if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
+  const untranslated = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation).untranslated : [];
+  return streamNdjson(res, (send, signal) =>
+    suggestParagraph({ chapter, series, index, untranslated, previousSummary: chapterRepo.previousSummaryFor(id), modelId, signal, onEvent: send })
+  );
+});
+
 const refining = new Set();
 router.post('/chapters/:id/refine', (req, res) => {
   const id = toId(req.params.id);

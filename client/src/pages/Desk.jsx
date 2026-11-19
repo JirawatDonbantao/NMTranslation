@@ -2,7 +2,8 @@
 // จอแคบกว่า 1024px: ซ่อนคอลัมน์ซ้าย/ขวา แสดงป้ายแนะนำให้ใช้คอม หรือแก้รายย่อหน้าในห้องอ่านแทน
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Monitor, Pencil, RotateCcw } from 'lucide-react'
-import { apiRequest } from '../api'
+import { apiRequest, streamRequest } from '../api'
+import { refreshQuota } from '../lib/quota'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
 import HighlightedSource from '../components/HighlightedSource'
@@ -145,6 +146,13 @@ function Desk({ seriesId, route }) {
       const next = saved.manualProgress?.untranslated?.find((n) => n > i)
       setEditing(saved.manual && !body.revert && next !== undefined ? next : null)
     }, body.revert ? 'ย้อนเป็นฉบับ AI แล้ว' : 'บันทึกแล้ว')
+
+  // เฟส 3.8 C: ขอ AI ช่วยย่อหน้านี้ (+1 คำขอ) → คืนข้อความให้กล่องแก้ ไม่บันทึกเอง
+  const suggestParagraph = async (i) => {
+    const result = await streamRequest(`/chapters/${chapter.id}/paragraphs/${i}/suggest`, {}, null)
+    refreshQuota()
+    return result.text
+  }
 
   const resolveFlag = (flag) =>
     run(async () => {
@@ -308,6 +316,7 @@ function Desk({ seriesId, route }) {
                             <ParagraphEditor
                               initial={untranslated.has(i) ? '' : pair.translation}
                               autosave={Boolean(chapter.manual)}
+                              suggest={() => suggestParagraph(i)}
                               placeholder={untranslated.has(i) ? 'พิมพ์คำแปลย่อหน้านี้' : undefined}
                               busy={busy}
                               onSave={(text) => saveParagraph(i, { text })}
