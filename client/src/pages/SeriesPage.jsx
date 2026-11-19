@@ -548,6 +548,15 @@ function SeriesPage({ seriesId, mode, route }) {
                           onClick={() => startManual(chapter)}
                         />
                       )}
+                      {/* ตอนที่แปลเองอยู่: กลับไปแปลต่อ/แก้ที่โต๊ะนักแปล */}
+                      {chapter.manual && chapter.hasEdit && (
+                        <IconButton
+                          label={`แปลเองต่อ ${chapter.title}`}
+                          icon={Keyboard}
+                          className={chapter.manualCounts && chapter.manualCounts.done < chapter.manualCounts.total ? 'text-translator' : 'text-text-muted'}
+                          onClick={() => navigate(`/s/${seriesId}/desk?ch=${chapter.id}`)}
+                        />
+                      )}
                       <IconButton
                         label={chapter.hasTranslation ? `แปลใหม่ ${chapter.title}` : `แปล ${chapter.title}`}
                         icon={chapter.hasTranslation ? RotateCcw : Sparkles}

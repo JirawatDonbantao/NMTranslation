@@ -1,7 +1,7 @@
 // 05 โต๊ะนักแปล (คอม): ซ้าย = รายการตอน · กลาง = ต้นฉบับคู่คำแปลทีละย่อหน้า คลิกแก้ได้ · ขวา = ศัพท์ในตอน + จุดที่ต้องตรวจ + ข้อมูลโมเดล
 // จอแคบกว่า 1024px: ซ่อนคอลัมน์ซ้าย/ขวา แสดงป้ายแนะนำให้ใช้คอม หรือแก้รายย่อหน้าในห้องอ่านแทน
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Monitor, Pencil, RotateCcw } from 'lucide-react'
+import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Monitor, Pencil, RotateCcw, Undo2 } from 'lucide-react'
 import { apiRequest, streamRequest } from '../api'
 import { refreshQuota } from '../lib/quota'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
@@ -32,9 +32,11 @@ function ChapterItem({ chapter, active }) {
   ) : (
     <Circle size={14} className="text-text-muted" aria-hidden="true" />
   )
+  const manual = chapter.manualCounts
   const note = [
     !chapter.hasTranslation && 'ยังไม่แปล',
-    chapter.hasEdit && 'แก้แล้ว',
+    manual && manual.done < manual.total && `แปลเองยังไม่ครบ ${manual.done}/${manual.total}`,
+    chapter.hasEdit && (chapter.manual ? 'แปลเอง' : 'แก้แล้ว'),
     chapter.flagCount > 0 && `แจ้ง ${chapter.flagCount}`,
     chapter.error && (chapter.status === 'failed' ? 'แปลไม่สำเร็จ' : 'ย่อหน้าหาย'),
   ].filter(Boolean)
@@ -63,6 +65,8 @@ function Desk({ seriesId, route }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [toast, showToast] = useToast()
+  // ย้อนการบันทึก: [{ index, before }] ของตอนที่เปิดอยู่ (ล่าสุดอยู่ท้าย) · เปลี่ยนตอน = ล้าง
+  const [undoStack, setUndoStack] = useState([])
   const requested = Number(route.query.get('ch')) || null
 
   useEffect(() => {
@@ -99,6 +103,7 @@ function Desk({ seriesId, route }) {
       (data) => {
         if (cancelled) return
         setEditing(null)
+        setUndoStack([])
         setChapter(data)
       },
       (err) => !cancelled && setError(err.message)
@@ -120,7 +125,22 @@ function Desk({ seriesId, route }) {
   // หลังแก้: อัปเดตตอนนี้ + ตัวนับในรายการตอนซ้ายมือ
   const applyChapter = (data) => {
     setChapter(data)
-    setChapters((list) => list.map((c) => (c.id === data.id ? { ...c, hasEdit: data.hasEdit, flagCount: data.flags.length, error: data.error, titleTh: data.titleTh } : c)))
+    setChapters((list) =>
+      list.map((c) =>
+        c.id === data.id
+          ? {
+              ...c,
+              hasEdit: data.hasEdit,
+              hasTranslation: data.hasTranslation,
+              manual: data.manual,
+              manualCounts: data.manualProgress ? { done: data.manualProgress.done, total: data.manualProgress.total } : undefined,
+              flagCount: data.flags.length,
+              error: data.error,
+              titleTh: data.titleTh,
+            }
+          : c
+      )
+    )
   }
 
   // เกลาบท (เฟส 3 ก้อน B)
@@ -140,8 +160,11 @@ function Desk({ seriesId, route }) {
 
   const saveParagraph = (i, body) =>
     run(async () => {
+      const before = chapter.paragraphs?.pairs?.[i]?.translation
       const saved = await apiRequest(`/chapters/${chapter.id}/paragraphs/${i}`, { method: 'PUT', body })
       applyChapter(saved)
+      // จำข้อความก่อนบันทึกไว้ให้ย้อนได้ (สูงสุด 30 ครั้ง)
+      if (before !== undefined) setUndoStack((stack) => [...stack.slice(-29), { index: i, before }])
       // เฟส 3.8 B แปลเอง: บันทึกแล้วไปย่อหน้าที่ยังไม่แปลถัดไปเลย (พิมพ์ต่อเนื่องได้)
       const next = saved.manualProgress?.untranslated?.find((n) => n > i)
       setEditing(saved.manual && !body.revert && next !== undefined ? next : null)
@@ -153,6 +176,32 @@ function Desk({ seriesId, route }) {
     refreshQuota()
     return result.text
   }
+
+  const jumpTo = (i) => document.getElementById(`desk-p-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+
+  // ย้อนการบันทึกล่าสุด: ส่งข้อความก่อนหน้าของย่อหน้านั้นกลับไป (ย่อหน้าที่ยังไม่แปล = ข้อความต้นฉบับ → กลับเป็นยังไม่แปล)
+  const undo = () => {
+    const last = undoStack.at(-1)
+    if (!last || busy) return
+    run(async () => {
+      applyChapter(await apiRequest(`/chapters/${chapter.id}/paragraphs/${last.index}`, { method: 'PUT', body: { text: last.before } }))
+      setUndoStack((stack) => stack.slice(0, -1))
+      setEditing(null)
+      jumpTo(last.index)
+    }, `ย้อนย่อหน้า ${last.index} แล้ว`)
+  }
+
+  // Ctrl+Z (ตอนไม่ได้พิมพ์อยู่ในกล่อง) = ย้อนการบันทึกล่าสุด
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return
+      if (['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName)) return
+      e.preventDefault()
+      undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   const resolveFlag = (flag) =>
     run(async () => {
@@ -167,8 +216,6 @@ function Desk({ seriesId, route }) {
     if (!window.confirm(question)) return
     run(async () => applyChapter(await apiRequest(`/chapters/${chapter.id}/translation`, { method: 'DELETE' })), 'กลับไปใช้ฉบับ AI แล้ว')
   }
-
-  const jumpTo = (i) => document.getElementById(`desk-p-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 
   if (error && !series) return <div className="p-4"><Notice type="error">{error}</Notice></div>
   if (!series || !chapters) return <div className="p-4"><Spinner /></div>
@@ -230,6 +277,18 @@ function Desk({ seriesId, route }) {
               {chapter.hasTranslation && (
                 <Button size="sm" icon={BookOpen} onClick={() => navigate(`/read/${chapter.id}`)}>
                   ห้องอ่าน
+                </Button>
+              )}
+              {undoStack.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="translator"
+                  icon={Undo2}
+                  disabled={busy}
+                  onClick={undo}
+                  title={`ย้อนการบันทึกล่าสุด (ย่อหน้า ${undoStack.at(-1).index}) · Ctrl+Z`}
+                >
+                  ย้อนการบันทึก ({undoStack.length})
                 </Button>
               )}
               {chapter.hasEdit && (
@@ -320,7 +379,16 @@ function Desk({ seriesId, route }) {
                               placeholder={untranslated.has(i) ? 'พิมพ์คำแปลย่อหน้านี้' : undefined}
                               busy={busy}
                               onSave={(text) => saveParagraph(i, { text })}
-                              onRevert={edited.has(i) ? () => saveParagraph(i, { revert: true }) : null}
+                              onRevert={
+                                chapter.manual && !chapter.aiTranslation
+                                  ? untranslated.has(i)
+                                    ? null
+                                    : () => saveParagraph(i, { revert: true })
+                                  : edited.has(i)
+                                    ? () => saveParagraph(i, { revert: true })
+                                    : null
+                              }
+                              revertLabel={chapter.manual && !chapter.aiTranslation ? 'ล้างย่อหน้านี้ (กลับเป็นยังไม่แปล)' : undefined}
                               onCancel={() => setEditing(null)}
                             />
                           ) : (

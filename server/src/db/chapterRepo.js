@@ -25,11 +25,21 @@ const toListItem = (row) =>
     nameTh: nameOf(row.titleTh),
   };
 
+// เฟส 3.8 B: ตอนที่แปลเอง แปลไปกี่ย่อหน้า (ย่อหน้าที่ยังเหมือนต้นฉบับ = ยังไม่แปล) → { done, total }
+function manualCounts(id) {
+  const row = db.prepare('SELECT source_text AS source, edited_translation AS edited FROM chapters WHERE id = ?').get(id);
+  const source = splitParagraphs(row?.source ?? '');
+  const edited = splitParagraphs(row?.edited ?? '');
+  const done = source.filter((p, i) => edited[i] && edited[i].text.trim() !== p.text.trim()).length;
+  return { done, total: source.length };
+}
+
 function listChapters(seriesId) {
   return db
     .prepare(`SELECT ${LIST_COLUMNS} FROM chapters WHERE series_id = ? ORDER BY position, id`)
     .all(seriesId)
-    .map(toListItem);
+    .map(toListItem)
+    .map((c) => (c.manual && c.hasEdit ? { ...c, manualCounts: manualCounts(c.id) } : c));
 }
 
 const parseJson = (text, fallback) => {

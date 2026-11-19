@@ -233,6 +233,22 @@ function Reader({ chapterId, mode }) {
           lang="th"
         >
           {translator && <RefineBar refine={chapter.refine} r={refine} className="mb-6 font-ui" />}
+          {chapter.manualProgress && chapter.manualProgress.done < chapter.manualProgress.total && (
+            <div className="mb-6 font-ui" style={{ fontSize: '0.875rem', lineHeight: 1.5 }}>
+              <Notice type="warn">
+                ตอนนี้แปลเองยังไม่ครบ ({chapter.manualProgress.done}/{chapter.manualProgress.total} ย่อหน้า) · ย่อหน้าที่ยังไม่แปลจะเป็นภาษาอังกฤษ
+                {translator && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <a className="text-translator underline" href={`#/s/${chapter.seriesId}/desk?ch=${chapter.id}`}>
+                      แปลต่อที่โต๊ะนักแปล
+                    </a>
+                  </>
+                )}
+              </Notice>
+            </div>
+          )}
           {pairs.map((pair, i) => {
             const isSelected = selected === i
             const isSystem = SYSTEM_LINE.test(pair.translation)

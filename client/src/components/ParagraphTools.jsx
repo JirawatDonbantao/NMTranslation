@@ -40,7 +40,7 @@ export function FlagForm({ onSubmit, onCancel, busy }) {
 // แก้ย่อหน้าเดียว · ขึ้นบรรทัดใหม่ไม่ได้ (หนึ่งย่อหน้า = หนึ่งบรรทัด) Enter = บันทึก, Shift+Enter ถูกตัดเป็นเว้นวรรค
 // autosave (เฟส 3.8 B แปลเอง): คลิกออกนอกกล่อง = บันทึกให้เลย (ไม่ทิ้งสิ่งที่พิมพ์) · placeholder = ข้อความในกล่องว่าง
 // suggest (เฟส 3.8 C): ฟังก์ชันขอคำแปลจาก AI ของย่อหน้านี้ (+1 คำขอ) → ใส่ลงกล่องให้แก้ต่อ ไม่บันทึกเอง
-export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, source, autosave = false, placeholder, suggest }) {
+export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, source, autosave = false, placeholder, suggest, revertLabel = 'ย้อนเป็นฉบับ AI' }) {
   const [text, setText] = useState(initial)
   const [asking, setAsking] = useState(false)
   const [askError, setAskError] = useState('')
@@ -97,7 +97,7 @@ export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, sou
         </Button>
         {onRevert && (
           <Button size="sm" variant="ghost" icon={RotateCcw} disabled={busy} onClick={onRevert}>
-            ย้อนเป็นฉบับ AI
+            {revertLabel}
           </Button>
         )}
         {suggest && (

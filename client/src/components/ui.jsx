@@ -70,6 +70,11 @@ export function ChapterStatus({ chapter, mode }) {
   if (chapter.status === 'translating') {
     return <Status icon={Loader2} spin className="text-info" text="กำลังแปล" />
   }
+  // เฟส 3.8 B: แปลเองยังไม่ครบ → เตือนทั้งโหมดนักอ่านและนักแปล (ย่อหน้าที่เหลือยังเป็นภาษาอังกฤษ)
+  const manual = chapter.manualCounts
+  if (manual && manual.done < manual.total) {
+    return <Status icon={AlertTriangle} className="text-text" text={`แปลเองยังไม่ครบ ${manual.done}/${manual.total}`} />
+  }
   if (mode === 'reader') {
     return chapter.readAt ? (
       <Status icon={CheckCircle2} className="text-text-muted" text="อ่านแล้ว" />

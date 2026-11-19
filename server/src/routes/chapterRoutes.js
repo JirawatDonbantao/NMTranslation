@@ -218,7 +218,12 @@ router.put('/chapters/:id/paragraphs/:index', (req, res) => {
   }
 
   let next;
-  if (req.body?.revert) {
+  if (req.body?.revert && chapter.manual && !chapter.aiTranslation) {
+    // เฟส 3.8 B แปลเอง: ย้อน = ล้างย่อหน้านี้กลับเป็นต้นฉบับ (นับเป็น "ยังไม่แปล" อีกครั้ง)
+    const source = splitParagraphs(chapter.sourceText);
+    if (!source[index]) return res.status(409).json({ error: 'ย้อนย่อหน้านี้ไม่ได้' });
+    next = source[index].text.trim();
+  } else if (req.body?.revert) {
     const ai = splitParagraphs(chapter.aiTranslation ?? '');
     if (ai.length !== paragraphs.length) return res.status(409).json({ error: 'ย้อนทีละย่อหน้าไม่ได้ เพราะจำนวนย่อหน้าต่างจากฉบับ AI' });
     next = ai[index].text.trim();

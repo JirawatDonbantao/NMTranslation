@@ -46,6 +46,15 @@ test('แปลเอง: เริ่ม → ความคืบหน้า 
   assert.equal(all.data.manualProgress.done, 3);
   assert.equal(all.data.titleTh, 'บทที่ 3: ทดสอบ');
 
+  // ล้างย่อหน้า (revert) ในโหมดแปลเอง = กลับเป็นต้นฉบับ นับเป็นยังไม่แปล · แล้วพิมพ์ใหม่ได้
+  const cleared = await call('PUT', `/chapters/${id}/paragraphs/2`, { revert: true });
+  assert.deepEqual(cleared.data.manualProgress, { done: 2, total: 3, untranslated: [2] });
+  await call('PUT', `/chapters/${id}/paragraphs/2`, { text: 'บรรทัดที่สอง' });
+  // ย้อนการบันทึก = ส่งข้อความเดิมกลับไป (หน้าเว็บจำไว้)
+  const undone = await call('PUT', `/chapters/${id}/paragraphs/1`, { text: 'First line here.' });
+  assert.deepEqual(undone.data.manualProgress.untranslated, [1]);
+  await call('PUT', `/chapters/${id}/paragraphs/1`, { text: 'บรรทัดแรก' });
+
   const list = await call('GET', `/series/${series.id}/chapters`);
   const item = list.data.find((c) => c.id === id);
   assert.equal(item.hasTranslation, true, 'ตอนที่แปลเองอ่านได้');
@@ -61,4 +70,18 @@ test('ทิ้งที่แก้ทั้งตอน = เลิกแป�
   assert.equal(cleared.data.manual, false);
   assert.equal(cleared.data.hasTranslation, false);
   assert.equal(cleared.data.manualProgress, null);
+});
+
+test('รายการตอนบอกความคืบหน้าแปลเอง (manualCounts) · แปลครบแล้ว done = total', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Manual Series 3' });
+  const { data: added } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: SOURCE }] });
+  const id = added.added[0].id;
+  await call('POST', `/chapters/${id}/manual`);
+  await call('PUT', `/chapters/${id}/paragraphs/1`, { text: 'บรรทัดแรก' });
+  let item = (await call('GET', `/series/${series.id}/chapters`)).data.find((c) => c.id === id);
+  assert.deepEqual(item.manualCounts, { done: 1, total: 3 });
+  await call('PUT', `/chapters/${id}/paragraphs/0`, { text: 'บทที่ 3: ทดสอบ' });
+  await call('PUT', `/chapters/${id}/paragraphs/2`, { text: 'บรรทัดที่สอง' });
+  item = (await call('GET', `/series/${series.id}/chapters`)).data.find((c) => c.id === id);
+  assert.deepEqual(item.manualCounts, { done: 3, total: 3 });
 });
