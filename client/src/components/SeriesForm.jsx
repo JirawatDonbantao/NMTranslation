@@ -4,6 +4,7 @@ import { Chip, Cover } from './ui'
 import { inputClass } from '../lib/styles'
 import { coverUrl, resizeCover } from '../lib/cover'
 import ModelSelect from './ModelSelect'
+import { RIGHTS } from '../lib/rights'
 
 // แนวเรื่องที่เลือกได้ (เพิ่มเองได้) — ส่งเข้า prompt ให้ AI เลือกน้ำเสียง/คำศัพท์ให้เข้าแนว
 const GENRES = [
@@ -165,6 +166,27 @@ function SeriesForm({ value, onChange, series }) {
           อัตโนมัติ = ตัวหลักหมด/ไม่ว่าง/ไม่ยอมแปล ระบบสลับไปตัวถัดไปเอง · เลือกตัวเดียว = ใช้ตัวนั้นเสมอ ถ้าใช้ไม่ได้จะถามก่อน ไม่สลับเอง
         </span>
         <ModelSelect id="series-model" value={value.modelPref ?? ''} onChange={(modelPref) => set({ modelPref })} />
+      </div>
+
+      <div>
+        <label htmlFor="series-rights" className="mb-1 block font-medium">
+          สิทธิ์ของเรื่องนี้
+        </label>
+        <span className="mb-1 block text-sm text-text-muted">
+          {RIGHTS.find((r) => r.value === (value.rights ?? 'private'))?.hint}
+        </span>
+        <select
+          id="series-rights"
+          className={inputClass}
+          value={value.rights ?? 'private'}
+          onChange={(e) => set({ rights: e.target.value })}
+        >
+          {RIGHTS.map((r) => (
+            <option key={r.value} value={r.value}>
+              {r.label}
+            </option>
+          ))}
+        </select>
       </div>
     </div>
   )

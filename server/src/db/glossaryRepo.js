@@ -28,7 +28,7 @@ function toSeries(row) {
 // ตัวนับต่อเรื่อง: จำนวนศัพท์, ตอนทั้งหมด, แปลแล้ว, แปลแล้วยังไม่อ่าน, ล้ม, ศัพท์ทดลอง
 const SERIES_SELECT = `
   SELECT s.id, s.name, s.style_note AS styleNote, s.synopsis, s.genres AS genresRaw,
-    s.style_suggestion AS styleSuggestion, s.style_suggested AS styleSuggestedRaw, s.model_pref AS modelPref,
+    s.style_suggestion AS styleSuggestion, s.style_suggested AS styleSuggestedRaw, s.model_pref AS modelPref, s.rights,
     CASE WHEN s.cover IS NULL THEN NULL ELSE s.cover_updated_at END AS coverVersion,
     s.last_read_chapter_id AS lastReadChapterId, s.last_read_percent AS lastReadPercent, s.last_read_at AS lastReadAt,
     COALESCE(lc.title_th, lc.title) AS lastReadTitle, lc.position AS lastReadPosition,
@@ -52,19 +52,20 @@ function getSeries(id) {
   return toSeries(db.prepare(`${SERIES_SELECT} WHERE s.id = ?`).get(id));
 }
 
-function createSeries(name, styleNote = '', genres = [], synopsis = '', modelPref = '') {
+function createSeries(name, styleNote = '', genres = [], synopsis = '', modelPref = '', rights = 'private') {
   const info = db
-    .prepare('INSERT INTO series (name, style_note, genres, synopsis, model_pref) VALUES (?, ?, ?, ?, ?)')
-    .run(name, styleNote, JSON.stringify(genres), synopsis, modelPref);
+    .prepare('INSERT INTO series (name, style_note, genres, synopsis, model_pref, rights) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(name, styleNote, JSON.stringify(genres), synopsis, modelPref, rights);
   return getSeries(info.lastInsertRowid);
 }
 
 // modelPref: '' = อัตโนมัติ (สลับโมเดลสำรองเอง) · id โมเดล = ใช้ตัวนั้นตัวเดียว (เฟส 3 ก้อน D)
-function updateSeries(id, { name, styleNote, genres, synopsis, modelPref }) {
+// rights: ดู config/rights.js (เฟส 3.7)
+function updateSeries(id, { name, styleNote, genres, synopsis, modelPref, rights }) {
   db.prepare(
     `UPDATE series SET name = COALESCE(?, name), style_note = COALESCE(?, style_note), genres = COALESCE(?, genres),
-       synopsis = COALESCE(?, synopsis), model_pref = COALESCE(?, model_pref) WHERE id = ?`
-  ).run(name ?? null, styleNote ?? null, genres ? JSON.stringify(genres) : null, synopsis ?? null, modelPref ?? null, id);
+       synopsis = COALESCE(?, synopsis), model_pref = COALESCE(?, model_pref), rights = COALESCE(?, rights) WHERE id = ?`
+  ).run(name ?? null, styleNote ?? null, genres ? JSON.stringify(genres) : null, synopsis ?? null, modelPref ?? null, rights ?? null, id);
   return getSeries(id);
 }
 

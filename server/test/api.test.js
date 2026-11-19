@@ -40,6 +40,21 @@ test('สร้างเรื่อง ชื่อซ้ำได้ 409 ช�
   assert.equal((await call('POST', '/series', { name: '  ' })).status, 400);
 });
 
+test('สิทธิ์ของเรื่อง: ค่าเริ่มต้น = ส่วนตัว · ตั้ง/แก้ได้ · ค่าผิด = 400 (เฟส 3.7)', async () => {
+  const { data: plain } = await call('POST', '/series', { name: 'Rights Default' });
+  assert.equal(plain.rights, 'private');
+  const { data: own } = await call('POST', '/series', { name: 'Rights Own', rights: 'own' });
+  assert.equal(own.rights, 'own');
+  assert.equal((await call('POST', '/series', { name: 'Rights Bad', rights: 'stolen' })).status, 400);
+
+  const updated = await call('PUT', `/series/${plain.id}`, { rights: 'licensed' });
+  assert.equal(updated.data.rights, 'licensed');
+  // แก้ช่องอื่นโดยไม่ส่ง rights → ค่าเดิมคงอยู่
+  const renamed = await call('PUT', `/series/${plain.id}`, { name: 'Rights Renamed' });
+  assert.equal(renamed.data.rights, 'licensed');
+  assert.equal((await call('PUT', `/series/${plain.id}`, { rights: 'x' })).status, 400);
+});
+
 test('เพิ่ม/นำเข้า/แก้/ลบศัพท์', async () => {
   const { data: series } = await call('POST', '/series', { name: 'Test Series' });
 

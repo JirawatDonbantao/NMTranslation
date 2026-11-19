@@ -179,6 +179,7 @@ function SeriesPage({ seriesId, mode, route }) {
           styleNote: editing.styleNote,
           synopsis: editing.synopsis,
           modelPref: editing.modelPref ?? '',
+          rights: editing.rights ?? 'private',
         },
       })
       const withCover = await saveCoverChange(seriesId, editing.cover)
@@ -252,6 +253,7 @@ function SeriesPage({ seriesId, mode, route }) {
                       styleNote: series.styleNote ?? '',
                       synopsis: series.synopsis ?? '',
                       modelPref: series.modelPref ?? '',
+                      rights: series.rights ?? 'private',
                     })
                   }
                 />

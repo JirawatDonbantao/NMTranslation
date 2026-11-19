@@ -1,5 +1,6 @@
 const express = require('express');
 const { MODELS } = require('../config/models');
+const { isRights } = require('../config/rights');
 const repo = require('../db/glossaryRepo');
 const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
 
@@ -67,6 +68,13 @@ function validateModelPref(value) {
   return { modelPref: value };
 }
 
+// สิทธิ์ของเรื่อง: undefined = ไม่แก้ · ค่าใน config/rights.js
+function validateRights(value) {
+  if (value === undefined) return {};
+  if (!isRights(value)) return { error: 'สิทธิ์ของเรื่องไม่ถูกต้อง' };
+  return { rights: value };
+}
+
 // ---------- เรื่อง ----------
 router.get('/series', (req, res) => res.json(repo.listSeries()));
 
@@ -86,7 +94,11 @@ router.post('/series', (req, res) => {
   try {
     const { modelPref, error: modelError } = validateModelPref(req.body?.modelPref);
     if (modelError) return res.status(400).json({ error: modelError });
-    return res.status(201).json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? [], synopsis ?? '', modelPref ?? ''));
+    const { rights, error: rightsError } = validateRights(req.body?.rights);
+    if (rightsError) return res.status(400).json({ error: rightsError });
+    return res
+      .status(201)
+      .json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? [], synopsis ?? '', modelPref ?? '', rights ?? 'private'));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
@@ -104,8 +116,10 @@ router.put('/series/:id', (req, res) => {
   if (synopsisError) return res.status(400).json({ error: synopsisError });
   const { modelPref, error: modelError } = validateModelPref(req.body?.modelPref);
   if (modelError) return res.status(400).json({ error: modelError });
+  const { rights, error: rightsError } = validateRights(req.body?.rights);
+  if (rightsError) return res.status(400).json({ error: rightsError });
   try {
-    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres, synopsis, modelPref }));
+    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres, synopsis, modelPref, rights }));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;

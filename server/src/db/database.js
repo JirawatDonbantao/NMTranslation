@@ -197,6 +197,8 @@ if (!chapterColumns.includes('partial_skipped')) db.exec("ALTER TABLE chapters A
 if (!chapterColumns.includes('refine_json')) db.exec('ALTER TABLE chapters ADD COLUMN refine_json TEXT');
 // เฟส 3 ก้อน D: โมเดลประจำเรื่อง ('' = อัตโนมัติ)
 if (!seriesColumns.includes('model_pref')) db.exec("ALTER TABLE series ADD COLUMN model_pref TEXT NOT NULL DEFAULT ''");
+// เฟส 3.7: สิทธิ์ของเรื่อง (config/rights.js) · เรื่องเดิมทั้งหมด = ส่วนตัว
+if (!seriesColumns.includes('rights')) db.exec("ALTER TABLE series ADD COLUMN rights TEXT NOT NULL DEFAULT 'private'");
 
 // server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า (ตอนที่อยู่ในคิว = กลับเข้าคิว)
 db.exec(`
