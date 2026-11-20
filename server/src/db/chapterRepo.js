@@ -169,10 +169,33 @@ const addChaptersTx = db.transaction((seriesId, chapters) => {
     seen.add(chapter.hash);
     const info = insertStatement.run(seriesId, position, chapter.number ?? null, chapter.title, chapter.text, chapter.hash, Date.now());
     position += 1;
-    added.push(toListItem(db.prepare(`SELECT ${LIST_COLUMNS} FROM chapters WHERE id = ?`).get(info.lastInsertRowid)));
+    added.push(info.lastInsertRowid);
   }
-  return { added, duplicates };
+  if (added.length) sortByNumber(seriesId);
+  const rows = added.map((id) => toListItem(db.prepare(`SELECT ${LIST_COLUMNS} FROM chapters WHERE id = ?`).get(id)));
+  return { added: rows, duplicates };
 });
+
+// เรียงตอนตามเลขบท (เพิ่มบท 62 ก่อนแล้วค่อยเพิ่มบท 17 → 17 ขึ้นก่อน)
+// ตอนที่ไม่มีเลขบทอยู่ต่อจากตอนที่มีเลขที่อยู่ก่อนหน้ามันเดิม · เรียงแบบคงลำดับเดิมเมื่อเลขเท่ากัน
+function sortByNumber(seriesId) {
+  const rows = db.prepare('SELECT id, position, number FROM chapters WHERE series_id = ? ORDER BY position, id').all(seriesId);
+  let lastKey = -Infinity;
+  const keyed = rows.map((row, index) => {
+    if (row.number != null) lastKey = row.number;
+    return { ...row, key: row.number ?? lastKey, index };
+  });
+  keyed.sort((a, b) => a.key - b.key || a.index - b.index);
+  const update = db.prepare('UPDATE chapters SET position = ? WHERE id = ?');
+  let changed = 0;
+  keyed.forEach((row, i) => {
+    if (row.position !== i + 1) {
+      update.run(i + 1, row.id);
+      changed += 1;
+    }
+  });
+  return changed;
+}
 
 function addChapters(seriesId, chapters) {
   return addChaptersTx(seriesId, chapters);
@@ -430,6 +453,7 @@ module.exports = {
   listNumbers,
   startManual,
   addChapters,
+  sortByNumber,
   ensureChapter,
   updateChapter,
   setStatus,

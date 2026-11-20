@@ -572,3 +572,14 @@ test('คำต้องห้าม: ตั้งในศัพท์ · อ�
   const wagon = (await call('GET', `/series/${series.id}/glossary`)).data.find((e) => e.source === 'wagon');
   assert.equal(wagon.avoid, 'รถม้า, วากอน');
 });
+
+test('เพิ่มตอนข้ามลำดับ: บท 62 ก่อน แล้วบท 17 → เรียงตามเลขบท', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Order Story' });
+  const path = `/series/${series.id}/chapters`;
+  await call('POST', path, { items: [{ text: 'Chapter 1: A\n\nOne.' }] });
+  await call('POST', path, { items: [{ text: 'Chapter 62: Hide and Seek\n\nLate.' }] });
+  const added = await call('POST', path, { items: [{ text: 'Chapter 17: Three Simple Words\n\nMiddle.' }] });
+  assert.equal(added.data.added[0].position, 2);
+  const list = (await call('GET', path)).data;
+  assert.deepEqual(list.map((c) => c.number), [1, 17, 62]);
+});
