@@ -21,7 +21,7 @@ import { API_BASE, apiRequest } from '../api'
 import QueuePanel from '../components/QueuePanel'
 import SeriesForm from '../components/SeriesForm'
 import { Button, ChapterStatus, Cover, IconButton, Notice, Spinner } from '../components/ui'
-import { navigate } from '../lib/router'
+import { navigate, readPath } from '../lib/router'
 import { timeTH } from '../lib/quota'
 import { useQueue } from '../lib/useQueue'
 import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
@@ -293,7 +293,7 @@ function SeriesPage({ seriesId, mode, route }) {
       )}
 
       {resume && (
-        <Button variant="brand" size="lg" icon={BookOpen} className="w-full sm:w-auto" onClick={() => navigate(`/read/${resume.id}`)}>
+        <Button variant="brand" size="lg" icon={BookOpen} className="w-full sm:w-auto" onClick={() => navigate(readPath(resume))}>
           <span className="truncate">
             {series.lastRead?.chapterId === resume.id ? 'อ่านต่อ' : 'เริ่มอ่าน'}: {resume.titleTh ?? resume.title}
           </span>
@@ -473,7 +473,7 @@ function SeriesPage({ seriesId, mode, route }) {
               return (
                 <li key={chapter.id} className="flex items-center gap-2 px-3 py-1">
                   <a
-                    href={chapter.hasTranslation ? `#/read/${chapter.id}` : undefined}
+                    href={chapter.hasTranslation ? `#${readPath(chapter)}` : undefined}
                     aria-disabled={!chapter.hasTranslation}
                     className={`flex min-h-12 min-w-0 flex-1 items-center gap-3 ${chapter.hasTranslation ? 'hover:text-brand' : 'cursor-default'}`}
                   >

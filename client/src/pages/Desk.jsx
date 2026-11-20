@@ -14,7 +14,7 @@ import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
 import { flagLabel } from '../lib/flags'
-import { navigate } from '../lib/router'
+import { navigate, readPath } from '../lib/router'
 
 const COLUMN = 'lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto'
 
@@ -282,7 +282,7 @@ function Desk({ seriesId, route }) {
                 แก้ชื่อ
               </Button>
               {chapter.hasTranslation && (
-                <Button size="sm" icon={BookOpen} onClick={() => navigate(`/read/${chapter.id}`)}>
+                <Button size="sm" icon={BookOpen} onClick={() => navigate(readPath(chapter))}>
                   ห้องอ่าน
                 </Button>
               )}

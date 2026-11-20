@@ -7,7 +7,7 @@ import { Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
-import { navigate } from '../lib/router'
+import { navigate, readPath } from '../lib/router'
 import { useReaderSettings } from '../lib/prefs'
 
 const WIDTH = { narrow: 'md:max-w-[580px]', medium: 'md:max-w-[680px]', wide: 'md:max-w-[780px]' }
@@ -357,7 +357,7 @@ function Reader({ chapterId, mode }) {
             <button
               type="button"
               disabled={!neighbours.prev}
-              onClick={() => navigate(`/read/${neighbours.prev.id}`)}
+              onClick={() => navigate(readPath(neighbours.prev))}
               className="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md border border-border bg-surface text-base disabled:cursor-default disabled:opacity-40"
             >
               <ChevronLeft size={18} aria-hidden="true" /> ตอนก่อน
@@ -365,7 +365,7 @@ function Reader({ chapterId, mode }) {
             <button
               type="button"
               disabled={!neighbours.next}
-              onClick={() => navigate(`/read/${neighbours.next.id}`)}
+              onClick={() => navigate(readPath(neighbours.next))}
               className="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md bg-brand text-base text-bg disabled:cursor-default disabled:opacity-40"
             >
               ตอนถัดไป <ChevronRight size={18} aria-hidden="true" />
@@ -384,3 +384,34 @@ function Reader({ chapterId, mode }) {
 }
 
 export default Reader
+
+// เปิดห้องอ่านจากเลขบท (#/s/2/ch/19) → หา id ของบทนั้นในเรื่อง แล้วแสดงห้องอ่านตามปกติ
+export function ReaderByNumber({ seriesId, number, mode }) {
+  const [chapterId, setChapterId] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    apiRequest(`/series/${seriesId}/chapters`)
+      .then((list) => {
+        if (cancelled) return
+        const found = list.find((c) => c.number === number)
+        if (found) setChapterId(found.id)
+        else setError(`ไม่พบบทที่ ${number} ในเรื่องนี้`)
+      })
+      .catch((err) => !cancelled && setError(err.message))
+    return () => {
+      cancelled = true
+    }
+  }, [seriesId, number])
+
+  if (chapterId) return <Reader key={chapterId} chapterId={chapterId} mode={mode} />
+  return (
+    <div className="mx-auto max-w-md py-16 text-center">
+      {error ? (
+        <Notice type="error">{error}</Notice>
+      ) : (
+        <Spinner />
+      )}
+    </div>
+  )
+}

@@ -3,7 +3,7 @@ import { AlertTriangle, BookOpen, ChevronRight, Flag, Languages, Layers, Plus, S
 import { apiRequest } from '../api'
 import { Button, Cover, Notice, Spinner } from '../components/ui'
 import { ICON } from '../lib/styles'
-import { navigate } from '../lib/router'
+import { navigate, readPath } from '../lib/router'
 import { useMode } from '../lib/prefs'
 
 // 01 ห้องสมุด: อ่านต่อจากที่ค้าง + รายชื่อเรื่อง (นักแปล: + เพิ่มเรื่อง + งานค้าง)
@@ -65,7 +65,7 @@ function Library({ mode }) {
             size="lg"
             icon={BookOpen}
             className="mt-4 w-full sm:w-auto"
-            onClick={() => navigate(`/read/${continuing.lastRead.chapterId}`)}
+            onClick={() => navigate(readPath(continuing.lastRead))}
           >
             อ่านต่อทันที
           </Button>

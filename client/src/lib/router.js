@@ -9,8 +9,15 @@ const ROUTES = [
   ['glossary', /^\/s\/(\d+)\/glossary$/],
   ['desk', /^\/s\/(\d+)\/desk$/],
   ['reader', /^\/read\/(\d+)$/],
+  ['readerByNumber', /^\/s\/(\d+)\/ch\/(\d+)$/],
   ['translate', /^\/translate$/],
 ]
+
+// ลิงก์ห้องอ่านใช้เลขบท (#/s/2/ch/19) ให้ตรงกับชื่อบท · ตอนไม่มีเลขบทใช้ id แบบเดิม (#/read/21)
+export function readPath(chapter) {
+  if (chapter?.seriesId && chapter.number != null) return `/s/${chapter.seriesId}/ch/${chapter.number}`
+  return `/read/${chapter?.id ?? chapter?.chapterId}`
+}
 
 const subscribe = (callback) => {
   window.addEventListener('hashchange', callback)
@@ -22,7 +29,14 @@ export function parseRoute(hash) {
   const [path, query = ''] = hash.replace(/^#/, '').split('?')
   for (const [name, pattern] of ROUTES) {
     const match = path.match(pattern)
-    if (match) return { name, id: match[1] ? Number(match[1]) : null, query: new URLSearchParams(query) }
+    if (match) {
+      return {
+        name,
+        id: match[1] ? Number(match[1]) : null,
+        sub: match[2] ? Number(match[2]) : null,
+        query: new URLSearchParams(query),
+      }
+    }
   }
   return { name: 'notFound', id: null, query: new URLSearchParams() }
 }

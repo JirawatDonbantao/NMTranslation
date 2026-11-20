@@ -8,7 +8,7 @@ import Library from './pages/Library'
 import SeriesPage from './pages/SeriesPage'
 import NewSeries from './pages/NewSeries'
 import AddChapters from './pages/AddChapters'
-import Reader from './pages/Reader'
+import Reader, { ReaderByNumber } from './pages/Reader'
 import GlossaryPage from './pages/GlossaryPage'
 import TranslatePage from './pages/TranslatePage'
 import Desk from './pages/Desk'
@@ -23,17 +23,21 @@ function App() {
   const [reader] = useReaderSettings()
 
   // ห้องอ่านใช้ธีมการอ่าน (มีกระดาษ) หน้าอื่นใช้ธีมแอป (สว่าง/กลางคืน)
-  const theme = route.name === 'reader' ? reader.theme : appTheme
+  const inReader = route.name === 'reader' || route.name === 'readerByNumber'
+  const theme = inReader ? reader.theme : appTheme
   useEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
 
   // เปลี่ยนหน้า → เลื่อนขึ้นบนสุด (ห้องอ่านจัดการตำแหน่งเอง)
   useEffect(() => {
-    if (route.name !== 'reader') window.scrollTo(0, 0)
-  }, [route.name, route.id])
+    if (!inReader) window.scrollTo(0, 0)
+  }, [inReader, route.name, route.id])
 
   if (route.name === 'reader') return <Reader key={route.id} chapterId={route.id} mode={mode} />
+  if (route.name === 'readerByNumber') {
+    return <ReaderByNumber key={`${route.id}/${route.sub}`} seriesId={route.id} number={route.sub} mode={mode} />
+  }
 
   let page
   if (TRANSLATOR_ONLY.has(route.name) && mode !== 'translator') {
