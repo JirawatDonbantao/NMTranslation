@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { buildGlossaryBlock } = require('./glossary');
 const {
   TERMS_INSTRUCTION,
+  profileWantedInstruction,
   SUMMARY_INSTRUCTION,
   STYLE_INSTRUCTION,
   PREVIOUS_SUMMARY_LABEL,
@@ -65,6 +66,7 @@ function buildSystemInstruction(
     styleNote = '',
     genres = [],
     collectTerms = false,
+    profileWanted = [], // เฟส 3.10 E: ตัวละครที่อยากให้เสนอข้อมูล (ว่าง = prompt ไม่มีบรรทัดนี้)
     previousSummary = '',
     summaryParts = 0,
     collectStyle = false,
@@ -77,6 +79,7 @@ function buildSystemInstruction(
   if (previousSummary.trim()) parts.push(`${PREVIOUS_SUMMARY_LABEL}\n${previousSummary.trim()}`);
   if (continuationOf.trim()) parts.push(`${CONTINUATION_LABEL}\n${continuationOf.trim()}`);
   if (collectTerms) parts.push(TERMS_INSTRUCTION);
+  if (collectTerms && profileWanted.length) parts.push(profileWantedInstruction(profileWanted));
   if (summaryParts === 1) parts.push(continuationOf.trim() ? `${SUMMARY_INSTRUCTION} ${CONTINUATION_SUMMARY_NOTE}` : SUMMARY_INSTRUCTION);
   else if (summaryParts > 1) parts.push(batchSummaryInstruction(summaryParts));
   if (collectStyle) parts.push(STYLE_INSTRUCTION);

@@ -7,7 +7,9 @@ const gemini = require('./geminiTranslate');
 const glossaryRepo = require('../db/glossaryRepo');
 const chapterRepo = require('../db/chapterRepo');
 const { matchEntries } = require('./glossary');
-const { createTermsSplitter, parseTermsJson, validateNewTerms } = require('./termExtraction');
+const { createTermsSplitter } = require('./termExtraction');
+const { collectTerms } = require('./termCollector');
+const { wantedProfiles } = require('./characterProfile');
 const { buildResult, wantsStyleSuggestion, saveStyleSuggestion } = require('./translationService');
 
 const PART_MARKER = (n) => `<<<NMT_PART ${n}>>>`;
@@ -55,6 +57,7 @@ async function translateBatch(chapters, series, signal) {
       styleNote: series.styleNote ?? '',
       genres: series.genres ?? [],
       collectTerms: true,
+      profileWanted: wantedProfiles(glossaryEntries),
       // สรุปของตอนก่อนตอนแรกในรวด (ตอนอื่นในรวดอยู่ในคำขอเดียวกันอยู่แล้ว)
       previousSummary: chapters[0].id ? chapterRepo.previousSummaryFor(chapters[0].id) : '',
       summaryParts: chapters.length,
@@ -101,13 +104,13 @@ async function translateBatch(chapters, series, signal) {
   const passed = results.filter((r) => r.ok);
   let newTerms = [];
   if (passed.length) {
-    const candidates = validateNewTerms(parseTermsJson(termsRaw), {
+    ({ newTerms } = collectTerms({
+      series,
+      termsRaw,
+      allEntries,
       sourceText: chapters.filter((c) => passed.some((r) => r.id === c.id)).map((c) => c.sourceText).join('\n\n'),
       translation: passed.map((r) => r.result.translation).join('\n\n'),
-      existingSources: allEntries.map((e) => e.source),
-      rejectedSources: glossaryRepo.listRejected(series.id),
-    });
-    newTerms = glossaryRepo.addAutoEntries(series.id, candidates);
+    }));
   }
   if (collectStyle && passed.length) saveStyleSuggestion(series, style);
   console.log(`📦 แปลรวดผ่าน ${passed.length}/${chapters.length} ตอน · ศัพท์ใหม่ ${newTerms.length} คำ`);

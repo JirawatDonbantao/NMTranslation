@@ -5,7 +5,9 @@ const { MODELS } = require('../config/models');
 const { getCached, saveTranslation } = require('../db/translationMemory');
 const glossaryRepo = require('../db/glossaryRepo');
 const { matchEntries, findMissingTerms, findAvoidHits } = require('./glossary');
-const { createTermsSplitter, parseTermsJson, validateNewTerms } = require('./termExtraction');
+const { createTermsSplitter } = require('./termExtraction');
+const { collectTerms } = require('./termCollector');
+const { wantedProfiles } = require('./characterProfile');
 const { postprocessTranslation } = require('../utils/postprocess');
 const { findStyleHits } = require('../utils/styleCheck');
 const { splitParagraphs } = require('../utils/paragraphs');
@@ -45,6 +47,7 @@ function buildContext({ text, profile, series, previousSummary = '', continuatio
     styleNote: series?.styleNote ?? '',
     genres: series?.genres ?? [],
     collectTerms: Boolean(series), // จดศัพท์อัตโนมัติเฉพาะตอนเลือกเรื่อง
+    profileWanted: series ? wantedProfiles(glossaryEntries) : [],
     previousSummary: series ? previousSummary : '',
     summaryParts: series && wantSummary ? 1 : 0,
     collectStyle,
@@ -226,6 +229,7 @@ async function translateChapter(input, onChunk, signal, onEvent) {
   let summary = '';
   let styleSuggestion = null;
   const newTerms = [];
+  let profilesSuggested = 0; // เฟส 3.10 E: ตัวละครเดิมที่ AI เสนอข้อมูลให้
   const glossaryUsed = new Map();
   if (parts.length > 1) console.log(`✂️ บทยาว ${text.length} ตัว แบ่งแปล ${parts.length} ส่วน`);
 
@@ -317,13 +321,9 @@ async function translateChapter(input, onChunk, signal, onEvent) {
     if (series) {
       if (isLast) summary = finished.summary;
       if (context.collectStyle) styleSuggestion = saveStyleSuggestion(series, finished.style);
-      const candidates = validateNewTerms(parseTermsJson(finished.termsRaw), {
-        sourceText: segment,
-        translation: finished.translation,
-        existingSources: context.allEntries.map((e) => e.source),
-        rejectedSources: glossaryRepo.listRejected(series.id),
-      });
-      newTerms.push(...glossaryRepo.addAutoEntries(series.id, candidates));
+      const collected = collectTerms({ series, termsRaw: finished.termsRaw, sourceText: segment, translation: finished.translation, allEntries: context.allEntries });
+      newTerms.push(...collected.newTerms);
+      profilesSuggested += collected.suggested;
       if (finished.termsRaw === null) console.log('ℹ️ Gemini ไม่ได้ส่งรายการศัพท์มา');
     }
     doneText = joinParts(doneText, restoreMissingHeading(finished.translation, headingSource), paragraphs, start);
@@ -356,7 +356,7 @@ async function translateChapter(input, onChunk, signal, onEvent) {
   }
   // พอจดศัพท์ใหม่แล้ว Glossary เปลี่ยน → คีย์แคชของการแปลบทเดิมรอบหน้าจะเปลี่ยนตาม
   // บันทึกคำแปลนี้ไว้ใต้คีย์ใหม่ด้วย (คำแปลนี้ใช้ศัพท์ชุดนั้นอยู่แล้ว) กันการเสียโควตาแปลบทเดิมซ้ำ
-  if (result.newTerms.length) {
+  if (result.newTerms.length || profilesSuggested) {
     saveTranslation(text, profile, buildContext(input).contextHash, result.translation, usedModel?.id);
   }
   return result;

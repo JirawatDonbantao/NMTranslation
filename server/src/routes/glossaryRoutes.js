@@ -1,7 +1,7 @@
 const express = require('express');
 const { MODELS } = require('../config/models');
 const { isRights } = require('../config/rights');
-const { normalizeProfile, serializeProfile } = require('../services/characterProfile');
+const { normalizeProfile, serializeProfile, applySuggestion } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
 const { listCharacters } = require('../services/characterIndex');
 const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
@@ -242,6 +242,19 @@ router.put('/glossary/:entryId', (req, res) => {
     if (isUniqueError(err)) return res.status(409).json({ error: 'มีคำต้นฉบับนี้ในเรื่องนี้แล้ว' });
     throw err;
   }
+});
+
+// เฟส 3.10 E: ข้อมูลตัวละครที่ AI เสนอ · POST accept = เติมเฉพาะช่องว่าง · DELETE = ทิ้ง (ไม่เสนอตัวนี้อีก)
+router.post('/glossary/:entryId/profile-suggestion/accept', (req, res) => {
+  const entry = repo.getEntry(toId(req.params.entryId));
+  if (!entry?.profile?.suggested) return res.status(404).json({ error: 'ไม่มีข้อเสนอของตัวละครนี้' });
+  return res.json(repo.setProfile(entry.id, applySuggestion(entry.profile)));
+});
+
+router.delete('/glossary/:entryId/profile-suggestion', (req, res) => {
+  const entry = repo.getEntry(toId(req.params.entryId));
+  if (!entry?.profile?.suggested) return res.status(404).json({ error: 'ไม่มีข้อเสนอของตัวละครนี้' });
+  return res.json(repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, suggested: null, noSuggest: true })));
 });
 
 router.delete('/glossary/:entryId', (req, res) => {

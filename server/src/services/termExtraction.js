@@ -13,8 +13,13 @@ const TERMS_INSTRUCTION = [
   'Never list ordinary dictionary words (e.g. monster, coffee, police) unless the story uses them as a special named term.',
   'Each element: {"source": "exact spelling as in the source text", "target": "the exact Thai you used in your translation",',
   '"kind": "character" | "place" | "skill" | "item" | "term", "note": "Thai note; for characters: gender, role, and how they speak"}.',
+  'For characters only, also add "profile": {"gender": "male" | "female", "world": "modern" | "ancient" (the world the character comes from), "role": "short Thai role", "self": "Thai pronoun the character uses for self", "others": "Thai pronouns used for others, separated by /"}. Fill a field only if this chapter clearly shows it, and give only pronouns you actually wrote in the translation; omit the rest.',
   'If there is nothing new, output []. The translation itself must not mention this list.',
 ].join(' ');
+
+// เฟส 3.10 E: ตัวละครที่รู้จักแล้วแต่ยังไม่มีสรรพนาม → ให้ AI เสนอ (ส่งมาใน JSON เดียวกัน)
+const profileWantedInstruction = (names) =>
+  `These characters are already in the glossary but have no voice data yet: ${names.join(', ')}. For each one who speaks or thinks in this chapter, also add an element {"source": "exact name as listed", "kind": "character", "profile": {...}} to the same JSON array, following the same profile rules.`;
 
 // ---------- ส่วนท้ายคำตอบ (เฟส 3): สรุปตอน + โน้ตสไตล์ที่เสนอ ----------
 // คำตอบหนึ่งครั้ง = คำแปล → <<<NMT_TERMS>>> JSON → <<<NMT_SUMMARY>>> สรุป → (<<<NMT_STYLE>>> โน้ตสไตล์)
@@ -175,7 +180,7 @@ function splitHeading(sourceText) {
 }
 
 // rejectedSources = คำที่ผู้ใช้เคยลบทิ้ง (ไม่จดซ้ำอีก)
-function validateNewTerms(candidates, { sourceText, translation, existingSources = [], rejectedSources = [] }) {
+function validateNewTerms(candidates, { sourceText, translation, existingSources = [], rejectedSources = [], requireTarget = true }) {
   const seen = new Set([...existingSources, ...rejectedSources].map((s) => s.toLowerCase()));
   const { body } = splitHeading(sourceText);
   const result = [];
@@ -197,7 +202,7 @@ function validateNewTerms(candidates, { sourceText, translation, existingSources
     const sourceFound = latin
       ? new RegExp(`\\b${escapeRegex(source)}`, 'i').test(body)
       : body.includes(source);
-    if (!sourceFound || !translation.includes(target)) continue;
+    if (!sourceFound || (requireTarget && !translation.includes(target))) continue;
 
     // คำเดี่ยวที่โผล่ในต้นฉบับแบบตัวพิมพ์เล็กด้วย = คำธรรมดา (เช่น "Trial" กับ "trial") ไม่ใช่ชื่อเฉพาะ
     // ยกเว้นชื่อตัวละคร เพราะชื่อคนหลายชื่อเป็นคำธรรมดาด้วย (Rain / rain)
@@ -214,6 +219,7 @@ function validateNewTerms(candidates, { sourceText, translation, existingSources
 module.exports = {
   TERMS_MARKER,
   TERMS_INSTRUCTION,
+  profileWantedInstruction,
   SUMMARY_MARKER,
   STYLE_MARKER,
   SUMMARY_INSTRUCTION,

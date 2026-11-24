@@ -31,9 +31,50 @@ function normalizeProfile(input) {
   // เฟส 3.10 A: ชื่อเรียกอื่น (Sunless = Sunny) เก็บในช่องเดิม ไม่เพิ่มคอลัมน์ · ไม่มี = ไม่มีคีย์นี้ (ข้อมูลเดิมหน้าตาเหมือนเดิม)
   const aliases = normalizeAliases(input.aliases);
   if (aliases.length) profile.aliases = aliases;
+  // เฟส 3.10 E: ข้อเสนอจาก AI รอผู้ใช้กดใช้/ทิ้ง (ไม่เข้า prompt) · noSuggest = ผู้ใช้ทิ้งแล้ว ไม่ต้องเสนออีก
+  const suggested = normalizeSuggestion(input.suggested);
+  if (suggested) profile.suggested = suggested;
+  if (input.noSuggest === true) profile.noSuggest = true;
   const empty =
-    !profile.gender && !profile.world && !profile.role && !profile.self && !profile.others && !profile.special.length && profile.firstChapter === null && !aliases.length;
+    !profile.gender && !profile.world && !profile.role && !profile.self && !profile.others && !profile.special.length && profile.firstChapter === null &&
+    !aliases.length && !suggested && !profile.noSuggest;
   return empty ? null : profile;
+}
+
+const SUGGEST_FIELDS = ['gender', 'world', 'role', 'self', 'others'];
+
+// ข้อเสนอจาก AI: เฉพาะช่องที่รู้จักและมีค่า · ไม่มีเลย = null
+function normalizeSuggestion(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const out = {
+    gender: GENDERS.includes(input.gender) ? input.gender : '',
+    world: WORLDS.includes(input.world) ? input.world : '',
+    role: text(input.role, 80),
+    self: text(input.self, 40),
+    others: text(input.others, 60),
+  };
+  const filled = Object.entries(out).filter(([, value]) => value);
+  return filled.length ? Object.fromEntries(filled) : null;
+}
+
+// ช่องที่ตัวละครยังไม่มีข้อมูล
+const missingFields = (profile) => SUGGEST_FIELDS.filter((key) => !profile?.[key]);
+
+// กดใช้ข้อเสนอ: เติมเฉพาะช่องว่าง ช่องที่ผู้ใช้กรอกไว้ไม่ถูกทับ
+function applySuggestion(profile) {
+  const { suggested, ...rest } = profile;
+  const filled = { ...rest };
+  for (const key of missingFields(rest)) if (suggested?.[key]) filled[key] = suggested[key];
+  return normalizeProfile(filled);
+}
+
+// ตัวละครในบทที่ยังไม่มีสรรพนาม (และยังไม่มีข้อเสนอค้าง/ผู้ใช้ไม่ได้ปิด) → ขอให้ AI เสนอ · จำกัดไม่ให้ prompt ยาว
+const MAX_WANTED = 8;
+function wantedProfiles(entries) {
+  return entries
+    .filter((e) => e.kind === 'character' && !e.viaAlias && !e.profile?.self && !e.profile?.others && !e.profile?.suggested && !e.profile?.noSuggest)
+    .map((e) => e.source)
+    .slice(0, MAX_WANTED);
 }
 
 function normalizeAliases(input) {
@@ -70,4 +111,4 @@ function profilePromptLine(entry) {
   return `- ${entry.target} (${entry.source}${also}): ${[...facts, ...speech].join(' · ')}`;
 }
 
-module.exports = { GENDERS, WORLDS, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };
+module.exports = { GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };

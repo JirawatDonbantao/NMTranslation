@@ -89,3 +89,89 @@ test('A+B: ผูกชื่อเรียกอื่น → นับบท�
   assert.equal((await put(hero.id, { aliases: ['Sunny'] })).status, 400, 'ตัวที่มีชื่อเรียกอื่นอยู่ ผูกซ้อนไม่ได้');
   assert.equal((await call('GET', '/series/9999/characters')).status, 404);
 });
+
+// ---------- E: ระบบกรอกให้เอง · F: หาศัพท์ตอนแปลเอง ----------
+const gemini = require('../src/services/geminiTranslate');
+const glossaryRepo = require('../src/db/glossaryRepo');
+const { collectTerms } = require('../src/services/termCollector');
+const { wantedProfiles } = require('../src/services/characterProfile');
+
+async function seriesWith(name, entries) {
+  const { data: series } = await call('POST', '/series', { name });
+  for (const e of entries) await call('POST', `/series/${series.id}/glossary`, { kind: 'character', ...e });
+  return glossaryRepo.getSeries(series.id);
+}
+
+test('E: ตัวละครใหม่/เดิมได้ข้อเสนอ ยังไม่เข้า prompt · สรรพนามที่ไม่มีในคำแปลถูกตัด · กดใช้เติมเฉพาะช่องว่าง · กดทิ้งไม่เสนออีก', async () => {
+  const series = await seriesWith('Suggest', [{ source: 'Nephis', target: 'เนฟิส' }, { source: 'Cassie', target: 'แคสซี่' }, { source: 'Jet', target: 'เจ็ท' }]);
+  const find = (source) => glossaryRepo.listEntries(series.id).find((e) => e.source === source);
+  await call('PUT', `/glossary/${find('Cassie').id}`, { profile: { self: 'หนู' } });
+  const allEntries = glossaryRepo.listEntries(series.id);
+  assert.deepEqual(wantedProfiles(allEntries), ['Jet', 'Nephis'], 'ขอเฉพาะตัวที่ยังไม่มีสรรพนาม');
+
+  const termsRaw = JSON.stringify([
+    { source: 'Effie', target: 'เอฟฟี่', kind: 'character', note: 'หญิง', profile: { gender: 'female', self: 'ฉัน', others: 'นาย/ท่าน', world: 'mars' } },
+    { source: 'Nephis', kind: 'character', profile: { gender: 'female', self: 'ฉัน' } },
+    { source: 'Cassie', kind: 'character', profile: { self: 'ฉัน', gender: 'female' } },
+    { source: 'Jet', kind: 'character', profile: { self: 'กระผม' } },
+  ]);
+  const result = collectTerms({ series, termsRaw, allEntries, sourceText: 'Effie met Nephis, Cassie and Jet.', translation: 'เอฟฟี่เจอเนฟิส แคสซี่ และเจ็ท “ฉันเห็นนายแล้ว”' });
+  assert.equal(result.newTerms.length, 1);
+  assert.equal(result.suggested, 2, 'Jet ตัดทิ้งเพราะ กระผม ไม่มีในคำแปล');
+  assert.deepEqual(find('Effie').profile.suggested, { gender: 'female', self: 'ฉัน', others: 'นาย' });
+  assert.equal(find('Effie').status, 'trial');
+  assert.ok(!buildGlossaryBlock(glossaryRepo.listEntries(series.id)).includes('calls self: ฉัน'), 'ข้อเสนอยังไม่เข้า prompt');
+  assert.deepEqual(find('Cassie').profile.suggested, { gender: 'female' }, 'ไม่เสนอทับช่องที่กรอกแล้ว');
+
+  const accepted = await call('POST', `/glossary/${find('Cassie').id}/profile-suggestion/accept`);
+  assert.deepEqual([accepted.data.profile.self, accepted.data.profile.gender, accepted.data.profile.suggested], ['หนู', 'female', undefined]);
+  const effie = await call('POST', `/glossary/${find('Effie').id}/profile-suggestion/accept`);
+  assert.equal(effie.data.status, 'trial', 'กดใช้ข้อมูลตัวละคร ไม่ได้ยืนยันคำแปลชื่อ');
+  assert.ok(buildGlossaryBlock(glossaryRepo.listEntries(series.id)).includes('calls self: ฉัน'));
+
+  const dropped = await call('DELETE', `/glossary/${find('Nephis').id}/profile-suggestion`);
+  assert.equal(dropped.data.profile.noSuggest, true);
+  collectTerms({ series, termsRaw, allEntries: glossaryRepo.listEntries(series.id), sourceText: 'Nephis', translation: 'ฉัน' });
+  assert.equal(find('Nephis').profile.suggested, undefined);
+  assert.equal((await call('POST', `/glossary/${find('Nephis').id}/profile-suggestion/accept`)).status, 404);
+  assert.deepEqual(wantedProfiles(glossaryRepo.listEntries(series.id)), ['Jet']);
+});
+
+test('E: prompt ขอข้อมูลเฉพาะเมื่อมีตัวละครที่ยังว่าง', () => {
+  const entry = { source: 'Jet', target: 'เจ็ท', kind: 'character', note: '', profile: null };
+  const build = (entries) => gemini.buildSystemInstruction('novel', { glossaryEntries: entries, collectTerms: true, profileWanted: wantedProfiles(entries) });
+  assert.match(build([entry]), /have no voice data yet: Jet\./);
+  assert.doesNotMatch(build([SUNNY]), /have no voice data yet/);
+});
+
+test('F: หาศัพท์ในบทที่แปลเอง 1 คำขอ → ได้ศัพท์รอตรวจ ไม่แตะคำแปล · AI ตอบไม่เป็นรายการ = แจ้ง ไม่บันทึก', async (t) => {
+  const original = gemini.translateText;
+  t.after(() => { gemini.translateText = original; });
+  const series = await seriesWith('Find', []);
+  const { data: added } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: A\n\nEffie ran to Bright Castle.' }] });
+  const id = added.added[0].id;
+  await call('POST', `/chapters/${id}/manual`);
+  const before = (await call('GET', `/chapters/${id}`)).data.text;
+  let calls = 0;
+  let reply = '<<<NMT_TERMS>>>\n[{"source":"Effie","target":"เอฟฟี่","kind":"character","profile":{"gender":"female"}},{"source":"Bright Castle","target":"ปราสาทเจิดจ้า","kind":"place"},{"source":"Ghost","target":"ผี","kind":"term"}]';
+  gemini.translateText = async (text, _p, options) => {
+    calls += 1;
+    assert.match(text, /\[1\] SRC: Effie ran/);
+    assert.match(options.systemInstruction, /TERM FINDING TASK/);
+    return reply;
+  };
+  const find = async () => {
+    const r = await fetch(`${base}/chapters/${id}/terms/find`, { method: 'POST' });
+    const lines = (await r.text()).trim().split('\n').map((l) => JSON.parse(l));
+    return lines.at(-1);
+  };
+  const done = await find();
+  assert.equal(done.type, 'done', done.error);
+  assert.equal(calls, 1);
+  assert.deepEqual(done.newTerms.map((e) => [e.source, e.status]), [['Effie', 'trial'], ['Bright Castle', 'trial']]);
+  assert.equal(done.newTerms[0].profile.suggested.gender, 'female');
+  assert.equal((await call('GET', `/chapters/${id}`)).data.text, before, 'คำแปลไม่ถูกแตะ');
+  reply = 'ขอโทษค่ะ';
+  assert.equal((await find()).type, 'error');
+  assert.equal(glossaryRepo.listEntries(series.id).length, 2);
+});

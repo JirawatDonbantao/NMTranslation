@@ -17,6 +17,7 @@ const { MODELS } = require('../config/models');
 const { refineChapter } = require('../services/refine');
 const linkImport = require('../services/linkImport');
 const { suggestParagraph } = require('../services/paragraphSuggest');
+const { findChapterTerms } = require('../services/chapterTerms');
 
 const router = express.Router();
 
@@ -485,6 +486,18 @@ router.post('/chapters/:id/paragraphs/:index/suggest', (req, res) => {
   return streamNdjson(res, (send, signal) =>
     suggestParagraph({ chapter, series, index, untranslated, previousSummary: chapterRepo.previousSummaryFor(id), modelId, signal, onEvent: send })
   );
+});
+
+// เฟส 3.10 F: ให้ AI หาตัวละคร/ศัพท์ในบทนี้ (NDJSON: attempt → done { newTerms, suggested, model }) · +1 คำขอ · ไม่แตะคำแปล
+router.post('/chapters/:id/terms/find', (req, res) => {
+  const id = toId(req.params.id);
+  const chapter = id ? chapterRepo.getChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const series = seriesRepo.getSeries(chapter.seriesId);
+  const modelId = pickModel(req.query.model, series);
+  if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
+  const untranslated = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation).untranslated : [];
+  return streamNdjson(res, (send, signal) => findChapterTerms({ chapter, series, untranslated, modelId, signal, onEvent: send }));
 });
 
 const refining = new Set();

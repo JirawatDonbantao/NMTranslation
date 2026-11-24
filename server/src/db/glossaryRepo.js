@@ -1,5 +1,5 @@
 const db = require('./database');
-const { parseProfile } = require('../services/characterProfile');
+const { parseProfile, serializeProfile } = require('../services/characterProfile');
 
 // ---------- เรื่อง (series) ----------
 const parseGenres = (raw) => {
@@ -170,13 +170,13 @@ const upsertOne = (seriesId, entry) => {
 
 // ศัพท์ที่ระบบจดจากการแปล: เพิ่มเฉพาะคำใหม่ เริ่มเป็น "ทดลอง" ไม่เขียนทับคำที่มีอยู่แล้วเด็ดขาด
 const insertAutoStatement = db.prepare(
-  `INSERT OR IGNORE INTO glossary_entries (series_id, source, target, kind, note, origin, status)
-   VALUES (@seriesId, @source, @target, @kind, @note, 'auto', 'trial')`
+  `INSERT OR IGNORE INTO glossary_entries (series_id, source, target, kind, note, profile, origin, status)
+   VALUES (@seriesId, @source, @target, @kind, @note, @profile, 'auto', 'trial')`
 );
 const insertAutoMany = db.transaction((seriesId, entries) => {
   const saved = [];
   for (const entry of entries) {
-    const info = insertAutoStatement.run({ seriesId, ...entry });
+    const info = insertAutoStatement.run({ seriesId, profile: '', ...entry });
     if (info.changes > 0) saved.push(getEntry(info.lastInsertRowid));
   }
   return saved;
@@ -222,6 +222,12 @@ function updateEntry(id, { source, target, kind, note, avoid, profile }) {
   return getEntry(id);
 }
 
+// เฟส 3.10 E: ตั้งข้อมูลตัวละครอย่างเดียว ไม่เปลี่ยนสถานะ/ที่มาของศัพท์ (ข้อเสนอจาก AI และการกดใช้/ทิ้งข้อเสนอ)
+function setProfile(id, profile) {
+  db.prepare('UPDATE glossary_entries SET profile = ? WHERE id = ?').run(serializeProfile(profile), id);
+  return getEntry(id);
+}
+
 // ชั้นที่ 3: ลบ = ปฏิเสธ ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก
 const deleteAndReject = db.transaction((entry) => {
   db.prepare('DELETE FROM glossary_entries WHERE id = ?').run(entry.id);
@@ -255,5 +261,6 @@ module.exports = {
   confirmEntries,
   listRejected,
   updateEntry,
+  setProfile,
   deleteEntry,
 };
