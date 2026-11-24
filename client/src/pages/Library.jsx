@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, BookOpen, ChevronRight, Flag, Languages, Layers, Plus, Sparkles } from 'lucide-react'
+import { AlertTriangle, BookOpen, Flag, Languages, Layers, Plus, Sparkles } from 'lucide-react'
 import { apiRequest } from '../api'
 import { Button, Cover, Notice, Spinner } from '../components/ui'
-import { ICON } from '../lib/styles'
 import { navigate, readPath } from '../lib/router'
 import { useMode } from '../lib/prefs'
 
@@ -39,11 +38,11 @@ function Library({ mode }) {
   return (
     <div className="space-y-6">
       {continuing && (
-        <section aria-label="อ่านต่อจากที่ค้าง" className="rounded-xl border border-border bg-surface p-4 sm:p-5">
+        <section aria-label="อ่านต่อจากที่ค้าง" className="rounded-lg border border-border bg-surface p-4">
           <p className="mb-3 text-sm text-text-muted">อ่านต่อจากที่ค้าง</p>
-          <div className="flex items-center gap-4">
-            <Cover series={continuing} className="w-14 text-lg" />
-            <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-4">
+            <Cover series={continuing} className="w-16 text-lg" />
+            <div className="min-w-40 flex-1">
               <p className="truncate text-lg font-semibold">{continuing.name}</p>
               <p className="truncate text-sm text-text-muted">
                 {continuing.lastRead.title}
@@ -59,22 +58,22 @@ function Library({ mode }) {
                 <div className="h-full bg-brand" style={{ width: `${Math.round(continuing.lastRead.percent * 100)}%` }} />
               </div>
             </div>
-          </div>
-          <Button
+            <Button
             variant="brand"
             size="lg"
             icon={BookOpen}
-            className="mt-4 w-full sm:w-auto"
+            className="w-full sm:w-auto"
             onClick={() => navigate(readPath(continuing.lastRead))}
           >
             อ่านต่อทันที
           </Button>
+          </div>
         </section>
       )}
 
       {translator && (failed > 0 || trial > 0 || untranslated > 0 || flagged > 0) && (
-        <section aria-label="สิ่งที่ต้องดูแล" className="rounded-xl border border-translator/40 bg-translator-soft p-4">
-          <p className="mb-2 font-medium text-translator">สิ่งที่ต้องดูแลตอนนี้</p>
+        <section aria-label="สิ่งที่ต้องดูแล" className="rounded-lg border border-border bg-surface p-4">
+          <h2 className="mb-2 font-semibold">สิ่งที่ต้องดูแลตอนนี้</h2>
           <ul className="space-y-1 text-sm">
             {series
               .filter((s) => s.failedCount || s.warnCount || s.trialCount || s.flagCount || s.chapterCount - s.doneCount - s.failedCount > 0)
@@ -88,7 +87,7 @@ function Library({ mode }) {
                     <span className="font-medium">{s.name}</span>
                     {s.flagCount > 0 && (
                       <span className="inline-flex items-center gap-1">
-                        <Flag size={14} className="text-accent" aria-hidden="true" /> นักอ่านแจ้ง {s.flagCount} จุด
+                        <Flag size={14} aria-hidden="true" /> นักอ่านแจ้ง {s.flagCount} จุด
                       </span>
                     )}
                     {s.failedCount > 0 && (
@@ -102,7 +101,7 @@ function Library({ mode }) {
                       </span>
                     )}
                     {s.queuedCount > 0 && (
-                      <span className="inline-flex items-center gap-1 text-translator">
+                      <span className="inline-flex items-center gap-1 text-info">
                         <Layers size={14} aria-hidden="true" /> อยู่ในคิวแปล {s.queuedCount} ตอน
                       </span>
                     )}
@@ -147,29 +146,39 @@ function Library({ mode }) {
             )}
           </div>
         ) : (
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {visible.map((s) => (
-              <li key={s.id}>
-                <a
-                  href={`#/s/${s.id}`}
-                  className="flex min-h-20 items-center gap-3 rounded-lg border border-border bg-surface p-3 hover:bg-surface-2"
-                >
-                  <Cover series={s} className="w-12 text-base" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{s.name}</p>
-                    {s.genres.length > 0 && <p className="truncate text-xs text-text-muted">{s.genres.join(' · ')}</p>}
-                    <p className="mt-0.5 text-sm text-text-muted">
-                      {translator
-                        ? `แปลแล้ว ${s.doneCount}/${s.chapterCount} ตอน · ศัพท์ ${s.entryCount} คำ`
-                        : s.unreadCount > 0
-                          ? `ยังไม่อ่าน ${s.unreadCount} ตอน`
-                          : `อ่านครบ ${s.doneCount} ตอน`}
-                    </p>
-                  </div>
-                  <ChevronRight {...ICON} className="text-text-muted" aria-hidden="true" />
-                </a>
-              </li>
-            ))}
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {visible.map((s) => {
+              const total = translator ? s.chapterCount : s.doneCount
+              const done = translator ? s.doneCount : s.doneCount - s.unreadCount
+              const percent = total ? Math.round((done / total) * 100) : 0
+              const label = translator
+                ? total
+                  ? `แปลแล้ว ${done}/${total} ตอน`
+                  : 'ยังไม่มีตอน'
+                : done === total
+                  ? `อ่านครบ ${total} ตอน`
+                  : `อ่านแล้ว ${done}/${total} ตอน`
+              return (
+                <li key={s.id} className="min-w-0">
+                  <a href={`#/s/${s.id}`} className="group block rounded-lg">
+                    <Cover series={s} className="w-full text-4xl" />
+                    <p className="mt-2 line-clamp-2 font-medium group-hover:text-brand">{s.name}</p>
+                    <div
+                      role="progressbar"
+                      aria-label={translator ? 'แปลแล้ว' : 'อ่านแล้ว'}
+                      aria-valuenow={percent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2"
+                    >
+                      <div className="h-full bg-brand" style={{ width: `${percent}%` }} />
+                    </div>
+                    <p className="mt-1 text-sm text-text-muted">{label}</p>
+                    {s.lastRead && s.doneCount > 0 && <p className="line-clamp-1 text-xs text-text-muted">ค้าง: {s.lastRead.title}</p>}
+                  </a>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>

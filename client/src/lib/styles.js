@@ -2,7 +2,7 @@
 export const ICON = { size: 18, strokeWidth: 1.75 }
 
 export const inputClass =
-  'w-full rounded-md border border-control bg-surface px-3 py-2 text-text placeholder:text-text-muted focus:border-brand'
+  'min-h-11 w-full rounded-md border border-control bg-surface px-3 py-2 text-text placeholder:text-text-muted focus:border-brand'
 
 export const formatNumber = (n) => Number(n).toLocaleString('th-TH')
 

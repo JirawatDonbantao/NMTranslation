@@ -139,7 +139,7 @@ function AddChapters({ seriesId }) {
               setTab(key)
               setPreview(null)
             }}
-            className={`min-h-11 flex-1 cursor-pointer rounded-md text-sm ${tab === key ? 'bg-surface font-medium shadow-sm' : 'text-text-muted'}`}
+            className={`min-h-11 flex-1 cursor-pointer rounded-md text-sm ${tab === key ? 'bg-surface font-medium border border-control' : 'text-text-muted'}`}
           >
             {label}
           </button>

@@ -388,7 +388,7 @@ function Desk({ seriesId, route }) {
                       {progress.untranslated.length > 0 && (
                         <button
                           type="button"
-                          className="ml-2 cursor-pointer text-translator underline"
+                          className="ml-2 min-h-11 cursor-pointer text-translator underline"
                           onClick={() => {
                             setEditing(progress.untranslated[0])
                             jumpTo(progress.untranslated[0])
@@ -487,7 +487,7 @@ function Desk({ seriesId, route }) {
                               type="button"
                               onClick={() => setEditing(i)}
                               title="คลิกเพื่อแก้"
-                              className="w-full cursor-text rounded text-left font-reading"
+                              className="min-h-11 w-full cursor-text rounded text-left font-reading"
                               style={{ lineHeight: 1.7 }}
                             >
                               {untranslated.has(i) ? <span className="italic text-text-muted">— ยังไม่แปล คลิกเพื่อพิมพ์ —</span> : pair.translation}
@@ -547,7 +547,7 @@ function Desk({ seriesId, route }) {
                   ))}
                   {chapter.styleHits?.map((h) => (
                     <li key={`style:${h.word}`} className="flex gap-1 text-text-muted">
-                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-text" aria-hidden="true" />
                       <span>
                         สำนวนแปล “{h.word}” ×{h.count} · {h.hint}
                       </span>

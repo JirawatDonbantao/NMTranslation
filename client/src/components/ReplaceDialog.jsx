@@ -16,7 +16,7 @@ function ReplaceDialog({ preview, busy, onApply, onClose }) {
       ref={ref}
       onClose={onClose}
       aria-labelledby="replace-title"
-      className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-xl border border-border bg-surface p-0 text-text backdrop:bg-black/50"
+      className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-control bg-surface p-0 text-text backdrop:bg-black/50"
     >
       <div className="space-y-3 p-4">
         <h2 id="replace-title" className="text-lg font-semibold">

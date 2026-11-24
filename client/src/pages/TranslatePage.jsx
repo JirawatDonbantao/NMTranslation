@@ -188,7 +188,7 @@ function TranslatePage() {
         <select
           value={profile}
           onChange={(e) => setProfile(e.target.value)}
-          className="rounded-md border border-border bg-surface px-3 py-1.5 text-text"
+          className="min-h-11 rounded-md border border-control bg-surface px-3 py-1.5 text-text"
         >
           <option value="novel">นิยาย</option>
           <option value="manga">มังงะ</option>
@@ -200,7 +200,7 @@ function TranslatePage() {
           <select
             value={seriesId ?? ''}
             onChange={(e) => setSeriesId(e.target.value ? Number(e.target.value) : null)}
-            className="rounded-md border border-border bg-surface px-3 py-1.5 text-base text-text"
+            className="min-h-11 rounded-md border border-control bg-surface px-3 py-1.5 text-base text-text"
           >
             <option value="">ไม่ระบุ (ไม่ใช้ Glossary)</option>
             {seriesList.map((s) => (
@@ -214,7 +214,7 @@ function TranslatePage() {
         <label className="flex items-center gap-2 text-sm text-text-muted">
           โมเดล
           <ModelSelect
-            className="w-auto max-w-full py-1.5 text-base"
+            className="min-h-11 w-auto max-w-full py-1.5 text-base"
             value={model}
             onChange={setModel}
             firstLabel={seriesId !== null ? 'ตามที่ตั้งไว้ในเรื่อง' : 'อัตโนมัติ (แนะนำ)'}
@@ -225,7 +225,7 @@ function TranslatePage() {
         <button
           type="button"
           onClick={() => setShowGlossary(!showGlossary)}
-          className="cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2"
+          className="min-h-11 cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2"
         >
           {showGlossary ? 'ซ่อน Glossary' : 'จัดการ Glossary'}
         </button>
@@ -251,7 +251,7 @@ function TranslatePage() {
         <button
           onClick={handleTranslate}
           disabled={loading || !inputText.trim()}
-          className="cursor-pointer rounded-md bg-translator px-5 py-2 font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="min-h-11 cursor-pointer rounded-md bg-translator px-5 py-2 font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {loading ? 'กำลังแปล...' : 'แปล'}
         </button>
@@ -263,7 +263,7 @@ function TranslatePage() {
             <button
               type="button"
               onClick={handleCancel}
-              className="ml-3 cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2"
+              className="ml-3 min-h-11 cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2"
             >
               ยกเลิก
             </button>

@@ -10,7 +10,7 @@ function TopBar() {
   const translator = mode === 'translator'
 
   return (
-    <header className="sticky top-0 z-20 border-b border-border bg-bg/95 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-border bg-bg">
       <div className="mx-auto flex h-14 max-w-5xl items-center gap-1.5 px-4 sm:gap-2">
         <a href="#/" className="mr-auto flex min-h-11 items-center gap-2 font-semibold" aria-label="NMT หน้าห้องสมุด">
           <BookOpen size={22} strokeWidth={1.75} className="text-brand" aria-hidden="true" />
