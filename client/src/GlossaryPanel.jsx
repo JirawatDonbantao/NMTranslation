@@ -25,7 +25,7 @@ const PASTE_EXAMPLE = [
 // seriesList = เรื่องทั้งหมด, series = เรื่องที่เลือก (หรือ null)
 // onChanged = ให้ App โหลดรายชื่อเรื่องใหม่, onSelectSeries = เปลี่ยนเรื่องที่เลือก (ใช้ร่วมกับเมนูด้านบน)
 // page = อยู่ในหน้าคลังศัพท์ของเรื่อง (ไม่ต้องเลือกเรื่อง · ตั้งค่า/ลบเรื่องอยู่แท็บตั้งค่าเรื่อง)
-function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries, page = false, initialStatus }) {
+function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries, page = false, initialStatus, initialQuery }) {
   const [entries, setEntries] = useState([])
   const [loadedFor, setLoadedFor] = useState(null) // เรื่องที่โหลดศัพท์เสร็จแล้ว
   const [creating, setCreating] = useState(false)
@@ -350,6 +350,7 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries, page = f
               onConfirm={(entry) => handleSaveEntry(entry.id, {})}
               onDelete={handleDeleteEntry}
               initialStatus={initialStatus}
+              initialQuery={initialQuery}
             />}
           </div>
 

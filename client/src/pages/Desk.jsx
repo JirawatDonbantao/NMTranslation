@@ -9,6 +9,7 @@ import DeskChapters from '../components/DeskChapters'
 import Menu from '../components/Menu'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
 import HighlightedSource from '../components/HighlightedSource'
+import ProfileSuggestion from '../components/ProfileSuggestion'
 import SummaryEditor from '../components/SummaryEditor'
 import { Button, IconButton, Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
@@ -19,6 +20,7 @@ import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
+import { GENDER_LABEL, WORLD_LABEL, chapterCharacters, hasPronouns } from '../lib/characterProfile'
 import { trialCount } from '../lib/glossaryList'
 import { flagLabel } from '../lib/flags'
 import { navigate, readPath } from '../lib/router'
@@ -39,6 +41,9 @@ function Desk({ seriesId, route }) {
   const [editingTitle, setEditingTitle] = useState(false) // เปิดฟอร์มแก้ชื่อตอนอยู่ไหม
   const [editing, setEditing] = useState(null) // เลขย่อหน้าที่กำลังแก้
   const [busy, setBusy] = useState(false)
+  const [finding, setFinding] = useState(null) // เฟส 3.10 F: AbortController ระหว่างให้ AI หาศัพท์
+  const [findError, setFindError] = useState('')
+  const [openCharacter, setOpenCharacter] = useState(null) // id ตัวละครที่กดจากต้นฉบับ
   const [saved, setSaved] = useState(null) // { at } | { error } สถานะบันทึกล่าสุดของตอนที่เปิดอยู่
   // บันทึกไม่สำเร็จแล้วกล่องพิมพ์ปิดไปแล้ว (คลิกออก/เปลี่ยนตอน) → เก็บข้อความไว้ให้ลองใหม่ ห้ามหาย · { chapterId, label, index, text }[]
   const [unsaved, setUnsaved] = useUnsaved()
@@ -108,6 +113,18 @@ function Desk({ seriesId, route }) {
       .map((e) => ({ ...e, used: translation.includes(e.target) }))
       .sort((a, b) => Number(a.used) - Number(b.used) || a.source.localeCompare(b.source))
   }, [chapter, entries])
+
+  const cast = useMemo(() => chapterCharacters(terms, entries, chapter?.sourceText), [terms, entries, chapter])
+  const reloadEntries = async () => setEntries(await apiRequest(`/series/${seriesId}/glossary`))
+
+  // เฟส 3.10 C: กดชื่อในต้นฉบับ → กางแผงขวา เลื่อนไปการ์ดตัวละครนั้น (ชื่อเรียกอื่น = การ์ดตัวหลัก)
+  const showCharacter = (term) => {
+    const main = chapterCharacters([term], entries)[0]
+    if (!main) return
+    setPanels({ ...panels, right: true })
+    setOpenCharacter(main.id)
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`cast-${main.id}`)?.scrollIntoView({ block: 'center' })))
+  }
 
   // หลังแก้: อัปเดตตอนนี้ + ตัวนับในรายการตอนซ้ายมือ
   // ผลของตอนที่สั่งไว้ก่อนเปลี่ยนตอน (ตอบกลับช้า) อัปเดตแค่รายการ ไม่แย่งจอของตอนที่เปิดอยู่
@@ -217,6 +234,34 @@ function Desk({ seriesId, route }) {
       applyChapter(await apiRequest(`/chapters/${chapter.id}/manual`, { method: 'POST' }))
       setEditing(0)
     }, 'เริ่มแปลเองแล้ว')
+
+  // เฟส 3.10 F: ให้ AI หาตัวละคร/ศัพท์ในบทนี้ (+1 คำขอ) → เข้าเป็น "รอตรวจ" ไม่แตะคำแปล
+  const findTerms = async () => {
+    const ok = await confirm({
+      title: 'ให้ AI หาตัวละคร/ศัพท์ในบทนี้?',
+      lines: [
+        'ใช้ประมาณ 1 คำขอ',
+        'คำใหม่เข้าคลังศัพท์เป็น “รอตรวจ” ข้อมูลตัวละครเป็น “ระบบเสนอ” ต้องกดใช้ก่อนจึงมีผล',
+        'คำแปลที่คุณพิมพ์ไว้ไม่ถูกแตะ',
+      ],
+      confirmLabel: 'หาในบทนี้',
+    })
+    if (!ok) return
+    const controller = new AbortController()
+    setFinding(controller)
+    setFindError('')
+    try {
+      const result = await streamRequest(`/chapters/${chapter.id}/terms/find`, {}, null, controller.signal)
+      await reloadEntries()
+      const n = result.newTerms.length
+      showToast(n || result.suggested ? `เจอคำใหม่ ${n} คำ · เสนอข้อมูลตัวละคร ${result.suggested + result.newTerms.filter((t) => t.profile?.suggested).length} ตัว` : 'ไม่เจอคำใหม่ในบทนี้')
+    } catch (err) {
+      if (err.name !== 'AbortError') setFindError(err.message)
+    } finally {
+      setFinding(null)
+      refreshQuota()
+    }
+  }
 
   const jumpTo = (i) => document.getElementById(`desk-p-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 
@@ -506,7 +551,7 @@ function Desk({ seriesId, route }) {
                       >
                         <p lang="en" className="text-sm text-text-muted" style={{ lineHeight: 1.6 }}>
                           <span className="mr-1 font-mono text-xs opacity-60">{i}</span>
-                          {pair.source ? <HighlightedSource text={pair.source} terms={terms} /> : '—'}
+                          {pair.source ? <HighlightedSource text={pair.source} terms={terms} onCharacter={showCharacter} /> : '—'}
                         </p>
                         <div lang="th" className="min-w-0">
                           {isEditing ? (
@@ -563,7 +608,7 @@ function Desk({ seriesId, route }) {
           <div className="space-y-5">
             <section>
               <h2 className="mb-2 font-semibold">จุดที่ต้องตรวจ</h2>
-              {chapter.flags?.length || chapter.leftovers?.length || chapter.avoidHits?.length || chapter.styleHits?.length || chapter.error ? (
+              {chapter.flags?.length || chapter.leftovers?.length || chapter.avoidHits?.length || chapter.styleHits?.length || chapter.pronounHits?.length || chapter.error ? (
                 <ul className="space-y-2">
                   {chapter.error && (
                     <li className="flex gap-1 text-danger">
@@ -592,6 +637,17 @@ function Desk({ seriesId, route }) {
                       </span>
                     </li>
                   ))}
+                  {chapter.pronounHits?.map((h) => (
+                    <li key={`pronoun:${h.index}:${h.word}`}>
+                      <button type="button" onClick={() => jumpTo(h.index)} className="flex min-h-11 w-full cursor-pointer items-start gap-1 rounded-md p-1 text-left hover:bg-surface-2">
+                        <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          ย่อหน้า {h.index}: {h.name ? `${h.name}อาจพูด` : 'มีคำว่า'} “{h.word}”{h.count > 1 ? ` ×${h.count}` : ''}
+                          <span className="block text-xs text-text-muted">{h.expected}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
                   {chapter.styleHits?.map((h) => (
                     <li key={`style:${h.word}`} className="flex gap-1 text-text-muted">
                       <AlertTriangle size={16} className="mt-0.5 shrink-0 text-text" aria-hidden="true" />
@@ -610,6 +666,55 @@ function Desk({ seriesId, route }) {
                 </ul>
               ) : (
                 <p className="text-text-muted">ไม่มีจุดค้าง</p>
+              )}
+            </section>
+
+            <section>
+              <h2 className="mb-2 font-semibold">ตัวละครในบทนี้ ({cast.length})</h2>
+              {cast.length === 0 && <p className="text-text-muted">ยังไม่เจอตัวละครที่จดไว้</p>}
+              <ul className="space-y-2">
+                {cast.map((c) => (
+                  <li key={c.id} id={`cast-${c.id}`} className={`rounded-md border p-2 ${openCharacter === c.id ? 'border-translator bg-translator-soft' : 'border-border'}`}>
+                    <p className="font-medium">
+                      {c.target} <span className="font-normal text-text-muted">{[c.source, ...(c.profile?.aliases ?? [])].join(' / ')}</span>
+                    </p>
+                    {hasPronouns(c.profile) ? (
+                      <p>
+                        แทนตัว <strong>{c.profile.self || '—'}</strong> · เรียกคนอื่น <strong>{c.profile.others || '—'}</strong>
+                      </p>
+                    ) : (
+                      <p className="text-text-muted">ยังไม่มีสรรพนาม</p>
+                    )}
+                    {c.profile?.special?.map((s) => (
+                      <p key={s.to}>
+                        พูดกับ{s.to}: <strong>{s.use}</strong>
+                      </p>
+                    ))}
+                    {(c.profile?.gender || c.profile?.world || c.profile?.role) && (
+                      <p className="text-xs text-text-muted">{[GENDER_LABEL[c.profile.gender], WORLD_LABEL[c.profile.world], c.profile.role].filter(Boolean).join(' · ')}</p>
+                    )}
+                    {c.profile?.suggested && (
+                      <div className="mt-2">
+                        <ProfileSuggestion entry={c} onChanged={reloadEntries} onError={(err) => setFindError(err.message)} />
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <a href={`#/s/${series.id}/characters`} className="mt-2 inline-flex min-h-11 items-center text-translator underline">
+                หน้าตัวละครทั้งหมด
+              </a>
+              {chapter.manual && (
+                <Button size="sm" icon={finding ? Square : Sparkles} className="mt-1 w-full" onClick={finding ? () => finding.abort() : findTerms}>
+                  {finding ? 'AI กำลังหา… กดเพื่อหยุด' : 'ให้ AI หาตัวละคร/ศัพท์ (~1 คำขอ)'}
+                </Button>
+              )}
+              {findError && (
+                <div className="mt-2">
+                  <Notice type="error" onClose={() => setFindError('')}>
+                    {findError}
+                  </Notice>
+                </div>
               )}
             </section>
 

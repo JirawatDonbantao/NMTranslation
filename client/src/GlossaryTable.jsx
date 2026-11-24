@@ -36,8 +36,8 @@ function exportEntries(seriesName, entries) {
 
 // ตารางศัพท์: ค้นหา กรองตามสถานะ แก้ในแถว กดยืนยัน ลบ (ลบ = ระบบจะไม่จดคำนี้อีก) และส่งออกไฟล์
 // initialStatus = ตัวกรองสถานะตอนเปิด (เช่นมาจากป้าย “รอตรวจ”)
-function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete, initialStatus = 'all' }) {
-  const [query, setQuery] = useState('')
+function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete, initialStatus = 'all', initialQuery = '' }) {
+  const [query, setQuery] = useState(initialQuery)
   const [statusFilter, setStatusFilter] = useState(initialStatus)
   const [kind, setKind] = useState('all')
   const [pageNo, setPageNo] = useState(1)
@@ -250,6 +250,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete, initi
                     <td colSpan={7} className="block px-3 py-2 sm:table-cell">
                       <CharacterProfileForm
                         entry={entry}
+                        entries={entries}
                         onCancel={() => setProfileOf(null)}
                         onSave={async (id, changes) => {
                           await onSave(id, changes)

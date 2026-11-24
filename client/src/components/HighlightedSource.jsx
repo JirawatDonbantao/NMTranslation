@@ -27,7 +27,8 @@ function tooltip(term) {
     .join('\n')
 }
 
-function HighlightedSource({ text, terms }) {
+// onCharacter(ศัพท์) = กดชื่อตัวละครในต้นฉบับแล้วเปิดการ์ด (เฟส 3.10 C) · ไม่ส่ง = แค่ชี้ดูคำแปล
+function HighlightedSource({ text, terms, onCharacter }) {
   const parts = useMemo(() => {
     if (!text || !terms?.length) return [text]
     const out = []
@@ -38,6 +39,14 @@ function HighlightedSource({ text, terms }) {
         <mark
           key={m.start}
           title={tooltip(m.term)}
+          {...(onCharacter && m.term.kind === 'character'
+            ? {
+                role: 'button',
+                tabIndex: 0,
+                onClick: () => onCharacter(m.term),
+                onKeyDown: (e) => ['Enter', ' '].includes(e.key) && (e.preventDefault(), onCharacter(m.term)),
+              }
+            : {})}
           className="cursor-help rounded-sm bg-transparent text-inherit underline decoration-translator decoration-dotted decoration-2 underline-offset-4"
         >
           {text.slice(m.start, m.end)}
@@ -47,7 +56,7 @@ function HighlightedSource({ text, terms }) {
     }
     if (at < text.length) out.push(text.slice(at))
     return out
-  }, [text, terms])
+  }, [text, terms, onCharacter])
   return <>{parts}</>
 }
 

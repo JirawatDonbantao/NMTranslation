@@ -3,7 +3,7 @@ import { WORLD_LABEL } from '../lib/characterProfile'
 
 // เฟส 3.8 A: ข้อมูลตัวละครแบบมีช่อง → AI ได้ "ตารางสรรพนาม" ใน prompt แทนโน้ตอิสระ
 // special เก็บเป็น [{ to, use }] · ในฟอร์มพิมพ์บรรทัดละคู่ "ผู้ฟัง = สรรพนาม"
-const field = 'w-full rounded border border-control bg-bg px-2 py-1.5 text-sm text-text focus:border-translator'
+const field = 'min-h-11 w-full rounded border border-control bg-bg px-2 py-1.5 text-sm text-text focus:border-translator'
 
 const toLines = (special) => (special ?? []).map((s) => `${s.to} = ${s.use}`).join('\n')
 const fromLines = (text) =>
@@ -13,7 +13,8 @@ const fromLines = (text) =>
     .filter(([to, use]) => to?.trim() && use?.trim())
     .map(([to, ...rest]) => ({ to: to.trim(), use: rest.join(' ').trim() }))
 
-function CharacterProfileForm({ entry, onSave, onCancel }) {
+// entries = ศัพท์ทั้งเรื่อง (ใช้แนะนำชื่อเรียกอื่น)
+function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
   const p = entry.profile ?? {}
   const [form, setForm] = useState({
     gender: p.gender ?? '',
@@ -23,7 +24,9 @@ function CharacterProfileForm({ entry, onSave, onCancel }) {
     others: p.others ?? '',
     special: toLines(p.special),
     firstChapter: p.firstChapter ?? '',
+    aliases: (p.aliases ?? []).join(', '),
   })
+  const names = entries.filter((e) => e.kind === 'character' && e.id !== entry.id)
   const [busy, setBusy] = useState(false)
   const set = (patch) => setForm((f) => ({ ...f, ...patch }))
 
@@ -44,6 +47,8 @@ function CharacterProfileForm({ entry, onSave, onCancel }) {
                 others: form.others,
                 special: fromLines(form.special),
                 firstChapter: Number.isInteger(firstChapter) ? firstChapter : null,
+                aliases: form.aliases.split(',').map((a) => a.trim()).filter(Boolean),
+                noSuggest: p.noSuggest, // ผู้ใช้เคยทิ้งข้อเสนอแล้ว ไม่ต้องเสนออีก
               },
             }
       )
@@ -99,6 +104,10 @@ function CharacterProfileForm({ entry, onSave, onCancel }) {
         </label>
       </div>
       <label className="block">
+        <span className="mb-1 block text-text-muted">ชื่อเรียกอื่นของคนเดียวกัน (ชื่อในต้นฉบับ คั่นด้วย ,) · บทที่มีแต่ชื่อนี้จะได้สรรพนามชุดเดียวกัน</span>
+        <input className={field} value={form.aliases} placeholder={names[0] ? `เช่น ${names[0].source}` : 'เช่น Sunless, Lost from Light'} onChange={(e) => set({ aliases: e.target.value })} />
+      </label>
+      <label className="block">
         <span className="mb-1 block text-text-muted">พูดกับบางคนต่างออกไป (บรรทัดละคู่ “ผู้ฟัง = สรรพนาม”)</span>
         <textarea
           className={`${field} h-20`}
@@ -112,15 +121,15 @@ function CharacterProfileForm({ entry, onSave, onCancel }) {
           type="button"
           disabled={busy}
           onClick={() => save(false)}
-          className="cursor-pointer rounded-md bg-translator px-3 py-1.5 text-bg disabled:opacity-50"
+          className="min-h-11 cursor-pointer rounded-md bg-translator px-3 py-1.5 text-bg disabled:opacity-50"
         >
           บันทึกข้อมูลตัวละคร
         </button>
-        <button type="button" disabled={busy} onClick={onCancel} className="cursor-pointer rounded-md px-3 py-1.5 text-text-muted hover:bg-surface-2">
+        <button type="button" disabled={busy} onClick={onCancel} className="min-h-11 cursor-pointer rounded-md px-3 py-1.5 text-text-muted hover:bg-surface-2">
           ยกเลิก
         </button>
         {entry.profile && (
-          <button type="button" disabled={busy} onClick={() => save(true)} className="ml-auto cursor-pointer rounded-md px-3 py-1.5 text-danger hover:bg-surface-2">
+          <button type="button" disabled={busy} onClick={() => save(true)} className="ml-auto min-h-11 cursor-pointer rounded-md px-3 py-1.5 text-danger hover:bg-surface-2">
             ลบข้อมูลตัวละคร
           </button>
         )}

@@ -1,0 +1,301 @@
+// เฟส 3.10 B: ตัวละครของเรื่อง (โหมดนักแปลเท่านั้น กันสปอยล์) — ข้อมูลชุดเดียวกับคลังศัพท์ แก้ที่ไหนก็ได้ ไม่ขัดกัน
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, BookA, Check, Link2, Pencil, Plus, Unlink } from 'lucide-react'
+import { apiRequest } from '../api'
+import CharacterProfileForm from '../components/CharacterProfileForm'
+import ProfileSuggestion from '../components/ProfileSuggestion'
+import SeriesNav from '../components/SeriesNav'
+import { Button, Chip, Notice, Spinner } from '../components/ui'
+import { glossaryStatus } from '../glossaryKinds'
+import { GENDER_LABEL, WORLD_LABEL, aliasOwners, hasPronouns, likelyAliases } from '../lib/characterProfile'
+import { paginate } from '../lib/glossaryList'
+import { navigate, readPath } from '../lib/router'
+import { inputClass } from '../lib/styles'
+import { useToast } from '../lib/useToast'
+
+const PAGE = 30
+const FILTERS = [
+  ['all', 'ทั้งหมด', () => true],
+  ['suggested', 'ระบบเสนอ', (c) => Boolean(c.profile?.suggested)],
+  ['empty', 'ยังไม่มีสรรพนาม', (c) => !hasPronouns(c.profile)],
+  ['trial', 'ชื่อรอตรวจ', (c) => glossaryStatus(c).key === 'trial'],
+]
+
+function Characters({ seriesId }) {
+  const [series, setSeries] = useState(null)
+  const [characters, setCharacters] = useState(null)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [pageNo, setPageNo] = useState(1)
+  const [editingId, setEditingId] = useState(null)
+  const [adding, setAdding] = useState(null) // { source, target } | null
+  const [toast, showToast] = useToast()
+
+  const load = useCallback(
+    () =>
+      Promise.all([apiRequest(`/series/${seriesId}`), apiRequest(`/series/${seriesId}/characters`)]).then(([s, list]) => {
+        setSeries(s)
+        setCharacters(list)
+      }),
+    [seriesId]
+  )
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([apiRequest(`/series/${seriesId}`), apiRequest(`/series/${seriesId}/characters`)]).then(
+      ([s, list]) => {
+        if (cancelled) return
+        setSeries(s)
+        setCharacters(list)
+      },
+      (err) => !cancelled && setError(err.message)
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [seriesId])
+
+  // ชื่อเรียกอื่นไม่มีการ์ดของตัวเอง (อยู่ในการ์ดตัวหลัก) · ตัวที่เจอบ่อยขึ้นก่อน
+  const mains = useMemo(
+    () => (characters ?? []).filter((c) => c.aliasOf === null).sort((a, b) => b.chapterCount - a.chapterCount || a.source.localeCompare(b.source)),
+    [characters]
+  )
+  const byAlias = useMemo(() => new Map((characters ?? []).map((c) => [c.source.toLowerCase(), c])), [characters])
+
+  if (error && !series) return <Notice type="error">{error}</Notice>
+  if (!series || !characters) return <Spinner text="กำลังโหลดตัวละคร..." />
+
+  const fail = (err) => setError(err.message)
+  const run = async (task, message) => {
+    try {
+      await task()
+      await load()
+      setError('')
+      if (message) showToast(message)
+      return true
+    } catch (err) {
+      fail(err)
+      return false
+    }
+  }
+  const saveProfile = async (id, changes) => {
+    if (await run(() => apiRequest(`/glossary/${id}`, { method: 'PUT', body: changes }), 'บันทึกแล้ว')) setEditingId(null)
+  }
+  const setAliases = (c, aliases, message) =>
+    run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: { profile: { ...c.profile, aliases } } }), message)
+
+  const test = FILTERS.find(([key]) => key === filter)[2]
+  const q = query.trim().toLowerCase()
+  const matches = (c) =>
+    !q ||
+    [c.source, c.target, c.note, c.profile?.role, ...(c.profile?.aliases ?? []).flatMap((a) => [a, byAlias.get(a.toLowerCase())?.target])].some((t) =>
+      t?.toLowerCase().includes(q)
+    )
+  const found = mains.filter((c) => test(c) && matches(c))
+  const { page, pages, items } = paginate(found, pageNo, PAGE)
+  const change = (fn) => {
+    setPageNo(1)
+    fn()
+  }
+
+  return (
+    <div className="space-y-4">
+      <a href={`#/s/${seriesId}`} className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+        <ArrowLeft size={18} aria-hidden="true" /> {series.name}
+      </a>
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="min-w-0 flex-1 text-xl font-semibold">ตัวละคร</h1>
+        <Button icon={Plus} onClick={() => setAdding(adding ? null : { source: '', target: '' })} aria-expanded={Boolean(adding)}>
+          เพิ่มตัวละคร
+        </Button>
+      </div>
+      <SeriesNav seriesId={seriesId} active="characters" chapterCount={series.chapterCount} trialCount={series.trialCount} />
+      {error && (
+        <Notice type="error" onClose={() => setError('')}>
+          {error}
+        </Notice>
+      )}
+
+      {adding && (
+        <form
+          className="grid gap-2 rounded-lg border border-border bg-surface p-4 sm:grid-cols-[1fr_1fr_auto]"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            const body = { source: adding.source.trim(), target: adding.target.trim(), kind: 'character' }
+            if (byAlias.has(body.source.toLowerCase())) return setError(`มีตัวละคร “${body.source}” อยู่แล้ว`)
+            if (await run(() => apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body }), `เพิ่ม ${body.target} แล้ว`)) setAdding(null)
+          }}
+        >
+          <input autoFocus className={inputClass} placeholder="ชื่อในต้นฉบับ เช่น Sunny" aria-label="ชื่อในต้นฉบับ" value={adding.source} onChange={(e) => setAdding({ ...adding, source: e.target.value })} />
+          <input className={inputClass} placeholder="ชื่อไทย เช่น ซันนี่" aria-label="ชื่อไทย" value={adding.target} onChange={(e) => setAdding({ ...adding, target: e.target.value })} />
+          <Button type="submit" variant="translator" disabled={!adding.source.trim() || !adding.target.trim()}>
+            เพิ่ม
+          </Button>
+        </form>
+      )}
+
+      {mains.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
+          ยังไม่มีตัวละคร · แปลตอนแรก ระบบจะจดให้เอง หรือกด “เพิ่มตัวละคร”
+        </p>
+      ) : (
+        <>
+          <input type="search" value={query} onChange={(e) => change(() => setQuery(e.target.value))} placeholder="ค้นหาตัวละคร" aria-label="ค้นหาตัวละคร" className={inputClass} />
+          <div role="group" aria-label="กรองตัวละคร" className="flex flex-wrap gap-2">
+            {FILTERS.map(([key, label, fn]) => {
+              const count = mains.filter(fn).length
+              return (
+                (key === 'all' || key === filter || count > 0) && (
+                  <Chip key={key} tone="translator" selected={filter === key} onClick={() => change(() => setFilter(key))}>
+                    {label} {count}
+                  </Chip>
+                )
+              )
+            })}
+          </div>
+          {found.length === 0 && (
+            <div className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
+              <p className="mb-3">ไม่พบตัวละครที่ตรงกับที่ค้นหาหรือกรองไว้</p>
+              <Button
+                onClick={() =>
+                  change(() => {
+                    setQuery('')
+                    setFilter('all')
+                  })
+                }
+              >
+                ดูทั้งหมด
+              </Button>
+            </div>
+          )}
+          <ul className="grid gap-3 md:grid-cols-2">
+            {items.map((c) => (
+              <li key={c.id} className={`min-w-0 rounded-lg border border-border bg-surface p-4 ${editingId === c.id ? 'md:col-span-2' : ''}`}>
+                {editingId === c.id ? (
+                  <CharacterProfileForm entry={c} entries={characters} onCancel={() => setEditingId(null)} onSave={saveProfile} />
+                ) : (
+                  <Card
+                    c={c}
+                    characters={characters}
+                    byAlias={byAlias}
+                    onEdit={() => setEditingId(c.id)}
+                    onConfirm={() => run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: {} }), 'ยืนยันชื่อแล้ว')}
+                    onLink={(other) => setAliases(c, [...(c.profile?.aliases ?? []), other.source], `ผูก ${other.target} กับ ${c.target} แล้ว`)}
+                    onUnlink={(alias) => setAliases(c, c.profile.aliases.filter((a) => a !== alias), `แยก ${alias} ออกแล้ว`)}
+                    onChanged={load}
+                    onError={fail}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+          {pages > 1 && (
+            <nav aria-label="หน้าของตัวละคร" className="flex items-center justify-end gap-2 text-sm">
+              <Button disabled={page <= 1} onClick={() => setPageNo(page - 1)}>
+                ก่อนหน้า
+              </Button>
+              หน้า {page}/{pages}
+              <Button disabled={page >= pages} onClick={() => setPageNo(page + 1)}>
+                ถัดไป
+              </Button>
+            </nav>
+          )}
+        </>
+      )}
+      {toast}
+    </div>
+  )
+}
+
+function Card({ c, characters, byAlias, onEdit, onConfirm, onLink, onUnlink, onChanged, onError }) {
+  const p = c.profile ?? {}
+  const status = glossaryStatus(c)
+  const likely = likelyAliases(c, characters)
+  const linked = aliasOwners(characters).has(c.source.toLowerCase())
+  const facts = [GENDER_LABEL[p.gender], WORLD_LABEL[p.world], p.role].filter(Boolean)
+  return (
+    <article className="space-y-3">
+      <header className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg font-semibold break-words">{c.target}</h2>
+          <p className="text-sm break-words text-text-muted">{c.source}</p>
+        </div>
+        {status.key === 'trial' && <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${status.className}`}>{status.label}</span>}
+      </header>
+
+      <p className="text-sm text-text-muted">
+        {c.chapterCount > 0 ? (
+          <>
+            เจอ {c.chapterCount} บท ·{' '}
+            <button type="button" className="min-h-11 cursor-pointer underline hover:text-text sm:min-h-0" onClick={() => navigate(readPath({ seriesId: c.seriesId, number: c.firstNumber, id: c.firstChapterId }))}>
+              ครั้งแรก{c.firstNumber > 0 ? `บทที่ ${c.firstNumber}` : 'ตอนนำ'}
+            </button>
+          </>
+        ) : (
+          'ยังไม่เจอในตอนที่มี'
+        )}
+      </p>
+
+      {facts.length > 0 && <p className="text-sm">{facts.join(' · ')}</p>}
+      {hasPronouns(p) || p.special?.length ? (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-surface-2 p-2 text-sm">
+          <dt className="text-text-muted">แทนตัวเอง</dt>
+          <dd>{p.self || '—'}</dd>
+          <dt className="text-text-muted">เรียกคนอื่น</dt>
+          <dd>{p.others || '—'}</dd>
+          {p.special?.map((s) => (
+            <div key={s.to} className="contents">
+              <dt className="text-text-muted">พูดกับ{s.to}</dt>
+              <dd>{s.use}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-sm text-text-muted">ยังไม่มีสรรพนาม AI จะเลือกเอง</p>
+      )}
+
+      {p.aliases?.length > 0 && (
+        <ul className="flex flex-wrap gap-2 text-sm" aria-label="ชื่อเรียกอื่น">
+          {p.aliases.map((a) => (
+            <li key={a} className="inline-flex items-center rounded-full border border-border pl-3">
+              {byAlias.get(a.toLowerCase())?.target ?? ''} {a}
+              <button type="button" aria-label={`แยก ${a} ออก`} title="แยกออก" onClick={() => onUnlink(a)} className="inline-flex size-11 cursor-pointer items-center justify-center text-text-muted hover:text-text sm:size-9">
+                <Unlink size={14} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!linked && likely.length > 0 && (
+        <div className="space-y-2 text-sm">
+          <p className="text-text-muted">คนเดียวกันไหม? ผูกแล้วใช้สรรพนามชุดเดียวกัน (คำแปลของแต่ละชื่อไม่เปลี่ยน)</p>
+          <div className="flex flex-wrap gap-2">
+            {likely.slice(0, 4).map((e) => (
+              <Button key={e.id} size="sm" icon={Link2} onClick={() => onLink(e)}>
+                ผูก {e.source}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {c.note && <p className="text-sm text-text-muted">{c.note}</p>}
+      <ProfileSuggestion entry={c} onChanged={onChanged} onError={onError} />
+
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" icon={Pencil} onClick={onEdit}>
+          แก้ข้อมูล
+        </Button>
+        {status.key === 'trial' && (
+          <Button size="sm" icon={Check} onClick={onConfirm}>
+            ชื่อถูกแล้ว
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" icon={BookA} onClick={() => navigate(`/s/${c.seriesId}/glossary?q=${encodeURIComponent(c.source)}`)}>
+          คลังศัพท์
+        </Button>
+      </div>
+    </article>
+  )
+}
+
+export default Characters

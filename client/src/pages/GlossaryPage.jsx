@@ -41,6 +41,7 @@ function GlossaryPage({ seriesId, route }) {
       {!series && <Notice type="error">ไม่พบเรื่องนี้</Notice>}
       <GlossaryPanel
         page
+        initialQuery={route.query.get('q') ?? ''}
         initialStatus={route.query.get('status') === 'trial' ? 'trial' : 'all'}
         seriesList={seriesList}
         series={series}

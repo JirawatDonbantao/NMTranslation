@@ -1,4 +1,4 @@
-// เมนูในเรื่อง (โหมดนักแปล): รายการตอน · คลังศัพท์ (+ ป้ายรอตรวจ กดแล้วเห็นเฉพาะคำรอตรวจ) · ตั้งค่าเรื่อง
+// เมนูในเรื่อง (โหมดนักแปล): รายการตอน · ตัวละคร · คลังศัพท์ (+ ป้ายรอตรวจ กดแล้วเห็นเฉพาะคำรอตรวจ) · ตั้งค่าเรื่อง
 function SeriesNav({ seriesId, active, chapterCount, trialCount }) {
   const tab = (key, href, label, note) => (
     <a
@@ -19,6 +19,7 @@ function SeriesNav({ seriesId, active, chapterCount, trialCount }) {
           <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium whitespace-nowrap">รอตรวจ {trialCount}</span>
         </a>
       )}
+      {tab('characters', `#/s/${seriesId}/characters`, 'ตัวละคร')}
       {tab('settings', `#/s/${seriesId}?tab=settings`, 'ตั้งค่าเรื่อง')}
     </nav>
   )
