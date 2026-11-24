@@ -35,7 +35,7 @@ const toId = (value) => {
   const id = Number(value);
   return Number.isInteger(id) && id > 0 ? id : null;
 };
-const MAX_ITEMS = 200;
+const MAX_ITEMS = 1000; // EPUB/ZIP ทั้งเล่ม (ทั้งคำขอยังไม่เกิน 10 MB)
 const MAX_CHARS = 400_000;
 
 // ---------- ตอนของเรื่อง ----------

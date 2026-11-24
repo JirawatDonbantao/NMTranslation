@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, Clock, FileText, Link2, Play, Save, Upload, X } from 'lucide-react'
+import { ACCEPT, readImportFiles } from '../lib/importFiles'
 import { rightsLabel } from '../lib/rights'
 import { apiRequest } from '../api'
 import PageHead from '../components/PageHead'
@@ -9,14 +10,18 @@ import { timeTH } from '../lib/quota'
 import { useTermDrafts } from '../lib/useTermDrafts'
 import { navigate } from '../lib/router'
 
-// 08 เพิ่มตอน: ลากวางไฟล์ .txt หลายไฟล์ หรือวางข้อความยาว → ระบบแบ่งตอนให้ดูก่อน → บันทึก (แล้วแปลเลย/เก็บไว้ก่อน)
+const toItems = (files) => files.map(({ name, text }) => ({ name, text }))
+
+// 08 เพิ่มตอน: ลากวางไฟล์หลายแบบ (lib/importFiles.js) หรือวางข้อความยาว → ระบบแบ่งตอนให้ดูก่อน → บันทึก (แล้วแปลเลย/เก็บไว้ก่อน)
 function AddChapters({ seriesId }) {
   const [series, setSeries] = useState(null)
   const [quota, setQuota] = useState(null)
   const drafts = useTermDrafts(seriesId)
   const [kept] = useState(() => drafts.get('chapters')?.form ?? {}) // ใส่ค้างไว้ก่อนไปหน้าอื่น
   const [tab, setTab] = useState(kept.tab ?? 'files')
-  const [files, setFiles] = useState(kept.files ?? []) // [{ name, text }]
+  const [files, setFiles] = useState(kept.files ?? []) // [{ id, source, name, label, text }]
+  const [reading, setReading] = useState(false)
+  const [problems, setProblems] = useState([]) // [{ file, reason }] ไฟล์ที่อ่านไม่ได้
   const [pasted, setPasted] = useState(kept.pasted ?? '')
   const [preview, setPreview] = useState(null) // [{ title, words, number, duplicate }]
   const [busy, setBusy] = useState(false)
@@ -47,7 +52,7 @@ function AddChapters({ seriesId }) {
 
   // ไม่ส่งลิงก์เป็นชื่อไฟล์ (ไม่งั้นชื่อตอนกลายเป็น URL) · ชื่อตอนมาจากหัวตอนในเนื้อหา
   const fetchedItems = (linkResults ?? []).filter((r) => r.text).map((r) => ({ text: r.text }))
-  const items = tab === 'files' ? files : tab === 'links' ? fetchedItems : pasted.trim() ? [{ text: pasted }] : []
+  const items = tab === 'files' ? toItems(files) : tab === 'links' ? fetchedItems : pasted.trim() ? [{ text: pasted }] : []
 
   const fetchLinks = async () => {
     const urls = links
@@ -103,24 +108,25 @@ function AddChapters({ seriesId }) {
   }
 
   const addFiles = async (fileList) => {
-    const all = Array.from(fileList)
-    const picked = all.filter((f) => /\.(txt|md)$/i.test(f.name) || f.type.startsWith('text/'))
-    if (!picked.length) return setError('รับเฉพาะไฟล์ข้อความ .txt (ไฟล์ PDF/Word ยังไม่รองรับ)')
-    let read
-    try {
-      read = await Promise.all(picked.map(async (f) => ({ name: f.name, text: await f.text() })))
-    } catch {
-      return setError('อ่านไฟล์ไม่ได้ ลองเลือกใหม่อีกครั้ง')
-    }
-    const next = [...files.filter((f) => !read.some((r) => r.name === f.name)), ...read]
+    const picked = Array.from(fileList) // ก๊อปก่อน: input ถูกล้างระหว่างอ่าน
+    if (!picked.length || reading) return
+    setReading(true)
+    setError('')
+    setProblems([])
+    const read = await readImportFiles(picked)
+    setReading(false)
+    setProblems(read.problems)
+    if (!read.items.length) return
+    const replaced = new Set(read.items.map((f) => f.source))
+    const next = [...files.filter((f) => !replaced.has(f.source)), ...read.items]
     setFiles(next)
-    runPreview(next)
+    runPreview(toItems(next))
   }
 
-  const removeFile = (name) => {
-    const next = files.filter((f) => f.name !== name)
+  const removeFile = (id) => {
+    const next = files.filter((f) => f.id !== id)
     setFiles(next)
-    runPreview(next)
+    runPreview(toItems(next))
   }
 
   const save = async (translateNow) => {
@@ -142,7 +148,7 @@ function AddChapters({ seriesId }) {
   useEffect(() => {
     if (resumed.current) return
     resumed.current = true
-    const list = kept.tab === 'paste' ? (kept.pasted?.trim() ? [{ text: kept.pasted }] : []) : kept.tab === 'files' ? (kept.files ?? []) : []
+    const list = kept.tab === 'paste' ? (kept.pasted?.trim() ? [{ text: kept.pasted }] : []) : kept.tab === 'files' ? toItems(kept.files ?? []) : []
     if (list.length) runPreview(list)
   })
 
@@ -159,7 +165,7 @@ function AddChapters({ seriesId }) {
 
       <div role="tablist" className="flex gap-1 rounded-lg bg-surface-2 p-1">
         {[
-          ['files', 'ไฟล์ .txt'],
+          ['files', 'ไฟล์'],
           ['paste', 'วางข้อความ'],
           ...(linkImport ? [['links', 'ลิงก์']] : []),
         ].map(([key, label]) => (
@@ -173,7 +179,7 @@ function AddChapters({ seriesId }) {
               setTab(key)
               setPreview(null)
               // กลับมาแท็บที่ใส่ไว้แล้ว → แสดงผลแบ่งตอนของแท็บนั้น
-              if (key === 'files') runPreview(files)
+              if (key === 'files') runPreview(toItems(files))
               else if (key === 'links') runPreview(fetchedItems)
               else runPreview(pasted.trim() ? [{ text: pasted }] : [])
             }}
@@ -203,12 +209,13 @@ function AddChapters({ seriesId }) {
           >
             <Upload size={28} strokeWidth={1.75} className="text-translator" aria-hidden="true" />
             <span className="font-medium">ลากไฟล์มาวาง หรือกดเพื่อเลือก</span>
-            <span className="text-sm text-text-muted">เลือกได้หลายไฟล์ · ไฟล์ที่มีเลขตอนในชื่อจะเรียงให้อัตโนมัติ</span>
+            <span className="text-sm text-text-muted">Word (.docx) EPUB ZIP HTML ODT และ .txt เลือกได้หลายไฟล์</span>
+            <span className="text-sm text-text-muted">ไฟล์ที่มีเลขตอนในชื่อจะเรียงให้อัตโนมัติ</span>
           </button>
           <input
             ref={inputRef}
             type="file"
-            accept=".txt,.md,text/plain"
+            accept={ACCEPT}
             multiple
             className="hidden"
             onChange={(e) => {
@@ -216,16 +223,45 @@ function AddChapters({ seriesId }) {
               e.target.value = ''
             }}
           />
+          {reading && <Spinner text="กำลังอ่านไฟล์..." />}
+          {problems.length > 0 && (
+            <div className="mt-3">
+              <Notice type="error" onClose={() => setProblems([])}>
+                <p className="font-medium">อ่านไม่ได้ {problems.length} ไฟล์</p>
+                <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto text-sm">
+                  {problems.map((x, i) => (
+                    <li key={i} className="break-words">
+                      {x.file}: {x.reason}
+                    </li>
+                  ))}
+                </ul>
+              </Notice>
+            </div>
+          )}
+          {files.length > 1 && (
+            <div className="mt-3 flex items-center gap-2 text-sm">
+              <span className="min-w-0 flex-1 text-text-muted">{formatNumber(files.length)} รายการ เอาหน้าที่ไม่ใช่ตอนออกได้</span>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setFiles([])
+                  runPreview([])
+                }}
+              >
+                เอาออกทั้งหมด
+              </Button>
+            </div>
+          )}
           {files.length > 0 && (
-            <ul className="mt-3 space-y-1 text-sm">
+            <ul className={`space-y-1 text-sm ${files.length > 1 ? 'max-h-72 overflow-y-auto' : 'mt-3'}`}>
               {files.map((f) => (
-                <li key={f.name} className="flex items-center gap-2 rounded-md bg-surface-2 px-2">
+                <li key={f.id} className="flex items-center gap-2 rounded-md bg-surface-2 px-2">
                   <FileText size={16} className="text-text-muted" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{f.label}</span>
                   <button
                     type="button"
-                    aria-label={`เอาไฟล์ ${f.name} ออก`}
-                    onClick={() => removeFile(f.name)}
+                    aria-label={`เอา ${f.label} ออก`}
+                    onClick={() => removeFile(f.id)}
                     className="inline-flex size-11 cursor-pointer items-center justify-center text-text-muted hover:text-text"
                   >
                     <X size={16} aria-hidden="true" />
