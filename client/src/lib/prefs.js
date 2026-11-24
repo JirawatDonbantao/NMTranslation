@@ -46,7 +46,7 @@ export const DEFAULT_READER = {
   weight: 'light', // light (300) | normal (400) ความหนาตัวอักษร
   font: 'sarabun', // id ใน lib/readingFonts.js
   size: 19, // 15–26
-  lineHeight: 1.8, // 1.6 | 1.8 | 2.0 (ค่าเก่าที่ผู้ใช้เก็บไว้ เช่น 1.85 ยังใช้ได้) · ไทยมีสระ/วรรณยุกต์ซ้อน ต้องห่างกว่าอังกฤษ
+  lineHeight: 1.8, // 1.4–3.0 ทีละ 0.1 (ค่าเก่าที่ผู้ใช้เก็บไว้ เช่น 1.85 ยังใช้ได้) · ไทยมีสระ/วรรณยุกต์ซ้อน ต้องห่างกว่าอังกฤษ
   paragraph: 'web', // web = เว้นบรรทัด · book = ย่อหน้าเข้า ชิดกัน
   width: 'medium', // narrow | medium | wide (คอมเท่านั้น)
   showSource: false,

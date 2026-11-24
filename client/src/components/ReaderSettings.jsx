@@ -8,7 +8,8 @@ const THEMES = [
   ['paper', 'กระดาษ', ScrollText],
   ['dark', 'กลางคืน', Moon],
 ]
-const LINE_HEIGHTS = [1.6, 1.8, 2]
+const LINE = { min: 1.4, max: 3, step: 0.1 }
+const round1 = (n) => Math.round(n * 10) / 10
 const WIDTHS = [
   ['narrow', 'แคบ'],
   ['medium', 'กลาง'],
@@ -34,6 +35,27 @@ function Segmented({ label, options, value, onChange }) {
         ))}
       </div>
     </fieldset>
+  )
+}
+
+// ปรับทีละขั้น: − ค่า +
+function Stepper({ label, value, less, more, canLess, canMore, onStep }) {
+  const button = 'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-control hover:bg-surface-2 disabled:cursor-default disabled:opacity-40'
+  return (
+    <div role="group" aria-label={label}>
+      <p className="mb-1.5 text-sm text-text-muted">{label}</p>
+      <div className="flex items-center gap-2">
+        <button type="button" aria-label={less} disabled={!canLess} onClick={() => onStep(-1)} className={button}>
+          <Minus size={18} aria-hidden="true" />
+        </button>
+        <span className="flex-1 text-center tabular-nums" aria-live="polite">
+          {value}
+        </span>
+        <button type="button" aria-label={more} disabled={!canMore} onClick={() => onStep(1)} className={button}>
+          <Plus size={18} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -116,38 +138,23 @@ function ReaderSettings({ settings, onChange, onClose }) {
           onChange={(weight) => set({ weight })}
         />
 
-        <div>
-          <p className="mb-1.5 text-sm text-text-muted">ขนาดตัวอักษร</p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="ตัวอักษรเล็กลง"
-              disabled={settings.size <= 15}
-              onClick={() => set({ size: settings.size - 1 })}
-              className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border border-control disabled:opacity-40"
-            >
-              <Minus size={18} aria-hidden="true" />
-            </button>
-            <span className="flex-1 text-center tabular-nums" aria-live="polite">
-              {settings.size}px
-            </span>
-            <button
-              type="button"
-              aria-label="ตัวอักษรใหญ่ขึ้น"
-              disabled={settings.size >= 26}
-              onClick={() => set({ size: settings.size + 1 })}
-              className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border border-control disabled:opacity-40"
-            >
-              <Plus size={18} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <Segmented
+        <Stepper
+          label="ขนาดตัวอักษร"
+          value={`${settings.size}px`}
+          less="ตัวอักษรเล็กลง"
+          more="ตัวอักษรใหญ่ขึ้น"
+          canLess={settings.size > 15}
+          canMore={settings.size < 26}
+          onStep={(d) => set({ size: settings.size + d })}
+        />
+        <Stepper
           label="ระยะบรรทัด"
-          options={[...new Set([...LINE_HEIGHTS, settings.lineHeight])].sort((a, b) => a - b).map((v) => [v, v === 2 ? '2.0' : String(v)])}
-          value={settings.lineHeight}
-          onChange={(lineHeight) => set({ lineHeight })}
+          value={Number.isInteger(settings.lineHeight) ? settings.lineHeight.toFixed(1) : String(settings.lineHeight)}
+          less="ลดระยะบรรทัด"
+          more="เพิ่มระยะบรรทัด"
+          canLess={settings.lineHeight > LINE.min}
+          canMore={settings.lineHeight < LINE.max}
+          onStep={(d) => set({ lineHeight: Math.min(LINE.max, Math.max(LINE.min, round1(settings.lineHeight + d * LINE.step))) })}
         />
         <Segmented
           label="ย่อหน้า"
