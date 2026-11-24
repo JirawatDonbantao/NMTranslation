@@ -11,11 +11,11 @@ export const KIND_OPTIONS = [
 export const KIND_LABEL = Object.fromEntries(KIND_OPTIONS)
 
 // สถานะของศัพท์ (ระบบตรวจอัตโนมัติ):
-//   ทดลอง = ระบบจดจากการแปล ยังไม่มีคนตรวจ · ยืนยันแล้ว = ผ่านการตรวจแล้ว · ของคุณ = ผู้ใช้ใส่/แก้/ยืนยันเอง
+//   รอตรวจ (trial) = ระบบจดจากการแปล ยังไม่มีคนตรวจ · ยืนยันแล้ว = ผ่านการตรวจแล้ว · ของคุณ = ผู้ใช้ใส่/แก้/ยืนยันเอง
 export function glossaryStatus(entry) {
   if (entry.origin === 'manual') return { key: 'mine', label: 'ของคุณ', className: 'bg-brand-soft text-brand' }
   if (entry.status === 'confirmed') return { key: 'confirmed', label: 'ยืนยันแล้ว', className: 'bg-translator-soft text-text' }
-  return { key: 'trial', label: 'ทดลอง', className: 'bg-accent-soft text-text' }
+  return { key: 'trial', label: 'รอตรวจ', className: 'bg-accent-soft text-text' }
 }
 
 // ศัพท์นี้อยู่ในต้นฉบับไหม (ตรงกับฝั่ง server: ชื่อตัวละคร/คำที่มีตัวใหญ่ = เทียบตรงตัวพิมพ์ · คำเล็ก = ไม่สนตัวพิมพ์ · ทั้งคำ)

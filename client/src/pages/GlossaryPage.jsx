@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { apiRequest } from '../api'
 import GlossaryPanel from '../GlossaryPanel'
+import SeriesNav from '../components/SeriesNav'
 import { Notice, Spinner } from '../components/ui'
 import { navigate } from '../lib/router'
 
 // 09 ตารางศัพท์ของเรื่อง (ใช้แผง Glossary เดิมจากเฟส 1 · ค้น-แทนที่ทุกตอนอยู่ในเฟส 2b)
-function GlossaryPage({ seriesId }) {
+function GlossaryPage({ seriesId, route }) {
   const [seriesList, setSeriesList] = useState(null)
   const [error, setError] = useState('')
 
@@ -35,8 +36,12 @@ function GlossaryPage({ seriesId }) {
       <a href={`#/s/${seriesId}`} className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
         <ArrowLeft size={18} aria-hidden="true" /> {series?.name ?? 'กลับ'}
       </a>
-      <h1 className="text-xl font-semibold">ศัพท์ของเรื่อง</h1>
+      <h1 className="text-xl font-semibold">คลังศัพท์</h1>
+      {series && <SeriesNav seriesId={seriesId} active="glossary" chapterCount={series.chapterCount} trialCount={series.trialCount} />}
+      {!series && <Notice type="error">ไม่พบเรื่องนี้</Notice>}
       <GlossaryPanel
+        page
+        initialStatus={route.query.get('status') === 'trial' ? 'trial' : 'all'}
         seriesList={seriesList}
         series={series}
         onChanged={load}

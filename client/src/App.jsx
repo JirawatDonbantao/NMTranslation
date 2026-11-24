@@ -53,7 +53,7 @@ function App() {
   else if (route.name === 'series') page = <SeriesPage key={route.id} seriesId={route.id} mode={mode} route={route} />
   else if (route.name === 'newSeries') page = <NewSeries />
   else if (route.name === 'addChapters') page = <AddChapters key={route.id} seriesId={route.id} />
-  else if (route.name === 'glossary') page = <GlossaryPage key={route.id} seriesId={route.id} />
+  else if (route.name === 'glossary') page = <GlossaryPage key={`${route.id}/${route.query.get('status')}`} seriesId={route.id} route={route} />
   else if (route.name === 'translate') page = <TranslatePage />
   else if (route.name === 'desk') {
     // โต๊ะนักแปลใช้เต็มความกว้างจอ (3 คอลัมน์) ไม่จำกัด max-w เหมือนหน้าอื่น

@@ -3,14 +3,15 @@ import { useEffect, useState } from 'react'
 import { apiRequest } from './api'
 import GlossaryTable from './GlossaryTable'
 import ReplaceDialog from './components/ReplaceDialog'
+import { Spinner } from './components/ui'
 import { KIND_OPTIONS } from './glossaryKinds'
 
 const inputClass =
-  'rounded-md border border-control bg-bg px-2 py-1.5 text-sm text-text placeholder:text-text-muted focus:border-translator'
+  'min-h-11 rounded-md border border-control bg-bg px-3 py-1.5 text-sm text-text placeholder:text-text-muted focus:border-translator'
 const buttonClass =
-  'cursor-pointer rounded-md bg-translator px-3 py-1.5 text-sm font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
+  'min-h-11 cursor-pointer rounded-md bg-translator px-4 py-1.5 text-sm font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
 const ghostButtonClass =
-  'cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2'
+  'min-h-11 cursor-pointer rounded-md border border-control px-4 py-1.5 text-sm text-text hover:bg-surface-2'
 
 const EMPTY_FORM = { source: '', target: '', kind: 'term', note: '', avoid: '' }
 
@@ -23,8 +24,10 @@ const PASTE_EXAMPLE = [
 // แผง Glossary แบ่งเป็นขั้น: ① เลือก/สร้างเรื่อง ② วางศัพท์ ③ ดูรายการ  (ตั้งค่าเรื่องซ่อนไว้ด้านล่าง)
 // seriesList = เรื่องทั้งหมด, series = เรื่องที่เลือก (หรือ null)
 // onChanged = ให้ App โหลดรายชื่อเรื่องใหม่, onSelectSeries = เปลี่ยนเรื่องที่เลือก (ใช้ร่วมกับเมนูด้านบน)
-function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
+// page = อยู่ในหน้าคลังศัพท์ของเรื่อง (ไม่ต้องเลือกเรื่อง · ตั้งค่า/ลบเรื่องอยู่แท็บตั้งค่าเรื่อง)
+function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries, page = false, initialStatus }) {
   const [entries, setEntries] = useState([])
+  const [loadedFor, setLoadedFor] = useState(null) // เรื่องที่โหลดศัพท์เสร็จแล้ว
   const [creating, setCreating] = useState(false)
   const [newSeriesName, setNewSeriesName] = useState('')
   const [styleNote, setStyleNote] = useState(series?.styleNote ?? '')
@@ -42,7 +45,9 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
     let cancelled = false
     apiRequest(`/series/${seriesId}/glossary`)
       .then((data) => {
-        if (!cancelled) setEntries(data)
+        if (cancelled) return
+        setEntries(data)
+        setLoadedFor(seriesId)
       })
       .catch((error) => {
         if (!cancelled) setStatus({ type: 'error', text: error.message })
@@ -195,25 +200,17 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
     }
   }
 
-  const stepTitle = (number, text) => (
-    <h3 className="mb-2 text-sm font-semibold text-text">
-      <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-translator-soft text-xs text-text">
-        {number}
-      </span>
-      {text}
-    </h3>
-  )
-
   return (
-    <section className="mb-6 rounded-lg border border-border bg-surface p-4">
+    <section className={page ? '' : 'mb-6 rounded-lg border border-border bg-surface p-4'}>
       {dialog}
-      <h2 className="font-semibold text-translator">Glossary — ศัพท์ประจำเรื่อง</h2>
+      {!page && <h2 className="font-semibold text-translator">คลังศัพท์ประจำเรื่อง</h2>}
       <p className="mb-4 text-sm text-text-muted">
         จดชื่อตัวละครและศัพท์ที่ต้องแปลเหมือนเดิมทุกตอน เวลาแปลเรื่องนี้ ระบบจะสั่งให้ Gemini ใช้คำของคุณเสมอ
       </p>
 
       {status.text && (
         <p
+          role={status.type === 'error' ? 'alert' : 'status'}
           className={`mb-4 rounded-md px-3 py-2 text-sm ${
             status.type === 'error' ? 'bg-danger-soft text-danger' : 'bg-brand-soft text-brand'
           }`}
@@ -222,9 +219,9 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
         </p>
       )}
 
-      {/* ① เลือก/สร้างเรื่อง */}
-      <div className="mb-5">
-        {stepTitle(1, 'เลือกเรื่อง')}
+      {/* เลือก/สร้างเรื่อง (หน้าแปลด่วน) */}
+      {!page && <div className="mb-5">
+        <h3 className="mb-2 text-sm font-semibold">เลือกเรื่อง</h3>
         {!creating ? (
           <div className="flex flex-wrap items-center gap-2">
             {seriesList.length > 0 && (
@@ -262,13 +259,14 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
             </button>
           </form>
         )}
-      </div>
+      </div>}
 
       {series && (
         <>
-          {/* ② วางศัพท์ */}
-          <div className="mb-5">
-            {stepTitle(2, `ใส่ศัพท์ของ "${series.name}"`)}
+          {/* วางศัพท์ */}
+          <details className="mb-4 rounded-md border border-border">
+            <summary className="flex min-h-11 cursor-pointer items-center px-3 font-medium">+ เพิ่มศัพท์</summary>
+            <div className="p-3 pt-0">
             <p className="mb-2 text-xs text-text-muted">
               วางได้ทีละหลายคำ บรรทัดละคำ แบบนี้ <span className="font-mono text-text">คำต้นฉบับ = คำแปล</span>{' '}
               (ถ้าเป็นชื่อคน ต่อท้ายด้วย <span className="font-mono text-text">| ตัวละคร | โน้ต</span> ได้ · คำที่ไม่อยากให้ AI ใช้ ต่อท้ายด้วย{' '}
@@ -285,7 +283,7 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
             </button>
 
             <details className="mt-3">
-              <summary className="cursor-pointer text-xs text-text-muted">หรือเพิ่มทีละคำด้วยฟอร์ม</summary>
+              <summary className="min-h-11 cursor-pointer py-2 text-xs text-text-muted">หรือเพิ่มทีละคำด้วยฟอร์ม</summary>
               <form onSubmit={handleAddEntry} className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
                 <input
                   value={form.source}
@@ -327,23 +325,24 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
                 </button>
               </form>
             </details>
-          </div>
+            </div>
+          </details>
 
-          {/* ③ รายการศัพท์ */}
+          {/* รายการศัพท์ */}
           <div className="mb-5">
-            {stepTitle(3, `ศัพท์ทั้งหมด ${entries.length} คำ`)}
-            <GlossaryTable
+            {loadedFor !== seriesId ? (status.type === 'error' ? null : <Spinner text="กำลังโหลดศัพท์..." />) : <GlossaryTable
               seriesName={series.name}
               entries={entries}
               onSave={handleSaveEntry}
               onConfirm={(entry) => handleSaveEntry(entry.id, {})}
               onDelete={handleDeleteEntry}
-            />
+              initialStatus={initialStatus}
+            />}
           </div>
 
           {/* ค้น-แทนที่เองในทุกตอน (เช่น แก้สรรพนามหรือคำที่ไม่ได้อยู่ในตาราง) */}
           <details className="mb-4">
-            <summary className="cursor-pointer text-sm text-text-muted">ค้น-แทนที่คำในทุกตอนที่แปลแล้ว</summary>
+            <summary className="min-h-11 cursor-pointer py-2 text-sm text-text-muted">ค้น-แทนที่คำในทุกตอนที่แปลแล้ว</summary>
             <form
               className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
               onSubmit={async (e) => {
@@ -389,8 +388,8 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
           )}
 
           {/* ตั้งค่าเรื่อง (ไม่ได้ใช้บ่อย ซ่อนไว้) */}
-          <details>
-            <summary className="cursor-pointer text-sm text-text-muted">ตั้งค่าเรื่องนี้ (สไตล์การเขียน / ลบเรื่อง)</summary>
+          {!page && <details>
+            <summary className="min-h-11 cursor-pointer py-2 text-sm text-text-muted">ตั้งค่าเรื่องนี้ (สไตล์การเขียน / ลบเรื่อง)</summary>
             <div className="mt-2">
               <label className="mb-1 block text-xs text-text-muted">
                 สไตล์การเขียน: การบรรยาย บรรยากาศ จังหวะประโยค ระดับภาษา (ไม่ใส่ก็ได้)
@@ -414,7 +413,7 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
                 </button>
               </div>
             </div>
-          </details>
+          </details>}
         </>
       )}
     </section>

@@ -2,15 +2,19 @@ import { Fragment, useState } from 'react'
 import { KIND_LABEL, KIND_OPTIONS, glossaryStatus } from './glossaryKinds'
 import CharacterProfileForm from './components/CharacterProfileForm'
 import { profileSummary } from './lib/characterProfile'
+import { countBy, filterEntries, paginate } from './lib/glossaryList'
+import { inputClass } from './lib/styles'
+import { Button, Chip } from './components/ui'
 
 const cellInput =
-  'w-full rounded border border-control bg-bg px-1.5 py-1 text-sm text-text focus:border-translator'
+  'min-h-11 w-full rounded border border-control bg-bg px-2 py-1 text-sm text-text focus:border-translator sm:min-h-9'
+const rowButton = 'min-h-11 cursor-pointer rounded px-3 hover:bg-surface-2 sm:min-h-9 sm:px-2'
 
 const statusOf = glossaryStatus
 
 const STATUS_FILTERS = [
   ['all', 'ทั้งหมด'],
-  ['trial', 'ทดลอง'],
+  ['trial', 'รอตรวจ'],
   ['confirmed', 'ยืนยันแล้ว'],
   ['mine', 'ของคุณ'],
 ]
@@ -31,19 +35,30 @@ function exportEntries(seriesName, entries) {
 }
 
 // ตารางศัพท์: ค้นหา กรองตามสถานะ แก้ในแถว กดยืนยัน ลบ (ลบ = ระบบจะไม่จดคำนี้อีก) และส่งออกไฟล์
-function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
+// initialStatus = ตัวกรองสถานะตอนเปิด (เช่นมาจากป้าย “รอตรวจ”)
+function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete, initialStatus = 'all' }) {
   const [query, setQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState(initialStatus)
+  const [kind, setKind] = useState('all')
+  const [pageNo, setPageNo] = useState(1)
   const [editing, setEditing] = useState(null) // { id, target, kind, note, avoid }
   const [profileOf, setProfileOf] = useState(null) // id ของตัวละครที่เปิดฟอร์มข้อมูลตัวละคร (เฟส 3.8 A)
 
-  const counts = entries.reduce((acc, e) => ({ ...acc, [statusOf(e).key]: (acc[statusOf(e).key] ?? 0) + 1 }), {})
-  const q = query.trim().toLowerCase()
-  const visible = entries.filter(
-    (e) =>
-      (statusFilter === 'all' || statusOf(e).key === statusFilter) &&
-      (!q || e.source.toLowerCase().includes(q) || e.target.includes(query.trim()) || e.note.toLowerCase().includes(q) || (e.avoid ?? '').includes(query.trim()))
-  )
+  const counts = countBy(entries, (e) => statusOf(e).key)
+  const kindCounts = countBy(entries, (e) => e.kind)
+  const found = filterEntries(entries, { status: statusFilter, kind, query })
+  const { page, pages, from, to, items: visible } = paginate(found, pageNo)
+  // เปลี่ยนตัวกรอง = กลับหน้าแรก
+  const change = (fn) => {
+    setPageNo(1)
+    fn()
+  }
+  const clear = () =>
+    change(() => {
+      setQuery('')
+      setStatusFilter('all')
+      setKind('all')
+    })
 
   const saveEdit = async () => {
     const { id, ...changes } = editing
@@ -53,44 +68,42 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
   }
 
   if (entries.length === 0) {
-    return <p className="text-sm text-text-muted">ยังไม่มีศัพท์ แปลตอนแรกของเรื่องนี้ ระบบจะจดให้เอง หรือวางรายการด้านบน</p>
+    return <p className="text-sm text-text-muted">ยังไม่มีศัพท์ แปลตอนแรกของเรื่องนี้ ระบบจะจดให้เอง หรือกด “เพิ่มศัพท์”</p>
   }
 
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <input
+          type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="ค้นหาศัพท์..."
-          className="min-w-40 flex-1 rounded-md border border-control bg-bg px-2 py-1.5 text-sm text-text placeholder:text-text-muted focus:border-translator"
+          onChange={(e) => change(() => setQuery(e.target.value))}
+          placeholder="ค้นหาคำต้นฉบับ คำแปล โน้ต"
+          aria-label="ค้นหาศัพท์"
+          className={`${inputClass} min-h-11 max-w-full min-w-48 flex-1`}
         />
-        <div className="flex flex-wrap gap-1">
+        <select aria-label="กรองตามประเภท" value={kind} onChange={(e) => change(() => setKind(e.target.value))} className={`${inputClass} min-h-11 max-w-48`}>
+          <option value="all">ทุกประเภท ({entries.length})</option>
+          {KIND_OPTIONS.filter(([value]) => kindCounts[value] || kind === value).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label} ({kindCounts[value] ?? 0})
+            </option>
+          ))}
+        </select>
+        <Button onClick={() => exportEntries(seriesName, entries)}>ส่งออกไฟล์</Button>
+        <div role="group" aria-label="กรองตามสถานะ" className="flex w-full flex-wrap gap-2">
           {STATUS_FILTERS.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setStatusFilter(key)}
-              className={`cursor-pointer rounded-full px-2.5 py-1 text-xs ${
-                statusFilter === key ? 'bg-translator text-bg' : 'bg-surface-2 text-text hover:bg-surface-2'
-              }`}
-            >
+            <Chip key={key} tone="translator" selected={statusFilter === key} onClick={() => change(() => setStatusFilter(key))}>
               {label} {key === 'all' ? entries.length : (counts[key] ?? 0)}
-            </button>
+            </Chip>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => exportEntries(seriesName, entries)}
-          className="cursor-pointer rounded-md border border-control px-2.5 py-1 text-xs text-text hover:bg-surface-2"
-        >
-          ส่งออกไฟล์
-        </button>
       </div>
 
-      <div className="max-h-[28rem] overflow-auto rounded-md border border-border">
-        <table className="w-full min-w-[50rem] text-left text-sm">
-          <thead className="sticky top-0 bg-surface-2 text-text-muted">
+      {/* มือถือ: แต่ละคำเป็นบล็อกเรียงลง (ไม่ต้องเลื่อนตารางไปทางขวา) */}
+      <div className="rounded-md border border-border sm:overflow-x-auto">
+        <table className="block w-full text-left text-sm sm:table sm:min-w-[46rem]">
+          <thead className="hidden bg-surface-2 text-text-muted sm:table-header-group">
             <tr>
               <th className="px-3 py-2 font-medium">ต้นฉบับ</th>
               <th className="px-3 py-2 font-medium">คำแปล</th>
@@ -101,15 +114,15 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
               <th className="px-3 py-2" />
             </tr>
           </thead>
-          <tbody>
+          <tbody className="block sm:table-row-group">
             {visible.map((entry) => {
               const status = statusOf(entry)
               const isEditing = editing?.id === entry.id
               return (
                 <Fragment key={entry.id}>
-                <tr className="border-t border-border align-top">
-                  <td className="px-3 py-1.5 font-mono text-text">{entry.source}</td>
-                  <td className="px-3 py-1.5 text-text">
+                <tr className="block border-t border-border py-2 align-top first:border-t-0 sm:table-row sm:py-0">
+                  <td className="block px-3 py-0.5 font-mono text-text sm:table-cell sm:py-2">{entry.source}</td>
+                  <td className="block px-3 py-0.5 text-base text-text sm:table-cell sm:py-2 sm:text-sm">
                     {isEditing ? (
                       <input
                         autoFocus
@@ -127,7 +140,8 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                       </>
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-danger">
+                  <td className={`px-3 py-0.5 text-danger sm:table-cell sm:py-2 ${isEditing || entry.avoid ? 'block' : 'hidden'}`}>
+                    <span className="text-xs text-text-muted sm:hidden">ห้ามใช้ </span>
                     {isEditing ? (
                       <input
                         value={editing.avoid}
@@ -140,7 +154,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                       entry.avoid || <span className="text-text-muted">—</span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-text-muted">
+                  <td className="inline-block px-3 py-0.5 whitespace-nowrap text-text-muted sm:table-cell sm:py-2">
                     {isEditing ? (
                       <select
                         value={editing.kind}
@@ -157,7 +171,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                       (KIND_LABEL[entry.kind] ?? entry.kind)
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-text-muted">
+                  <td className={`px-3 py-0.5 text-text-muted sm:table-cell sm:py-2 ${isEditing || entry.note ? 'block' : 'hidden'}`}>
                     {isEditing ? (
                       <input
                         value={editing.note}
@@ -169,19 +183,19 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                       entry.note
                     )}
                   </td>
-                  <td className="px-3 py-1.5">
+                  <td className="inline-block px-3 py-0.5 sm:table-cell sm:py-2">
                     <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs ${status.className}`}>{status.label}</span>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs">
+                  <td className="block px-1 text-sm whitespace-nowrap sm:table-cell sm:px-3 sm:text-right sm:text-xs">
                     {isEditing ? (
                       <>
-                        <button type="button" onClick={saveEdit} className="cursor-pointer rounded px-2 py-1.5 text-brand hover:bg-surface-2">
+                        <button type="button" onClick={saveEdit} className={`${rowButton} text-brand`}>
                           บันทึก
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditing(null)}
-                          className="cursor-pointer rounded px-2 py-1.5 text-text-muted hover:bg-surface-2"
+                          className={`${rowButton} text-text-muted`}
                         >
                           ยกเลิก
                         </button>
@@ -194,9 +208,9 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                             title="ถูกต้องแล้ว ให้เป็นคำของคุณ ระบบจะไม่แตะอีก"
                             onClick={() => onConfirm(entry)}
                             aria-label={`ยืนยัน ${entry.source}`}
-                            className="cursor-pointer rounded px-2 py-1.5 text-brand hover:bg-surface-2"
+                            className={`${rowButton} text-brand`}
                           >
-                            ✓
+                            ✓ ถูกแล้ว
                           </button>
                         )}
                         {entry.kind === 'character' && (
@@ -205,7 +219,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                             title="ข้อมูลตัวละคร: เพศ โลก สรรพนาม (AI ใช้ตอนแปล)"
                             onClick={() => setProfileOf(profileOf === entry.id ? null : entry.id)}
                             aria-label={`ข้อมูลตัวละคร ${entry.source}`}
-                            className="cursor-pointer rounded px-2 py-1.5 text-translator hover:bg-surface-2"
+                            className={`${rowButton} text-translator`}
                           >
                             ตัวละคร
                           </button>
@@ -214,7 +228,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                           type="button"
                           onClick={() => setEditing({ id: entry.id, target: entry.target, kind: entry.kind, note: entry.note, avoid: entry.avoid ?? '' })}
                           aria-label={`แก้ ${entry.source}`}
-                          className="cursor-pointer rounded px-2 py-1.5 text-translator hover:bg-surface-2"
+                          className={`${rowButton} text-translator`}
                         >
                           แก้
                         </button>
@@ -223,7 +237,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                           title="ลบ และไม่ต้องจดคำนี้ให้เรื่องนี้อีก"
                           onClick={() => onDelete(entry)}
                           aria-label={`ลบ ${entry.source}`}
-                          className="cursor-pointer rounded px-2 py-1.5 text-danger hover:bg-surface-2"
+                          className={`${rowButton} text-danger`}
                         >
                           ลบ
                         </button>
@@ -232,8 +246,8 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                   </td>
                 </tr>
                 {profileOf === entry.id && (
-                  <tr className="border-t border-border">
-                    <td colSpan={7} className="px-3 py-2">
+                  <tr className="block border-t border-border sm:table-row">
+                    <td colSpan={7} className="block px-3 py-2 sm:table-cell">
                       <CharacterProfileForm
                         entry={entry}
                         onCancel={() => setProfileOf(null)}
@@ -250,11 +264,36 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
             })}
           </tbody>
         </table>
-        {visible.length === 0 && <p className="p-3 text-sm text-text-muted">ไม่พบศัพท์ที่ตรงกับการค้นหา</p>}
+        {found.length === 0 && (
+          <div className="p-6 text-center text-text-muted">
+            <p className="mb-3">{statusFilter === 'trial' && !query && kind === 'all' ? 'ไม่มีคำรอตรวจแล้ว' : 'ไม่พบศัพท์ที่ตรงกับที่ค้นหาหรือกรองไว้'}</p>
+            <Button onClick={clear}>ดูศัพท์ทั้งหมด</Button>
+          </div>
+        )}
       </div>
+      {found.length > 0 && (
+        <nav aria-label="หน้าของคลังศัพท์" className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1 text-text-muted" aria-live="polite">
+            คำที่ {from}–{to} จาก {found.length}
+          </span>
+          {pages > 1 && (
+            <>
+              <Button disabled={page <= 1} onClick={() => setPageNo(page - 1)}>
+                ก่อนหน้า
+              </Button>
+              <span>
+                หน้า {page}/{pages}
+              </span>
+              <Button disabled={page >= pages} onClick={() => setPageNo(page + 1)}>
+                ถัดไป
+              </Button>
+            </>
+          )}
+        </nav>
+      )}
       <p className="mt-2 text-xs text-text-muted">
-        ทดลอง = ระบบจดให้ รอคุณตรวจ (ถูกแล้วกด ✓) · ยืนยันแล้ว = ยืนยันไว้ตั้งแต่ระบบเดิม · ของคุณ = คุณใส่/แก้/กด ✓ เอง ·
-        ห้ามใช้ = คำที่ AI ห้ามเขียนแทน (เจอในคำแปลจะเตือน) · ลบแล้วระบบจะไม่จดคำนั้นให้อีก · มือถือเลื่อนตารางไปทางขวาเพื่อดูโน้ตและปุ่ม
+        รอตรวจ = ระบบจดให้ รอคุณดู (ถูกแล้วกด ✓) · ยืนยันแล้ว = ยืนยันไว้ตั้งแต่ระบบเดิม · ของคุณ = คุณใส่/แก้/กด ✓ เอง ·
+        ห้ามใช้ = คำที่ AI ห้ามเขียนแทน (เจอในคำแปลจะเตือน) · ลบแล้วระบบจะไม่จดคำนั้นให้อีก
       </p>
     </div>
   )
