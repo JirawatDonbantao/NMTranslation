@@ -3,7 +3,7 @@
 
 /* โทเคนสีจากชุดออกแบบเฟส 2 (Content test/design-14พย/.../01-tokens/tailwind-v4-theme.css) */
 @theme {
-  --font-ui: "Noto Sans Thai", "IBM Plex Sans Thai", system-ui, sans-serif;
+  --font-ui: "Noto Sans Thai", system-ui, sans-serif;
   --font-reading: "Noto Serif Thai", serif;
 
   --color-bg: var(--nmt-bg);

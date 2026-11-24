@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { ChevronLeft, ChevronRight, Minus, Moon, Plus, ScrollText, Sun, X } from 'lucide-react'
-import { READING_FONTS, familyOf, fontOf, loadFont, stepFont } from '../lib/readingFonts'
+import { READING_FONTS, WEIGHTS, familyOf, fontOf, loadFont, stepFont } from '../lib/readingFonts'
 import { DEFAULT_READER } from '../lib/prefs'
 
 const THEMES = [
@@ -38,12 +38,12 @@ function Segmented({ label, options, value, onChange }) {
 }
 
 // เลือกฟอนต์: ‹ ชื่อฟอนต์ (แสดงด้วยตัวมันเอง) › วนรอบ
-function FontStepper({ value, onChange }) {
+function FontStepper({ value, weight, onChange }) {
   const font = fontOf(value)
   // ตัวข้างๆ โหลดรอไว้ กดแล้วเห็นทันที
   useEffect(() => {
-    ;[-1, 0, 1].forEach((step) => loadFont(stepFont(value, step)))
-  }, [value])
+    ;[-1, 0, 1].forEach((step) => loadFont(stepFont(value, step), weight))
+  }, [value, weight])
   const button = 'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-control hover:bg-surface-2'
   return (
     <div role="group" aria-label="ตัวอักษร">
@@ -53,10 +53,10 @@ function FontStepper({ value, onChange }) {
           <ChevronLeft size={20} aria-hidden="true" />
         </button>
         <div className="min-w-0 flex-1 text-center" aria-live="polite">
-          <p className="truncate text-lg leading-snug" style={{ fontFamily: familyOf(font) }}>
+          <p className="truncate text-lg leading-snug" style={{ fontFamily: familyOf(font), fontWeight: weight }}>
             {font.name}
           </p>
-          <p className="truncate text-sm text-text-muted" style={{ fontFamily: familyOf(font) }}>
+          <p className="truncate text-sm text-text-muted" style={{ fontFamily: familyOf(font), fontWeight: weight }}>
             {font.look}
           </p>
         </div>
@@ -105,7 +105,16 @@ function ReaderSettings({ settings, onChange, onClose }) {
         </div>
 
         <Segmented label="ธีม" options={THEMES} value={settings.theme} onChange={(theme) => set({ theme })} />
-        <FontStepper value={settings.font} onChange={(font) => set({ font })} />
+        <FontStepper value={settings.font} weight={WEIGHTS[settings.weight] ?? 400} onChange={(font) => set({ font })} />
+        <Segmented
+          label="ความหนา"
+          options={[
+            ['light', 'บาง'],
+            ['normal', 'ปกติ'],
+          ]}
+          value={settings.weight}
+          onChange={(weight) => set({ weight })}
+        />
 
         <div>
           <p className="mb-1.5 text-sm text-text-muted">ขนาดตัวอักษร</p>

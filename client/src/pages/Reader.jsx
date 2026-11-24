@@ -10,7 +10,7 @@ import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { navigate, readPath } from '../lib/router'
-import { familyOf, fontOf, loadFont, sizeOf } from '../lib/readingFonts'
+import { familyOf, fontOf, loadFont, sizeOf, WEIGHTS } from '../lib/readingFonts'
 import { useReaderSettings } from '../lib/prefs'
 
 const WIDTH = { narrow: 'md:max-w-[580px]', medium: 'md:max-w-[680px]', wide: 'md:max-w-[780px]' }
@@ -128,7 +128,7 @@ function Reader({ chapterId, mode }) {
   }, [chapter, flush])
 
   // เปลี่ยนฟอนต์/ขนาด/ระยะ → ความยาวหน้าเปลี่ยน ให้ยังอยู่ตรงที่อ่านเดิม · ฟอนต์โหลดเสร็จทีหลังก็จัดให้อีกครั้ง (ถ้ายังไม่ได้เลื่อนเอง)
-  const { font, size, lineHeight, width, showSource, paragraph } = settings
+  const { font, size, lineHeight, width, showSource, paragraph, weight } = settings
   const firstLayout = useRef(true)
   useLayoutEffect(() => {
     const goTo = (percent) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * percent)
@@ -143,7 +143,7 @@ function Reader({ chapterId, mode }) {
     const events = ['wheel', 'touchmove', 'keydown', 'pointerdown']
     events.forEach((name) => window.addEventListener(name, onMove, { passive: true, once: true }))
     const height = document.documentElement.scrollHeight
-    loadFont(fontOf(font)).then(() =>
+    loadFont(fontOf(font), WEIGHTS[weight]).then(() =>
       requestAnimationFrame(() => {
         if (cancelled || moved || document.documentElement.scrollHeight === height) return
         const keep = percent || restoredPercent.current
@@ -154,7 +154,7 @@ function Reader({ chapterId, mode }) {
       cancelled = true
       events.forEach((name) => window.removeEventListener(name, onMove))
     }
-  }, [font, size, lineHeight, width, showSource, paragraph])
+  }, [font, size, lineHeight, width, showSource, paragraph, weight])
 
   // แถบบน: เลื่อนลง = ซ่อน · เลื่อนขึ้น = กลับมา (ไม่ใช้การแตะ จึงไม่ชนกับการแตะย่อหน้าดูต้นฉบับ)
   const { autoHide } = settings
@@ -223,6 +223,7 @@ function Reader({ chapterId, mode }) {
   const refineActive = Boolean(refine.running || refine.failure || chapter.refine)
   const readingFont = fontOf(settings.font)
   const fontFamily = familyOf(readingFont)
+  const fontWeight = WEIGHTS[settings.weight] ?? 400
   const book = settings.paragraph === 'book'
   const toggleSource = (i) =>
     setOpenSource((set) => {
@@ -300,13 +301,13 @@ function Reader({ chapterId, mode }) {
       ) : (
         <article
           className={`mx-auto max-w-full px-5 pt-6 pb-10 ${WIDTH[settings.width] ?? WIDTH.medium}`}
-          style={{ fontFamily, fontSize: `${sizeOf(readingFont, settings.size)}px`, lineHeight: settings.lineHeight }}
+          style={{ fontFamily, fontWeight, fontSize: `${sizeOf(readingFont, settings.size)}px`, lineHeight: settings.lineHeight }}
           lang="th"
         >
           {/* ปุ่มเกลาอยู่ท้ายบท (ไม่กวนตอนเริ่มอ่าน) · มีงาน/ข้อเสนอค้าง = ขึ้นบนสุด */}
-          {translator && refineActive && <RefineBar refine={chapter.refine} r={refine} className="mb-6 font-ui" />}
+          {translator && refineActive && <RefineBar refine={chapter.refine} r={refine} className="mb-6 font-ui font-normal" />}
           {chapter.manualProgress && chapter.manualProgress.done < chapter.manualProgress.total && (
-            <div className="mb-6 font-ui" style={{ fontSize: '0.875rem', lineHeight: 1.5 }}>
+            <div className="mb-6 font-ui font-normal" style={{ fontSize: '0.875rem', lineHeight: 1.5 }}>
               <Notice type="warn">
                 ตอนนี้แปลเองยังไม่ครบ ({chapter.manualProgress.done}/{chapter.manualProgress.total} ย่อหน้า) · ย่อหน้าที่ยังไม่แปลจะเป็นภาษาอังกฤษ
                 {translator && (
@@ -345,7 +346,7 @@ function Reader({ chapterId, mode }) {
                   <p
                     lang="en"
                     {...(translator ? { 'data-pick': 'source', 'data-para': i } : {})}
-                    className="mt-1 border-l-2 border-border pl-3 font-ui text-text-muted"
+                    className="mt-1 border-l-2 border-border pl-3 font-ui font-normal text-text-muted"
                     style={{ fontSize: '0.8em', lineHeight: 1.6 }}
                   >
                     {pair.source}
@@ -366,7 +367,7 @@ function Reader({ chapterId, mode }) {
                   <FlagForm busy={busy} onSubmit={(reason, note) => sendFlag(i, reason, note)} onCancel={() => setTool(null)} />
                 )}
                 {isSelected && !tool && (
-                  <div className="mt-1 flex flex-wrap items-center gap-2 font-ui text-sm" style={{ lineHeight: 1.4 }}>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 font-ui font-normal text-sm" style={{ lineHeight: 1.4 }}>
                     {pair.source ? (
                       !settings.showSource && (
                         <button
@@ -404,7 +405,7 @@ function Reader({ chapterId, mode }) {
           })}
 
           {translator && (chapter.model || chapter.leftovers?.length > 0 || chapter.avoidHits?.length > 0 || chapter.styleHits?.length > 0 || !aligned) && (
-            <div className="mt-8 space-y-2 rounded-lg border border-info/30 bg-info-soft p-3 font-ui text-sm" style={{ lineHeight: 1.5 }}>
+            <div className="mt-8 space-y-2 rounded-lg border border-info/30 bg-info-soft p-3 font-ui font-normal text-sm" style={{ lineHeight: 1.5 }}>
               {chapter.model && <p>โมเดล: {chapter.model}</p>}
               {!aligned && (
                 <p>
@@ -430,8 +431,8 @@ function Reader({ chapterId, mode }) {
             </div>
           )}
 
-          {translator && !refineActive && <RefineBar refine={chapter.refine} r={refine} className="mt-8 font-ui" />}
-          <nav className="mt-10 flex gap-2 font-ui" style={{ lineHeight: 1.4 }} aria-label="เปลี่ยนตอน">
+          {translator && !refineActive && <RefineBar refine={chapter.refine} r={refine} className="mt-8 font-ui font-normal" />}
+          <nav className="mt-10 flex gap-2 font-ui font-normal" style={{ lineHeight: 1.4 }} aria-label="เปลี่ยนตอน">
             <button
               type="button"
               disabled={!neighbours.prev}
@@ -450,7 +451,7 @@ function Reader({ chapterId, mode }) {
             </button>
           </nav>
           {!neighbours.next && (
-            <p className="mt-3 text-center font-ui text-sm text-text-muted" style={{ lineHeight: 1.5 }}>
+            <p className="mt-3 text-center font-ui font-normal text-sm text-text-muted" style={{ lineHeight: 1.5 }}>
               อ่านถึงตอนล่าสุดที่แปลแล้ว
             </p>
           )}

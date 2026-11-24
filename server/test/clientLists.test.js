@@ -126,11 +126,10 @@ test('มีผลตั้งแต่บทที่ (หน้าเว็บ
   assert.deepEqual(groupsOf([c], entries, 4).map((g) => [g.name, g.entry?.target, g.members.length]), [['Han Li', 'ฮันหลี', 1], ['Guild', 'กิลด์', 0]]);
 });
 
-test('ฟอนต์อ่าน: 5 แบบ วนรอบ · ค่าเก่า serif/sans ใช้ต่อได้ · ค่าไม่รู้จัก = แบบแรก', async () => {
+test('ฟอนต์อ่าน: 7 แบบ วนรอบ · ค่าเก่า serif/sans ใช้ต่อได้ · ค่าไม่รู้จัก = แบบแรก', async () => {
   const { READING_FONTS, fontOf, stepFont, sizeOf } = await load('readingFonts.js');
-  assert.equal(new Set(READING_FONTS.map((f) => f.id)).size, 5);
+  assert.equal(new Set(READING_FONTS.map((f) => f.id)).size, 7);
   assert.deepEqual([fontOf('serif').id, fontOf('sans').id, fontOf('x').id], ['noto-serif', 'sarabun', 'sarabun']);
-  assert.equal(fontOf('mali').id, 'sarabun', 'ฟอนต์ที่เอาออกแล้ว ใช้แบบแรก');
   assert.deepEqual([sizeOf(fontOf('sarabun'), 19), sizeOf(fontOf('trirong'), 19)], [19, 20]);
-  assert.deepEqual([stepFont('sarabun', -1).id, stepFont('anuphan', 1).id, stepFont('sans', 1).id], ['anuphan', 'sarabun', 'noto-looped']);
+  assert.deepEqual([stepFont('sarabun', -1).id, stepFont('anuphan', 1).id, stepFont('sans', 1).id], ['anuphan', 'sarabun', 'bai-jamjuree']);
 });

@@ -43,6 +43,7 @@ export function usePref(key, fallback) {
 
 export const DEFAULT_READER = {
   theme: 'paper', // light | paper | dark
+  weight: 'light', // light (300) | normal (400) ความหนาตัวอักษร
   font: 'sarabun', // id ใน lib/readingFonts.js
   size: 19, // 15–26
   lineHeight: 1.8, // 1.6 | 1.8 | 2.0 (ค่าเก่าที่ผู้ใช้เก็บไว้ เช่น 1.85 ยังใช้ได้) · ไทยมีสระ/วรรณยุกต์ซ้อน ต้องห่างกว่าอังกฤษ
