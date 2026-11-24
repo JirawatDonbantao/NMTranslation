@@ -43,7 +43,7 @@ export function usePref(key, fallback) {
 
 export const DEFAULT_READER = {
   theme: 'paper', // light | paper | dark
-  font: 'serif', // serif | sans
+  font: 'noto-serif', // id ใน lib/readingFonts.js
   size: 19, // 15–26
   lineHeight: 1.85, // 1.6 | 1.85 | 2.0 (ค่าเก่าที่ผู้ใช้เก็บไว้ เช่น 1.8 ยังใช้ได้) · ไทยมีสระ/วรรณยุกต์ซ้อน ต้องห่างกว่าอังกฤษ
   width: 'medium', // narrow | medium | wide (คอมเท่านั้น)

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { Minus, Moon, Plus, ScrollText, Sun, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Minus, Moon, Plus, ScrollText, Sun, X } from 'lucide-react'
+import { READING_FONTS, familyOf, fontOf, loadFont, stepFont } from '../lib/readingFonts'
 import { DEFAULT_READER } from '../lib/prefs'
 
 const THEMES = [
@@ -36,6 +37,42 @@ function Segmented({ label, options, value, onChange }) {
   )
 }
 
+// เลือกฟอนต์: ‹ ชื่อฟอนต์ (แสดงด้วยตัวมันเอง) › วนรอบ
+function FontStepper({ value, onChange }) {
+  const font = fontOf(value)
+  // ตัวข้างๆ โหลดรอไว้ กดแล้วเห็นทันที
+  useEffect(() => {
+    ;[-1, 0, 1].forEach((step) => loadFont(stepFont(value, step)))
+  }, [value])
+  const button = 'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-control hover:bg-surface-2'
+  return (
+    <div role="group" aria-label="ตัวอักษร">
+      <p className="mb-1.5 text-sm text-text-muted">ตัวอักษร</p>
+      <div className="flex items-center gap-2">
+        <button type="button" aria-label="ตัวอักษรแบบก่อนหน้า" onClick={() => onChange(stepFont(value, -1).id)} className={button}>
+          <ChevronLeft size={20} aria-hidden="true" />
+        </button>
+        <div className="min-w-0 flex-1 text-center" aria-live="polite">
+          <p className="truncate text-lg leading-snug" style={{ fontFamily: familyOf(font) }}>
+            {font.name}
+          </p>
+          <p className="truncate text-sm text-text-muted" style={{ fontFamily: familyOf(font) }}>
+            {font.look}
+          </p>
+        </div>
+        <button type="button" aria-label="ตัวอักษรแบบถัดไป" onClick={() => onChange(stepFont(value, 1).id)} className={button}>
+          <ChevronRight size={20} aria-hidden="true" />
+        </button>
+      </div>
+      <div aria-hidden="true" className="mt-2 flex justify-center gap-1.5">
+        {READING_FONTS.map((f) => (
+          <span key={f.id} className={`size-1.5 rounded-full ${f === font ? 'bg-brand' : 'bg-control'}`} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 // 04 ตั้งค่าการอ่าน: มือถือ = แผ่นเลื่อนจากขอบล่าง · คอม = กล่องลอยมุมขวาบนใต้ปุ่ม Aa
 function ReaderSettings({ settings, onChange, onClose }) {
   const set = (patch) => onChange({ ...settings, ...patch })
@@ -68,15 +105,7 @@ function ReaderSettings({ settings, onChange, onClose }) {
         </div>
 
         <Segmented label="ธีม" options={THEMES} value={settings.theme} onChange={(theme) => set({ theme })} />
-        <Segmented
-          label="ตัวอักษร"
-          options={[
-            ['serif', 'มีหัว'],
-            ['sans', 'ไม่มีหัว'],
-          ]}
-          value={settings.font}
-          onChange={(font) => set({ font })}
-        />
+        <FontStepper value={settings.font} onChange={(font) => set({ font })} />
 
         <div>
           <p className="mb-1.5 text-sm text-text-muted">ขนาดตัวอักษร</p>

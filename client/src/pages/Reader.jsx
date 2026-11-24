@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Flag, Languages, List, Pencil, PanelsTopLeft } from 'lucide-react'
 import { API_BASE, apiRequest } from '../api'
 import ReaderChapters from '../components/ReaderChapters'
@@ -10,6 +10,7 @@ import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { navigate, readPath } from '../lib/router'
+import { familyOf, fontOf, loadFont } from '../lib/readingFonts'
 import { useReaderSettings } from '../lib/prefs'
 
 const WIDTH = { narrow: 'md:max-w-[580px]', medium: 'md:max-w-[680px]', wide: 'md:max-w-[780px]' }
@@ -79,11 +80,13 @@ function Reader({ chapterId, mode }) {
 
   // กลับมาตอนเดิม → เลื่อนไปตำแหน่งที่อ่านค้าง (ครั้งเดียว หลังเนื้อหาขึ้นจอ)
   const restored = useRef(false)
+  const restoredPercent = useRef(0)
   useEffect(() => {
     if (!chapter || !series || restored.current) return
     restored.current = true
     const last = series.lastRead
     if (last?.chapterId === chapter.id && last.percent > 0.02 && last.percent < 0.98) {
+      restoredPercent.current = last.percent
       requestAnimationFrame(() => {
         const max = document.documentElement.scrollHeight - window.innerHeight
         window.scrollTo(0, max * last.percent)
@@ -123,6 +126,35 @@ function Reader({ chapterId, mode }) {
       document.removeEventListener('visibilitychange', onHide)
     }
   }, [chapter, flush])
+
+  // เปลี่ยนฟอนต์/ขนาด/ระยะ → ความยาวหน้าเปลี่ยน ให้ยังอยู่ตรงที่อ่านเดิม · ฟอนต์โหลดเสร็จทีหลังก็จัดให้อีกครั้ง (ถ้ายังไม่ได้เลื่อนเอง)
+  const { font, size, lineHeight, width, showSource } = settings
+  const firstLayout = useRef(true)
+  useLayoutEffect(() => {
+    const goTo = (percent) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * percent)
+    const percent = current.current
+    if (firstLayout.current) firstLayout.current = false
+    else if (percent > 0) goTo(percent)
+    let cancelled = false
+    let moved = false
+    const onMove = () => {
+      moved = true
+    }
+    const events = ['wheel', 'touchmove', 'keydown', 'pointerdown']
+    events.forEach((name) => window.addEventListener(name, onMove, { passive: true, once: true }))
+    const height = document.documentElement.scrollHeight
+    loadFont(fontOf(font)).then(() =>
+      requestAnimationFrame(() => {
+        if (cancelled || moved || document.documentElement.scrollHeight === height) return
+        const keep = percent || restoredPercent.current
+        if (keep > 0) goTo(keep)
+      })
+    )
+    return () => {
+      cancelled = true
+      events.forEach((name) => window.removeEventListener(name, onMove))
+    }
+  }, [font, size, lineHeight, width, showSource])
 
   // แถบบน: เลื่อนลง = ซ่อน · เลื่อนขึ้น = กลับมา (ไม่ใช้การแตะ จึงไม่ชนกับการแตะย่อหน้าดูต้นฉบับ)
   const { autoHide } = settings
@@ -189,7 +221,7 @@ function Reader({ chapterId, mode }) {
     }
   }
   const refineActive = Boolean(refine.running || refine.failure || chapter.refine)
-  const fontFamily = settings.font === 'sans' ? 'var(--font-reading-sans)' : 'var(--font-reading)'
+  const fontFamily = familyOf(fontOf(settings.font))
   const toggleSource = (i) =>
     setOpenSource((set) => {
       const next = new Set(set)

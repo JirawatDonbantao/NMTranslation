@@ -125,3 +125,10 @@ test('มีผลตั้งแต่บทที่ (หน้าเว็บ
   const entries = [{ source: 'Han Li', target: 'ฮันหลี', kind: 'term' }, { source: 'Guild', target: 'กิลด์', kind: 'group' }];
   assert.deepEqual(groupsOf([c], entries, 4).map((g) => [g.name, g.entry?.target, g.members.length]), [['Han Li', 'ฮันหลี', 1], ['Guild', 'กิลด์', 0]]);
 });
+
+test('ฟอนต์อ่าน: 5 แบบ วนรอบ · ค่าเก่า serif/sans ใช้ต่อได้ · ค่าไม่รู้จัก = แบบแรก', async () => {
+  const { READING_FONTS, fontOf, stepFont } = await load('readingFonts.js');
+  assert.equal(new Set(READING_FONTS.map((f) => f.id)).size, 5);
+  assert.deepEqual([fontOf('serif').id, fontOf('sans').id, fontOf('x').id], ['noto-serif', 'sarabun', 'noto-serif']);
+  assert.deepEqual([stepFont('noto-serif', -1).id, stepFont('mali', 1).id, stepFont('sans', 1).id], ['mali', 'noto-serif', 'anuphan']);
+});
