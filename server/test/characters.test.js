@@ -93,6 +93,7 @@ test('A+B: ผูกชื่อเรียกอื่น → นับบท�
 // ---------- E: ระบบกรอกให้เอง · F: หาศัพท์ตอนแปลเอง ----------
 const gemini = require('../src/services/geminiTranslate');
 const glossaryRepo = require('../src/db/glossaryRepo');
+const chapterRepo2 = require('../src/db/chapterRepo');
 const { collectTerms } = require('../src/services/termCollector');
 const { wantedProfiles } = require('../src/services/characterProfile');
 
@@ -300,4 +301,35 @@ test('ข้อเสนอสรรพนาม: ตัดคำขัดกั
   assert.deepEqual(find('Caster').profile.suggested, { gender: 'male' });
   const ok = await call('POST', `/glossary/${find('Rock').id}/profile-suggestion/accept`);
   assert.deepEqual([ok.data.profile.firstChapter, ok.data.profile.self], [22, 'ฉัน']);
+});
+
+test('เปลี่ยนชื่อ: เนื้อเรื่อง + สรุปตอน + ชื่อตอนที่ตั้งเอง + โน้ต + ข้อมูลตัวละคร · dryRun ไม่แก้ · สถานะศัพท์ไม่เปลี่ยน · เปลี่ยนกลับได้', async () => {
+  const series = await seriesWith('Rename', [{ source: 'Caster', target: 'คาสเตอร์' }, { source: 'Sunny', target: 'ซันนี่' }]);
+  glossaryRepo.addAutoEntries(series.id, [{ source: 'Han Li', target: 'ฮันหลี', kind: 'term', note: 'ตระกูลของคาสเตอร์' }]);
+  const find = (s) => glossaryRepo.listEntries(series.id).find((e) => e.source === s);
+  await call('PUT', `/glossary/${find('Sunny').id}`, { profile: { self: 'ฉัน', role: 'คู่แข่งคาสเตอร์', special: [{ to: 'คาสเตอร์', use: 'นาย' }] } });
+  const { data: added } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: A\n\nCaster ran.' }] });
+  const id = added.added[0].id;
+  chapterRepo2.saveTranslation(id, 'บทที่ 1: เอ\n\nคาสเตอร์วิ่ง', 'm');
+  await call('PUT', `/chapters/${id}`, { summary: 'คาสเตอร์กับคาสเตอร์', nameTh: 'คาสเตอร์มา' });
+  const body = { from: 'คาสเตอร์', to: 'แคสเตอร์' };
+
+  const dry = await call('POST', `/series/${series.id}/replace`, { ...body, dryRun: true });
+  assert.deepEqual([dry.data.total, dry.data.extras], [1, { summaries: 2, titles: 1, notes: 1, profiles: 2 }]);
+  assert.match((await call('GET', `/chapters/${id}`)).data.summary, /^คาสเตอร์/);
+
+  await call('POST', `/series/${series.id}/replace`, body);
+  const ch = (await call('GET', `/chapters/${id}`)).data;
+  assert.equal(ch.summary, 'แคสเตอร์กับแคสเตอร์');
+  assert.equal(ch.titleTh, 'บทที่ 1: แคสเตอร์มา');
+  assert.equal(ch.text, 'บทที่ 1: เอ\n\nแคสเตอร์วิ่ง');
+  assert.equal(ch.aiTranslation, 'บทที่ 1: เอ\n\nคาสเตอร์วิ่ง', 'ฉบับ AI เดิมเก็บไว้');
+  assert.deepEqual([find('Han Li').note, find('Han Li').status], ['ตระกูลของแคสเตอร์', 'trial']);
+  assert.deepEqual([find('Sunny').profile.role, find('Sunny').profile.special, find('Sunny').profile.self], ['คู่แข่งแคสเตอร์', [{ to: 'แคสเตอร์', use: 'นาย' }], 'ฉัน']);
+  const left = await call('POST', `/series/${series.id}/replace`, { ...body, dryRun: true });
+  assert.deepEqual([left.data.total, Object.values(left.data.extras)], [0, [0, 0, 0, 0]]);
+
+  await call('POST', `/series/${series.id}/replace`, { from: 'แคสเตอร์', to: 'คาสเตอร์' });
+  const back = (await call('GET', `/chapters/${id}`)).data;
+  assert.deepEqual([back.summary, back.hasEdit], ['คาสเตอร์กับคาสเตอร์', false], 'เหมือนเดิมทุกจุด');
 });

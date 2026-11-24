@@ -125,6 +125,18 @@ function listTexts(seriesId) {
     .map((row) => ({ ...row, hasEdit: Boolean(row.hasEdit) }));
 }
 
+// สรุปตอน + ชื่อตอนที่ผู้ใช้ตั้งเอง (ค้น-แทนที่ชื่อ: สองที่นี้ไม่อยู่ในคำแปล)
+function listExtras(seriesId) {
+  return db
+    .prepare('SELECT id, summary, CASE WHEN title_custom = 1 THEN title_th END AS customTitle FROM chapters WHERE series_id = ? ORDER BY position, id')
+    .all(seriesId);
+}
+function setCustomTitle(id, titleTh) {
+  db.prepare('UPDATE chapters SET title_th = ? WHERE id = ? AND title_custom = 1').run(titleTh, id);
+}
+// ทำหลายอย่างให้สำเร็จทั้งหมดหรือไม่เปลี่ยนเลย
+const inTransaction = (fn) => db.transaction(fn)();
+
 // ต้นฉบับทุกตอน (นับว่าตัวละครเจอในบทไหน)
 function listSources(seriesId) {
   return db.prepare('SELECT id, number, source_text AS sourceText FROM chapters WHERE series_id = ? ORDER BY position, id').all(seriesId);
@@ -547,6 +559,9 @@ module.exports = {
   getChapterRow,
   listTexts,
   listSources,
+  listExtras,
+  setCustomTitle,
+  inTransaction,
   listHashes,
   listNumbers,
   startManual,

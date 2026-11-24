@@ -310,11 +310,42 @@ router.post('/series/:id/replace', (req, res) => {
     total += result.count;
     chapters.push({ id: chapter.id, title: chapter.titleTh ?? chapter.title, count: result.count, examples: result.examples, text: result.text });
   }
-  if (!req.body?.dryRun) for (const chapter of chapters) chapterRepo.saveEdited(chapter.id, chapter.text);
+  // ชื่อเดิมที่อยู่นอกคำแปล: สรุปตอน (ส่งให้ AI ตอนแปลบทถัดไป) ชื่อตอนที่ตั้งเอง โน้ตศัพท์ ข้อมูลตัวละคร (บทบาท/พูดกับใคร)
+  const extras = { summaries: 0, titles: 0, notes: 0, profiles: 0 };
+  const writes = [];
+  const change = (kind, text, write) => {
+    const result = text ? replaceInText(text, from, to, guard) : null;
+    if (!result?.count) return;
+    extras[kind] += result.count;
+    writes.push(() => write(result.text));
+  };
+  for (const row of chapterRepo.listExtras(id)) {
+    change('summaries', row.summary, (text) => chapterRepo.setSummary(row.id, text));
+    change('titles', row.customTitle, (text) => chapterRepo.setCustomTitle(row.id, text));
+  }
+  for (const entry of seriesRepo.listEntries(id)) {
+    change('notes', entry.note, (text) => seriesRepo.setNote(entry.id, text));
+    if (!entry.profile) continue;
+    const fields = [entry.profile.role, ...entry.profile.special.map((s) => s.to)];
+    const count = fields.reduce((n, text) => n + (text ? replaceInText(text, from, to, guard).count : 0), 0);
+    if (!count) continue;
+    extras.profiles += count;
+    const swap = (text) => replaceInText(text, from, to, guard).text;
+    writes.push(() =>
+      seriesRepo.setProfile(entry.id, { ...entry.profile, role: swap(entry.profile.role), special: entry.profile.special.map((s) => ({ ...s, to: swap(s.to) })) })
+    );
+  }
+  if (!req.body?.dryRun) {
+    chapterRepo.inTransaction(() => {
+      for (const chapter of chapters) chapterRepo.saveEdited(chapter.id, chapter.text);
+      for (const write of writes) write();
+    });
+  }
   return res.json({
     from,
     to,
     total,
+    extras,
     applied: !req.body?.dryRun,
     protectedTerms: guard.filter((term) => term !== to),
     chapters: chapters.map(({ text, ...rest }) => rest),

@@ -10,7 +10,14 @@ function ReplaceDialog({ preview, busy, onApply, onClose }) {
     const dialog = ref.current
     if (dialog && !dialog.open) dialog.showModal()
   }, [])
-  const { from, to, total, chapters, protectedTerms } = preview
+  const { from, to, total, chapters, protectedTerms, extras = {} } = preview
+  const others = [
+    [extras.summaries, 'สรุปตอน (AI ใช้ตอนแปลบทถัดไป)'],
+    [extras.titles, 'ชื่อตอนที่ตั้งเอง'],
+    [extras.notes, 'โน้ตในคลังศัพท์'],
+    [extras.profiles, 'ข้อมูลตัวละคร'],
+  ].filter(([n]) => n > 0)
+  const all = total + others.reduce((n, [count]) => n + count, 0)
   return (
     <dialog
       ref={ref}
@@ -40,15 +47,24 @@ function ReplaceDialog({ preview, busy, onApply, onClose }) {
             </li>
           ))}
         </ul>
+        {others.length > 0 && (
+          <ul className="list-disc pl-5 text-sm" aria-label="ที่อื่นที่จะเปลี่ยนด้วย">
+            {others.map(([n, label]) => (
+              <li key={label}>
+                {label} {n} จุด
+              </li>
+            ))}
+          </ul>
+        )}
         {protectedTerms.length > 0 && (
           <p className="text-sm text-text-muted">
             ไม่แตะคำที่เป็นส่วนของศัพท์อื่น: {protectedTerms.join(', ')}
           </p>
         )}
-        <p className="text-sm text-text-muted">บันทึกเป็นฉบับแก้ของแต่ละตอน ฉบับ AI ยังเก็บไว้ (ย้อนได้ในโต๊ะนักแปล)</p>
+        <p className="text-sm text-text-muted">เนื้อเรื่องบันทึกเป็นฉบับแก้ ฉบับ AI ยังเก็บไว้ · อยากย้อน: เปลี่ยนชื่อกลับแล้วแทนที่อีกครั้ง · ไม่ใช้คำขอ</p>
         <div className="flex flex-wrap gap-2 pt-1">
           <Button variant="translator" icon={Replace} disabled={busy} onClick={onApply}>
-            แทนที่ทั้งหมด ({total} จุด)
+            แทนที่ทั้งหมด ({all} จุด)
           </Button>
           <Button onClick={() => ref.current?.close()}>แก้เฉพาะในตารางศัพท์</Button>
         </div>

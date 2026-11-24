@@ -166,7 +166,7 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries, page = f
   // นับก่อน (dryRun) · ไม่เจอเลย = ไม่ต้องถาม
   const previewReplace = async (from, to, { tellIfNone = false } = {}) => {
     const result = await apiRequest(`/series/${seriesId}/replace`, { method: 'POST', body: { from, to, dryRun: true } })
-    if (result.total > 0) setReplacePreview(result)
+    if (result.total > 0 || Object.values(result.extras ?? {}).some(Boolean)) setReplacePreview(result)
     else if (tellIfNone) showOk(`ไม่พบ “${from}” ในตอนที่แปลแล้ว`)
   }
 
@@ -176,7 +176,8 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries, page = f
       const { from, to } = replacePreview
       const result = await apiRequest(`/series/${seriesId}/replace`, { method: 'POST', body: { from, to } })
       setReplacePreview(null)
-      showOk(`แทนที่ “${from}” → “${to}” แล้ว ${result.total} จุดใน ${result.chapters.length} ตอน`)
+      showOk(`แทนที่ “${from}” → “${to}” แล้ว ${result.total} จุดใน ${result.chapters.length} ตอน · สรุป/โน้ต/ชื่อตอน/ตัวละคร ${Object.values(result.extras ?? {}).reduce((n, c) => n + c, 0)} จุด`)
+      setEntries(await apiRequest(`/series/${seriesId}/glossary`)) // โน้ต/ข้อมูลตัวละครเปลี่ยนตาม
     } catch (error) {
       showError(error)
     } finally {

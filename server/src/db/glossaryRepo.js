@@ -231,6 +231,11 @@ function setProfile(id, profile) {
 // ตั้งข้อมูลตัวละครสองตัวพร้อมกัน (สลับชื่อหลัก / ผูกชื่อ) สำเร็จทั้งคู่หรือไม่เปลี่ยนเลย
 const setProfiles = db.transaction((pairs) => pairs.map(([id, profile]) => setProfile(id, profile)));
 
+// แก้โน้ตอย่างเดียว ไม่เปลี่ยนสถานะ/ที่มาของศัพท์ (ค้น-แทนที่ชื่อ)
+function setNote(id, note) {
+  db.prepare('UPDATE glossary_entries SET note = ? WHERE id = ?').run(note, id);
+}
+
 // ชั้นที่ 3: ลบ = ปฏิเสธ ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก
 const deleteAndReject = db.transaction((entry) => {
   db.prepare('DELETE FROM glossary_entries WHERE id = ?').run(entry.id);
@@ -264,6 +269,7 @@ module.exports = {
   confirmEntries,
   listRejected,
   updateEntry,
+  setNote,
   setProfile,
   setProfiles,
   deleteEntry,
