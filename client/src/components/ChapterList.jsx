@@ -1,6 +1,6 @@
-// รายการตอนของหน้าเรื่อง (เฟส 3.9 C): ค้นหา · ไปบทที่ · กรอง · แบ่งช่วง 50 พับได้ · เลือกหลายตอนเข้าคิว
+// รายการตอนของหน้าเรื่อง (เฟส 3.9 C): ข้ามไปตอนด้วยเลข · กรอง · แบ่งช่วง 50 พับได้ · เลือกหลายตอนเข้าคิว
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, BookOpen, ChevronDown, ChevronRight, Flag, ListChecks, PanelsTopLeft, Keyboard, Pencil, Play, RotateCcw, Search, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowUp, BookOpen, ChevronDown, ChevronRight, Flag, ListChecks, PanelsTopLeft, Keyboard, Pencil, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react'
 import { navigate, readPath } from '../lib/router'
 import { hasNumber } from '../lib/chapters'
 import { CHAPTER_FILTERS, canQueue, countFilters, filterChapters, findByNumber, groupChapters, groupKeys } from '../lib/chapterList'
@@ -14,7 +14,6 @@ const titleOf = (c) => c.titleTh ?? c.title
 
 function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRenamed, onQueue, queueBusy, pending }) {
   const translator = mode === 'translator'
-  const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [toggled, setToggled] = useState({}) // ช่วงที่ผู้ใช้พับ/กางเอง { key: เปิดไหม }
   const [jump, setJump] = useState('')
@@ -26,10 +25,10 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
   const root = useRef(null)
 
   const counts = useMemo(() => countFilters(chapters), [chapters])
-  const visible = useMemo(() => filterChapters(chapters, { filter, query }), [chapters, filter, query])
+  const visible = useMemo(() => filterChapters(chapters, { filter }), [chapters, filter])
   const groups = useMemo(() => groupChapters(chapters, visible), [chapters, visible])
   const keys = useMemo(() => groupKeys(chapters), [chapters])
-  const narrowed = filter !== 'all' || query.trim() !== ''
+  const narrowed = filter !== 'all'
   const currentKey = keys.get(currentId) ?? null
   const homeKey = groups.some((g) => g.key === currentKey) ? currentKey : groups[0]?.key
   const isOpen = (g) => toggled[g.key] ?? ((narrowed && visible.length <= MANY) || groups.length === 1 || g.key === homeKey)
@@ -39,15 +38,10 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
     setJumpMiss(null)
     fn()
   }
-  const clear = () =>
-    change(() => {
-      setFilter('all')
-      setQuery('')
-    })
+  const clear = () => change(() => setFilter('all'))
 
   const goTo = (chapter) => {
     setFilter('all')
-    setQuery('')
     setJumpMiss(null)
     setJump('')
     setToggled((t) => ({ ...t, [keys.get(chapter.id)]: true }))
@@ -86,17 +80,6 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
   return (
     <section ref={root} aria-label="รายการตอน" className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <label className="relative min-w-52 flex-1">
-          <span className="sr-only">ค้นหาตอน</span>
-          <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-muted" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => change(() => setQuery(e.target.value))}
-            placeholder="ค้นหาตอน"
-            className={`${inputClass} min-h-11 pl-9`}
-          />
-        </label>
         <form
           className="flex w-full gap-2 sm:w-auto"
           onSubmit={(e) => {
@@ -110,12 +93,12 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
             value={jump}
             onChange={(e) => setJump(e.target.value)}
             inputMode="numeric"
-            aria-label="ไปบทที่"
-            placeholder="เลขบท"
+            aria-label="เลขตอน"
+            placeholder="เลขตอน"
             className={`${inputClass} min-h-11 flex-1 sm:w-24 sm:flex-none`}
           />
           <Button type="submit" className="shrink-0">
-            ข้ามไปบท
+            ข้ามไปตอน
           </Button>
         </form>
         {translator && (selectable.length > 0 || selecting) && (
@@ -153,7 +136,7 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
 
       {visible.length === 0 && (
         <div className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
-          <p className="mb-3">ไม่พบตอนที่ตรงกับที่ค้นหาหรือกรองไว้</p>
+          <p className="mb-3">ไม่พบตอนที่ตรงกับตัวกรอง</p>
           <Button onClick={clear}>ล้างตัวกรอง</Button>
         </div>
       )}
