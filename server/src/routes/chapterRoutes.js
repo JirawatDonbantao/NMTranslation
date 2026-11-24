@@ -3,7 +3,7 @@ const express = require('express');
 const chapterRepo = require('../db/chapterRepo');
 const seriesRepo = require('../db/glossaryRepo');
 const { translateChapter, toErrorResponse } = require('../services/translationService');
-const { splitItems } = require('../utils/chapters');
+const { isThaiText, splitItems } = require('../utils/chapters');
 const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
 const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
@@ -36,7 +36,8 @@ const toId = (value) => {
   return Number.isInteger(id) && id > 0 ? id : null;
 };
 const MAX_ITEMS = 1000; // EPUB/ZIP ทั้งเล่ม (ทั้งคำขอยังไม่เกิน 10 MB)
-const MAX_CHARS = 400_000;
+const MAX_CHARS = 400_000; // ต่อตอน
+const MAX_ITEM_CHARS = 8_000_000; // ต่อไฟล์ (ทั้งเล่ม ตัดเป็นตอนก่อนบันทึก)
 
 // ---------- ตอนของเรื่อง ----------
 router.get('/series/:id/chapters', (req, res) => {
@@ -54,12 +55,16 @@ router.post('/series/:id/chapters', (req, res) => {
   const items = req.body?.items;
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'กรุณาส่งข้อความหรือไฟล์อย่างน้อยหนึ่งรายการ' });
   if (items.length > MAX_ITEMS) return res.status(400).json({ error: `ส่งได้ครั้งละไม่เกิน ${MAX_ITEMS} ไฟล์` });
-  if (items.some((item) => typeof item?.text !== 'string' || item.text.length > MAX_CHARS)) {
-    return res.status(400).json({ error: 'ข้อความต้องเป็นตัวอักษร และยาวไม่เกิน 400,000 ตัวต่อไฟล์' });
+  if (items.some((item) => typeof item?.text !== 'string' || item.text.length > MAX_ITEM_CHARS)) {
+    return res.status(400).json({ error: 'ข้อความต้องเป็นตัวอักษร และยาวไม่เกิน 8,000,000 ตัวต่อไฟล์' });
   }
 
   const all = splitItems(items);
   if (!all.length) return res.status(400).json({ error: 'ไม่พบเนื้อหาในข้อความที่ส่งมา' });
+  const tooLong = all.find((c) => c.text.length > MAX_CHARS);
+  if (tooLong) {
+    return res.status(400).json({ error: `“${tooLong.title.slice(0, 60)}” ยาวเกิน 400,000 ตัวอักษร ระบบหาหัวตอน (เช่น Chapter 1) ไม่เจอ แบ่งไฟล์ก่อน` });
+  }
 
   // เฟส 3.7: skipSameNumber = ข้ามตอนที่เลขบทซ้ำกับที่มีในเรื่องแล้ว (ข้อความจากเว็บ/ลิงก์ต่างจากไฟล์เดิมนิดหน่อย hash จึงไม่ซ้ำ)
   // หน้าเพิ่มตอนส่งมาเสมอ · API เดิมที่ไม่ส่ง = ทำงานแบบเดิม (ซ้ำเฉพาะเนื้อหาตรงกันทุกตัว)
@@ -70,11 +75,11 @@ router.post('/series/:id/chapters', (req, res) => {
     const existing = new Set(chapterRepo.listHashes(id));
     const seen = new Set();
     return res.json({
-      chapters: all.map(({ title, words, number, hash }) => {
+      chapters: all.map(({ title, text, words, number, hash }) => {
         const exists = sameNumber({ number });
         const duplicate = exists || existing.has(hash) || seen.has(hash);
         seen.add(hash);
-        return { title, words, number, duplicate, sameNumber: exists };
+        return { title, words, number, duplicate, sameNumber: exists, thai: isThaiText(text) };
       }),
     });
   }

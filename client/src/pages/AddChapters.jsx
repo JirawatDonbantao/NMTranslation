@@ -21,6 +21,7 @@ function AddChapters({ seriesId }) {
   const [tab, setTab] = useState(kept.tab ?? 'files')
   const [files, setFiles] = useState(kept.files ?? []) // [{ id, source, name, label, text }]
   const [reading, setReading] = useState(false)
+  const [notes, setNotes] = useState(kept.notes ?? []) // [{ file, reason }] อ่านได้แต่ควรดู
   const [problems, setProblems] = useState([]) // [{ file, reason }] ไฟล์ที่อ่านไม่ได้
   const [pasted, setPasted] = useState(kept.pasted ?? '')
   const [preview, setPreview] = useState(null) // [{ title, words, number, duplicate }]
@@ -47,8 +48,8 @@ function AddChapters({ seriesId }) {
   useEffect(() => {
     if (saved.current) return
     const any = Boolean(files.length || pasted.trim() || links.trim())
-    setDraft('chapters', any ? { form: { tab, files, pasted, links }, dirty: true } : null)
-  }, [tab, files, pasted, links, setDraft])
+    setDraft('chapters', any ? { form: { tab, files, notes, pasted, links }, dirty: true } : null)
+  }, [tab, files, notes, pasted, links, setDraft])
 
   // ไม่ส่งลิงก์เป็นชื่อไฟล์ (ไม่งั้นชื่อตอนกลายเป็น URL) · ชื่อตอนมาจากหัวตอนในเนื้อหา
   const fetchedItems = (linkResults ?? []).filter((r) => r.text).map((r) => ({ text: r.text }))
@@ -118,6 +119,8 @@ function AddChapters({ seriesId }) {
     setProblems(read.problems)
     if (!read.items.length) return
     const replaced = new Set(read.items.map((f) => f.source))
+    const sourceOf = (n) => n.file.split(' › ')[0]
+    setNotes([...notes.filter((n) => !replaced.has(sourceOf(n))), ...read.notes])
     const next = [...files.filter((f) => !replaced.has(f.source)), ...read.items]
     setFiles(next)
     runPreview(toItems(next))
@@ -126,6 +129,7 @@ function AddChapters({ seriesId }) {
   const removeFile = (id) => {
     const next = files.filter((f) => f.id !== id)
     setFiles(next)
+    setNotes(notes.filter((n) => next.some((f) => f.source === n.file.split(' › ')[0])))
     runPreview(toItems(next))
   }
 
@@ -156,6 +160,7 @@ function AddChapters({ seriesId }) {
 
   const fresh = preview?.filter((c) => !c.duplicate) ?? []
   const duplicates = (preview?.length ?? 0) - fresh.length
+  const thai = fresh.filter((c) => c.thai).length
   const requests = requestsFor(fresh.length)
   const left = quota ? quota.remainingQuality - requests : null
 
@@ -238,6 +243,20 @@ function AddChapters({ seriesId }) {
               </Notice>
             </div>
           )}
+          {notes.length > 0 && (
+            <div className="mt-3">
+              <Notice type="warn">
+                <p className="font-medium">อ่านได้ แต่ควรตรวจก่อนบันทึก</p>
+                <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+                  {notes.map((x, i) => (
+                    <li key={i} className="break-words">
+                      {x.file}: {x.reason}
+                    </li>
+                  ))}
+                </ul>
+              </Notice>
+            </div>
+          )}
           {files.length > 1 && (
             <div className="mt-3 flex items-center gap-2 text-sm">
               <span className="min-w-0 flex-1 text-text-muted">{formatNumber(files.length)} รายการ เอาหน้าที่ไม่ใช่ตอนออกได้</span>
@@ -245,6 +264,7 @@ function AddChapters({ seriesId }) {
                 variant="ghost"
                 onClick={() => {
                   setFiles([])
+                  setNotes([])
                   runPreview([])
                 }}
               >
@@ -340,7 +360,7 @@ function AddChapters({ seriesId }) {
           <h2 className="font-semibold">
             ได้ {fresh.length} ตอนใหม่{duplicates > 0 && <span className="font-normal text-text-muted"> · ซ้ำของเดิม {duplicates} ตอน (ข้าม)</span>}
           </h2>
-          <ol className="divide-y divide-border rounded-lg border border-border bg-surface">
+          <ol className="max-h-[28rem] divide-y divide-border overflow-y-auto rounded-lg border border-border bg-surface">
             {preview.map((c, i) => (
               <li key={i} className={`flex items-center gap-3 px-3 py-2 ${c.duplicate ? 'text-text-muted' : ''}`}>
                 <span className="min-w-0 flex-1 truncate">{c.title}</span>
@@ -355,7 +375,14 @@ function AddChapters({ seriesId }) {
             ))}
           </ol>
 
-          {fresh.length > 0 && (
+          {thai > 0 && (
+            <Notice type="warn">
+              <p className="font-medium">{thai} ตอนเป็นภาษาไทย</p>
+              <p>เว็บนี้แปลอังกฤษเป็นไทย ถ้ากดแปลจะเสียโควตา เก็บไว้ก่อนได้ แต่ยังไม่มีโหมดสำหรับต้นฉบับไทย</p>
+            </Notice>
+          )}
+
+          {fresh.length > 0 && thai < fresh.length && (
             <div className="flex items-start gap-2 rounded-lg border border-accent/60 bg-accent-soft p-3 text-sm">
               <Clock size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
               <p>
@@ -372,7 +399,7 @@ function AddChapters({ seriesId }) {
           )}
 
           <div className="flex flex-wrap gap-2">
-            <Button variant="translator" size="lg" icon={Play} disabled={!fresh.length || busy} onClick={() => save(true)}>
+            <Button variant="translator" size="lg" icon={Play} disabled={!fresh.length || thai > 0 || busy} onClick={() => save(true)}>
               บันทึกแล้วแปลเลย
             </Button>
             <Button size="lg" icon={Save} disabled={!fresh.length || busy} onClick={() => save(false)}>

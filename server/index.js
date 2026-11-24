@@ -12,7 +12,7 @@ const app = express();
 
 app.use(cors());
 // เพิ่มตอนทีละหลายไฟล์ได้ (ข้อความไทย 1 ตัวอักษร = 3 ไบต์)
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '32mb' }));
 
 app.get('/api/hello', (req, res) => {
   res.json({ message: 'Server ทำงานแล้ว' });

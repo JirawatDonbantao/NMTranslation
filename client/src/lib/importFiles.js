@@ -1,6 +1,6 @@
 // อ่านไฟล์ต้นฉบับหลายแบบเป็นข้อความ (ในเบราว์เซอร์ ไม่ส่งไฟล์ไปที่อื่น · PDF ใช้ pdf.js นอกนั้นไม่ใช้ไลบรารี)
 // .txt .md .html .docx .odt .epub .pdf และ .zip ที่มีไฟล์เหล่านี้ข้างใน
-// คืน { items: [{ id, source, name, label, text }], problems: [{ file, reason }] } · source = ไฟล์ที่ผู้ใช้เลือก, name = ใช้หาเลข/ชื่อตอน, label = ชื่อที่โชว์
+// คืน { items: [{ id, source, name, label, text }], problems: [{ file, reason }], notes: [{ file, reason }] } · notes = อ่านได้แต่ควรดู · source = ไฟล์ที่ผู้ใช้เลือก, name = ใช้หาเลข/ชื่อตอน, label = ชื่อที่โชว์
 
 export const ACCEPT = '.txt,.md,.html,.htm,.xhtml,.docx,.odt,.epub,.pdf,.zip'
 const READABLE = /\.(txt|md|html?|xhtml|docx|odt|epub|pdf)$/i
@@ -13,7 +13,7 @@ const REASONS = {
   azw3: 'AZW3 ยังไม่รองรับ แปลงเป็น EPUB ก่อน',
 }
 const MB = 1024 * 1024
-export const LIMITS = { file: 50 * MB, unpacked: 80 * MB, entries: 5000, item: 390_000 }
+export const LIMITS = { file: 50 * MB, pdf: 200 * MB, unpacked: 80 * MB, entries: 5000 }
 
 const extOf = (name) => (/\.([^./\\]+)$/.exec(name)?.[1] ?? '').toLowerCase()
 const baseOf = (path) => path.split('/').pop()
@@ -228,38 +228,30 @@ async function readEpub(file, zip) {
 }
 
 // ---------- รวม ----------
-const HEADING_LINE = /^\s*(?:chapter|ch\.|episode|บทที่|ตอนที่)\s*\d+\b/i
-// ไฟล์เดียวทั้งเล่มยาวเกินเพดานต่อชิ้นของ server → ตัดที่หัวตอน
-export function splitLong(item, limit = LIMITS.item) {
-  if (item.text.length <= limit) return [item]
-  const parts = []
-  let lines = []
-  let size = 0
-  for (const line of item.text.split('\n')) {
-    if (HEADING_LINE.test(line) && lines.length && size > limit / 2) {
-      parts.push(lines.join('\n'))
-      lines = []
-      size = 0
-    }
-    lines.push(line)
-    size += line.length + 1
-  }
-  parts.push(lines.join('\n'))
-  if (parts.some((p) => p.length > limit)) fail('ยาวเกินไปและหาหัวตอน (เช่น Chapter 1) ไม่เจอ แบ่งเป็นหลายไฟล์ก่อน')
-  return parts.map((text, i) => ({ id: `${item.id}#${i + 1}`, name: '', label: `${item.label} (ส่วนที่ ${i + 1})`, text }))
+// อักษรไทยเพี้ยนที่พบบ่อยใน PDF: "ท าให้" "คว ่า" (สระ/วรรณยุกต์หลุดจากพยัญชนะ)
+export function thaiDamage(text) {
+  const thai = text.match(/[ก-๎]/g)?.length ?? 0
+  const broken = text.match(/[ก-ฮ] (?:า|[ัิ-ฺ็-๎])/g)?.length ?? 0
+  return broken >= 10 && broken / thai > 0.0002 ? broken : 0
 }
 
-async function readBytes(id, bytes, budget, readPdf) {
+async function readBytes(id, bytes, budget, readPdf, note) {
   const ext = extOf(id)
   const name = baseOf(id)
   const one = (text) => {
     if (!text.trim()) fail('ไม่มีข้อความในไฟล์นี้')
     if (text.includes('\u0000')) fail('ไม่ใช่ไฟล์ข้อความ')
-    return splitLong({ id, name, label: name, text })
+    const broken = thaiDamage(text)
+    if (broken) note(`อักษรไทยเพี้ยนราว ${broken.toLocaleString('en-US')} จุด เช่นสระอำหรือวรรณยุกต์หลุด ใช้ไฟล์ Word หรือ EPUB แทนดีกว่า`)
+    return [{ id, name, label: name, text }]
   }
   if (/^(html?|xhtml)$/.test(ext)) return one(htmlToText(decodeText(bytes)))
-  if (ext === 'pdf') return one(await readPdf(bytes))
-  if (ext === 'epub') return (await readEpub(id, openZip(bytes, budget))).flatMap((i) => splitLong(i))
+  if (ext === 'pdf') {
+    const r = await readPdf(bytes)
+    r.notes.forEach(note)
+    return one(r.text)
+  }
+  if (ext === 'epub') return readEpub(id, openZip(bytes, budget))
   if (ext === 'docx') {
     const zip = openZip(bytes, budget)
     const rels = (await zip.text('_rels/.rels')) ?? ''
@@ -281,6 +273,8 @@ const defaultPdf = async (bytes) => {
 export async function readImportFiles(fileList, { readPdf = defaultPdf } = {}) {
   const items = []
   const problems = []
+  const notes = []
+  const noteFor = (file) => (reason) => notes.push({ file, reason })
   for (const file of fileList) {
     const isZip = extOf(file.name) === 'zip'
     const plain = file.type?.startsWith('text/') && !REASONS[extOf(file.name)]
@@ -289,11 +283,12 @@ export async function readImportFiles(fileList, { readPdf = defaultPdf } = {}) {
       continue
     }
     try {
-      if (file.size > LIMITS.file) fail(`ใหญ่เกิน ${LIMITS.file / MB} MB`)
+      const max = extOf(file.name) === 'pdf' ? LIMITS.pdf : LIMITS.file
+      if (file.size > max) fail(`ใหญ่เกิน ${max / MB} MB`)
       const bytes = new Uint8Array(await file.arrayBuffer())
       const budget = { left: LIMITS.unpacked }
       if (!isZip) {
-        items.push(...(await readBytes(file.name, bytes, budget, readPdf)).map((i) => ({ ...i, source: file.name })))
+        items.push(...(await readBytes(file.name, bytes, budget, readPdf, noteFor(file.name))).map((i) => ({ ...i, source: file.name })))
         continue
       }
       const zip = openZip(bytes, budget)
@@ -308,7 +303,7 @@ export async function readImportFiles(fileList, { readPdf = defaultPdf } = {}) {
         }
         try {
           // id มีชื่อ zip นำหน้า กันชื่อซ้ำข้ามโฟลเดอร์ · name เหลือชื่อไฟล์ล้วน
-          const list = await readBytes(`${file.name}/${path}`, await zip.read(path), budget, readPdf)
+          const list = await readBytes(`${file.name}/${path}`, await zip.read(path), budget, readPdf, noteFor(`${file.name} › ${baseOf(path)}`))
           items.push(...list.map((i) => ({ ...i, source: file.name })))
           got += list.length
         } catch (err) {
@@ -320,5 +315,5 @@ export async function readImportFiles(fileList, { readPdf = defaultPdf } = {}) {
       problems.push({ file: file.name, reason: err.known ? err.message : 'อ่านไม่ได้ ไฟล์อาจเสีย' })
     }
   }
-  return { items, problems }
+  return { items, problems, notes }
 }

@@ -141,15 +141,6 @@ test('ตัวอักษร: UTF-16 และ windows-1252 อ่านถู
   assert.equal(r.problems[0].file, 'b.txt');
 });
 
-test('ทั้งเล่มไฟล์เดียวยาวเกินเพดาน → ตัดที่หัวตอน ไม่หายสักตัวอักษร · ไม่มีหัวตอน = บอกให้แบ่ง', async () => {
-  const { splitLong } = await lib;
-  const text = Array.from({ length: 30 }, (_, i) => `Chapter ${i + 1}: X\n${'word '.repeat(40)}`).join('\n');
-  const parts = splitLong({ id: 'a', label: 'a', name: 'a', text }, 1000);
-  assert.ok(parts.length > 1 && parts.every((p) => p.text.length <= 1000 && p.text.startsWith('Chapter ')));
-  assert.equal(parts.map((p) => p.text).join('\n'), text);
-  assert.throws(() => splitLong({ id: 'a', label: 'a', name: 'a', text: 'x'.repeat(2000) }, 1000), /หัวตอน/);
-});
-
 // ---------- PDF ----------
 const item = (str, x, y, width = str.length * 5, h = 10) => ({ str, transform: [h, 0, 0, h, x, y], width, height: h });
 const layout = async (pages) => (await import(pathToFileURL(path.join(__dirname, '../../client/src/lib/pdfText.js')).href)).pagesToText(pages);
@@ -216,6 +207,37 @@ test('PDF: สแกน/รหัสผ่าน/เสีย บอกเหต
   await assert.rejects(readPdf(fake(Promise.resolve({ numPages: 2, getPage: async () => page([]) })), bytes), /สแกน/);
   await assert.rejects(readPdf(fake(Promise.reject(Object.assign(new Error(), { name: 'PasswordException' }))), bytes), /รหัสผ่าน/);
   await assert.rejects(readPdf(fake(Promise.reject(new Error('x'))), bytes), /เสีย/);
-  const r = await (await lib).readImportFiles([file('a.pdf', 'x'), file('b.txt', 'Fine.'), file('z.zip', zip({ 'c.pdf': 'x' }))], { readPdf: async () => 'Chapter 5\n\nText.' });
+  const r = await (await lib).readImportFiles([file('a.pdf', 'x'), file('b.txt', 'Fine.'), file('z.zip', zip({ 'c.pdf': 'x' }))], { readPdf: async () => ({ text: 'Chapter 5\n\nText.', notes: ['ดูก่อน'] }) });
   assert.deepEqual(r.items.map((i) => i.label), ['a.pdf', 'b.txt', 'c.pdf']);
+});
+
+test('PDF: หน้ารูปบางส่วน/ตัวอักษรหายเตือน · ส่วนใหญ่เป็นรูปไม่รับ · ย่อหน้าไม่ต่อข้ามหน้ารูป', async () => {
+  const { readPdf } = await import(pathToFileURL(path.join(__dirname, '../../client/src/lib/pdfRead.js')).href);
+  const doc = (pages) => ({ getDocument: () => ({ promise: Promise.resolve({ numPages: pages.length, getPage: async (n) => ({ getTextContent: async () => ({ items: pages[n - 1] }), cleanup() {} }) }), destroy: async () => {} }) });
+  const line = (s) => [item(s, 70, 700, 400)];
+  const r = await readPdf(doc([line('This sentence goes on and on until'), [], line('another page that says ที\0 something')]), new Uint8Array(1));
+  assert.equal(r.text.split('\n\n').length, 2);
+  assert.ok(!r.text.includes('\0'));
+  assert.match(r.notes.join(), /1 จาก 3 หน้า.*หาย 1 จุด/);
+  await assert.rejects(readPdf(doc([line('Only one text page here'), [], [], [], [], []]), new Uint8Array(1)), /5 จาก 6 หน้า/);
+});
+
+test('อักษรไทยเพี้ยน: จับ "ท าให้" "คว ่า" · ไทยปกติและอังกฤษไม่เตือน', async () => {
+  const { thaiDamage } = await lib;
+  assert.ok(thaiDamage('เขาท าให้นางพลิกคว ่า '.repeat(10)) > 0);
+  assert.equal(thaiDamage('เขาทำให้นางพลิกคว่ำ อาจารย์ มา แล้ว '.repeat(50)), 0);
+  assert.equal(thaiDamage('He ran away. '.repeat(50)), 0);
+  const r = await read(file('a.txt', 'ท าให้ '.repeat(20)));
+  assert.match(r.notes[0].reason, /เพี้ยน/);
+});
+
+test('หัวตอนมีชื่อเรื่องนำหน้า: แยกเป็นตอน รวมหัวที่ติดท้ายย่อหน้า · ประโยคที่พูดถึงบทไม่ถูกตัด', () => {
+  const { splitItems, isThaiText } = require('../src/utils/chapters');
+  const text = 'ตอนที่ 1 ก\n\nเนื้อ.\n\nชื่อเรื่อง บทที่ 2 ข\n\nเนื้อสอง.\n\nชื่อเรื่อง บทที่ 3 ค\n\nจบคำนับชื่อเรื่อง บทที่ 4 ง\n\nเนื้อสี่.\n\nชื่อเรื่อง บทที่ 5 จ\n\nเนื้อห้า.';
+  const out = splitItems([{ text }]);
+  assert.deepEqual(out.map((c) => c.number), [1, 2, 3, 4, 5]);
+  assert.ok(out.every((c) => !c.text.includes('ชื่อเรื่อง')));
+  const plain = 'Chapter 1: A\n\nAs told in chapter 3 of the book.\nAs told in chapter 4 again.\n\nChapter 2: B\n\nEnd.';
+  assert.deepEqual(splitItems([{ text: plain }]).map((c) => c.number), [1, 2]);
+  assert.ok(isThaiText('เขาเดินเข้าไปในป่าใหญ่แห่งนั้น Sunny') && !isThaiText('Sunny said มนต์ฝันร้าย to everyone in the long hall of the keep.'));
 });

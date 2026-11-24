@@ -99,6 +99,32 @@ const MIN_PREAMBLE_WORDS = 40;
 const nonEmptyLines = (part) => part.split('\n').filter((l) => l.trim()).length;
 const hasSentence = (part) => /[.!?…”"]\s*$/m.test(part);
 
+// หัวตอนที่มีชื่อเรื่องนำหน้าทุกตอน ("เทพปีศาจหวนคืน บทที่ 823 …" เจอจริง 24 พ.ย. 9 ตอนถูกรวมกันเงียบๆ)
+// คำนำหน้าเดียวกัน + เลขต่างกันอย่างน้อย 3 เลข = ชื่อเรื่อง → ตัดชื่อเรื่องทิ้งและขึ้นบรรทัดใหม่ (หัวที่ติดท้ายย่อหน้าก็แยกให้)
+const PREFIXED = /^[ \t]*(\S.{0,59}?)[ \t:–—-]+((?:chapter|episode|บทที่|ตอนที่)\s*(\d+)(?!\d).{0,120})$/gim;
+function stripTitlePrefix(text) {
+  const found = new Map();
+  for (const [, prefix, , number] of text.matchAll(PREFIXED)) {
+    const key = prefix.trim();
+    if (!found.has(key)) found.set(key, new Set());
+    found.get(key).add(number);
+  }
+  let out = text;
+  for (const [prefix, numbers] of found) {
+    if (numbers.size < 3 || CHAPTER_HEADING.test(prefix)) continue;
+    const name = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`${name}[ \\t:–—-]+(?=(?:chapter|episode|บทที่|ตอนที่)\\s*\\d)`, 'gi'), '\n\n');
+  }
+  return out;
+}
+
+// ไทยเกินครึ่งของตัวอักษร = ต้นฉบับไทย (เว็บแปลอังกฤษ→ไทย)
+function isThaiText(text) {
+  const thai = text.match(/[ก-๎]/g)?.length ?? 0;
+  const latin = text.match(/[A-Za-z]/g)?.length ?? 0;
+  return thai > latin && thai >= 20;
+}
+
 function splitText(text) {
   const lines = normalizeNewlines(text).split('\n');
   const headingIndexes = lines.map((l, i) => (CHAPTER_HEADING.test(l) ? i : -1)).filter((i) => i !== -1);
@@ -133,7 +159,7 @@ function splitItems(items) {
 
   const chapters = [];
   for (const file of numbered) {
-    const parts = splitText(file.text);
+    const parts = splitText(stripTitlePrefix(file.text));
     for (const part of parts) {
       const { title, number } = chapterInfoOf(part, parts.length === 1 ? file.name : '');
       chapters.push({
@@ -149,6 +175,8 @@ function splitItems(items) {
 }
 
 module.exports = {
+  isThaiText,
+  stripTitlePrefix,
   CHAPTER_HEADING,
   looksLikeTitle,
   splitText,

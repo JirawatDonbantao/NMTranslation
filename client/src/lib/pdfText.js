@@ -2,10 +2,12 @@
 // pages = [[{ str, transform: [a,b,c,d,x,y], width, height }]] ตามที่ pdf.js คืน
 
 const HEADING = /^\s*(?:(?:chapter|ch\.|episode|บทที่|ตอนที่)\s*\d+\b|prologue\b|epilogue\b)/i
+// หัวตอนที่มีชื่อเรื่องนำหน้า ("ชื่อเรื่อง บทที่ 823 …") ห้ามนับเป็นหัวกระดาษซ้ำ
+const HEADING_INSIDE = /(?:^|\s)(?:chapter|episode|บทที่|ตอนที่)\s*\d+/i
 const END = /[.!?…:][”’"')\]]*$|[”"]$/
 const low = (list) => (list.length ? [...list].sort((a, b) => a - b)[Math.floor(list.length / 5)] : 0)
 
-function linesOf(items) {
+export function linesOf(items) {
   const lines = []
   let cur = null
   for (const it of items) {
@@ -25,7 +27,7 @@ function linesOf(items) {
       lines.push(cur)
     }
   }
-  return lines.map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() })).filter((l) => l.text)
+  return lines.map((l) => ({ ...l, text: l.text.replace(/\0/g, '').replace(/\u0e4d\u0e32/g, '\u0e33').replace(/\s+/g, ' ').trim() })).filter((l) => l.text)
 }
 
 // หัว/ท้ายกระดาษ: บรรทัดบนสุด/ล่างสุดที่ซ้ำหลายหน้า และเลขหน้า · หัวตอนที่ขึ้นหน้าใหม่ทุกบทไม่ใช่หัวกระดาษ
@@ -41,7 +43,7 @@ function dropRunning(pages) {
   return pages.map((lines, p) =>
     lines.filter((l) => {
       if (!zones[p].has(l) || !/[\p{L}\p{N}]/u.test(l.text)) return true
-      if (HEADING.test(l.text)) return !zones.slice(Math.max(0, p - 2), p).some((z) => [...z].some((o) => o.text === l.text))
+      if (HEADING.test(l.text) || HEADING_INSIDE.test(l.text)) return !zones.slice(Math.max(0, p - 2), p).some((z) => [...z].some((o) => o.text === l.text))
       const k = key(l)
       if (/^[-–—\s]*(?:page\s*)?#(?:\s*(?:\/|of)\s*#)?[-–—\s]*$/.test(k)) return count.get(k) < 2 && Number(/\d+/.exec(l.text)[0]) !== p + 1
       return count.get(k) < often
@@ -51,8 +53,10 @@ function dropRunning(pages) {
 
 const THAI = /[฀-๿]/
 
-export function pagesToText(pageItems) {
-  const pages = dropRunning(pageItems.map(linesOf))
+export const pagesToText = (pageItems) => pageLinesToText(pageItems.map(linesOf))
+
+export function pageLinesToText(pageLines) {
+  const pages = dropRunning(pageLines)
   const all = pages.flat()
   if (!all.length) return ''
   const lefts = pages.map((lines) => Math.min(...lines.map((l) => l.x)))
@@ -70,6 +74,11 @@ export function pagesToText(pageItems) {
     text = ''
   }
   pages.forEach((lines, p) => {
+    // หน้ารูปคั่นกลาง = เนื้อหาขาดช่วง ไม่ต่อย่อหน้าข้ามไป
+    if (!lines.length) {
+      flush()
+      prev = null
+    }
     for (const l of lines) {
       if (prev) {
         const o = prev.l
