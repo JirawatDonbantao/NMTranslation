@@ -1,7 +1,7 @@
 // 05 โต๊ะนักแปล (คอม): ซ้าย = รายการตอน · กลาง = ต้นฉบับคู่คำแปลทีละย่อหน้า คลิกแก้ได้ · ขวา = ศัพท์ในตอน + จุดที่ต้องตรวจ + ข้อมูลโมเดล
 // จอแคบกว่า 1024px: ซ่อนคอลัมน์ซ้าย/ขวา แสดงป้ายแนะนำให้ใช้คอม หรือแก้รายย่อหน้าในห้องอ่านแทน
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Flag, Keyboard, Monitor, Pencil, RotateCcw, Undo2 } from 'lucide-react'
+import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Combine, Flag, Keyboard, Loader2, Monitor, Pencil, RotateCcw, Sparkles, Square, Undo2 } from 'lucide-react'
 import { apiRequest, streamRequest } from '../api'
 import { refreshQuota } from '../lib/quota'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
@@ -10,6 +10,9 @@ import HighlightedSource from '../components/HighlightedSource'
 import SummaryEditor from '../components/SummaryEditor'
 import { Button, Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
+import { useConfirm } from '../lib/useConfirm'
+import { mergeQuestion } from '../lib/merge'
+import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
@@ -67,6 +70,7 @@ function Desk({ seriesId, route }) {
   const [toast, showToast] = useToast()
   // ย้อนการบันทึก: [{ index, before }] ของตอนที่เปิดอยู่ (ล่าสุดอยู่ท้าย) · เปลี่ยนตอน = ล้าง
   const [undoStack, setUndoStack] = useState([])
+  const [dialog, confirm] = useConfirm()
   const requested = Number(route.query.get('ch')) || null
 
   useEffect(() => {
@@ -133,6 +137,7 @@ function Desk({ seriesId, route }) {
               hasEdit: data.hasEdit,
               hasTranslation: data.hasTranslation,
               manual: data.manual,
+              merged: data.merged,
               manualCounts: data.manualProgress ? { done: data.manualProgress.done, total: data.manualProgress.total } : undefined,
               flagCount: data.flags.length,
               error: data.error,
@@ -145,6 +150,27 @@ function Desk({ seriesId, route }) {
 
   // เกลาบท (เฟส 3 ก้อน B)
   const refine = useRefine(chapter?.id ?? null, applyChapter, showToast)
+
+  // เฟส 3.9 A: แปลที่เหลือด้วย AI แล้วรวม (พิมพ์ต่อระหว่างรอได้ ระบบรวมจากที่บันทึกล่าสุด)
+  const reloadChapter = async (id) => {
+    const data = await apiRequest(`/chapters/${id}`)
+    setUndoStack([]) // ข้อความก่อนรวมใช้ย้อนทีละย่อหน้าไม่ได้แล้ว (มี “ย้อนการรวม” แทน)
+    setChapter((c) => (c?.id === id ? data : c))
+    setChapters((list) => list.map((c) => (c.id === id ? { ...c, hasTranslation: data.hasTranslation, hasEdit: data.hasEdit, manual: data.manual, merged: data.merged, manualCounts: data.manualProgress ? { done: data.manualProgress.done, total: data.manualProgress.total } : undefined, error: data.error, status: data.status, titleTh: data.titleTh } : c)))
+    showToast(data.merged ? 'รวมกับ AI แล้ว · กด “ย้อนการรวม” ได้' : data.error || 'แปลเสร็จแล้ว')
+  }
+  const runner = useTranslateRunner({ onChapterDone: ({ chapter: done }) => done && reloadChapter(done.id) })
+  const elapsed = useElapsed(runner.running?.startedAt)
+  const translateRest = async () => {
+    if (!(await confirm(mergeQuestion(chapter)))) return
+    runner.run([chapter.id], chapter.partialCount ? { resume: true } : { force: true })
+  }
+  const mergeAction = (action, message) =>
+    run(async () => {
+      applyChapter(await apiRequest(`/chapters/${chapter.id}/${action}`, { method: 'POST' }))
+      setEditing(null)
+      setUndoStack([])
+    }, message)
 
   const run = async (task, message) => {
     setBusy(true)
@@ -216,12 +242,25 @@ function Desk({ seriesId, route }) {
       applyChapter({ ...chapter, flags: chapter.flags.filter((f) => f.id !== flag.id) })
     }, 'ปิดเรื่องที่แจ้งแล้ว')
 
-  const revertChapter = () => {
-    const question = chapter.manual
-      ? 'ทิ้งคำแปลที่พิมพ์เองทั้งตอน? ตอนนี้จะกลับเป็น “ยังไม่แปล”'
-      : 'ทิ้งทุกจุดที่แก้ในตอนนี้ แล้วกลับไปใช้ฉบับ AI?'
-    if (!window.confirm(question)) return
-    run(async () => applyChapter(await apiRequest(`/chapters/${chapter.id}/translation`, { method: 'DELETE' })), 'กลับไปใช้ฉบับ AI แล้ว')
+  const revertChapter = async () => {
+    const toAi = Boolean(chapter.aiTranslation)
+    const ok = await confirm({
+      title: chapter.manual ? 'ทิ้งคำแปลที่พิมพ์เองทั้งตอน?' : 'ทิ้งทุกจุดที่แก้ในตอนนี้?',
+      lines: [
+        toAi ? 'ตอนนี้กลับไปใช้ฉบับ AI ที่เก็บไว้' : 'ตอนนี้กลับเป็น “ยังไม่แปล”',
+        'ข้อความที่พิมพ์หรือแก้เองหายถาวร กู้คืนไม่ได้',
+        'ไม่ใช้คำขอ',
+      ],
+      confirmLabel: 'ทิ้งที่แก้ทั้งตอน',
+      cancelLabel: 'เก็บไว้',
+      tone: 'danger',
+    })
+    if (!ok) return
+    run(async () => {
+      applyChapter(await apiRequest(`/chapters/${chapter.id}/translation`, { method: 'DELETE' }))
+      setUndoStack([])
+      setEditing(null)
+    }, toAi ? 'กลับไปใช้ฉบับ AI แล้ว' : 'กลับเป็นยังไม่แปลแล้ว')
   }
 
   if (error && !series) return <div className="p-4"><Notice type="error">{error}</Notice></div>
@@ -260,7 +299,7 @@ function Desk({ seriesId, route }) {
           <select
             value={chapter?.id ?? ''}
             onChange={(e) => navigate(`/s/${series.id}/desk?ch=${e.target.value}`)}
-            className="min-h-11 w-full rounded-md border border-border bg-surface px-3"
+            className="min-h-11 w-full rounded-md border border-control bg-surface px-3"
           >
             {chapters.map((c) => (
               <option key={c.id} value={c.id}>
@@ -369,6 +408,43 @@ function Desk({ seriesId, route }) {
                     <p className="mt-1 text-xs text-text-muted">คลิกย่อหน้าเพื่อพิมพ์ · Enter = บันทึกแล้วไปย่อหน้าถัดไป · คลิกที่อื่น = บันทึกให้เอง</p>
                   </div>
                 )}
+                {chapter.manual && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                    {chapter.aiTranslation ? (
+                      <Button size="sm" icon={Combine} disabled={busy} onClick={() => mergeAction('merge', 'รวมกับฉบับ AI แล้ว')}>
+                        รวมกับฉบับ AI ที่มีอยู่ (0 คำขอ)
+                      </Button>
+                    ) : (
+                      <Button size="sm" icon={Sparkles} disabled={busy || Boolean(runner.running)} onClick={translateRest}>
+                        แปลที่เหลือด้วย AI
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {chapter.merged && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-translator/40 p-2 text-sm">
+                    <span className="min-w-0 flex-1">รวมที่แปลเองกับฉบับ AI แล้ว · ย่อหน้าที่พิมพ์เองติดป้าย “แก้แล้ว”</span>
+                    <Button size="sm" icon={Undo2} disabled={busy} onClick={() => mergeAction('unmerge', 'ย้อนการรวมแล้ว กลับเป็นแปลเอง')}>
+                      ย้อนการรวม
+                    </Button>
+                  </div>
+                )}
+                {runner.running && (
+                  <div role="status" className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-info/30 bg-info-soft p-2 text-sm">
+                    <Loader2 size={18} className="animate-spin text-info" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">AI กำลังแปลที่เหลือ · {elapsed} วิ · พิมพ์ต่อได้ ระบบรวมจากที่บันทึกล่าสุด · ออกจากหน้านี้ = หยุดแปล</span>
+                    <Button size="sm" icon={Square} onClick={runner.stop}>
+                      หยุด
+                    </Button>
+                  </div>
+                )}
+                {runner.error && (
+                  <div className="mt-2">
+                    <Notice type="error" onClose={runner.clearError}>
+                      {runner.error} · ที่คุณพิมพ์ไว้ยังอยู่ครบ
+                    </Notice>
+                  </div>
+                )}
                 <RefineBar refine={chapter.refine} r={refine} className="mt-2" />
                 <ol className="mt-2 space-y-1">
                   {pairs.map((pair, i) => {
@@ -388,13 +464,13 @@ function Desk({ seriesId, route }) {
                           {isEditing ? (
                             <ParagraphEditor
                               initial={untranslated.has(i) ? '' : pair.translation}
-                              autosave={Boolean(chapter.manual)}
+                              autosave={Boolean(chapter.manual || chapter.merged)}
                               suggest={() => suggestParagraph(i)}
                               placeholder={untranslated.has(i) ? 'พิมพ์คำแปลย่อหน้านี้' : undefined}
                               busy={busy}
                               onSave={(text) => saveParagraph(i, { text })}
                               onRevert={
-                                chapter.manual && !chapter.aiTranslation
+                                chapter.manual
                                   ? untranslated.has(i)
                                     ? null
                                     : () => saveParagraph(i, { revert: true })
@@ -402,7 +478,7 @@ function Desk({ seriesId, route }) {
                                     ? () => saveParagraph(i, { revert: true })
                                     : null
                               }
-                              revertLabel={chapter.manual && !chapter.aiTranslation ? 'ล้างย่อหน้านี้ (กลับเป็นยังไม่แปล)' : undefined}
+                              revertLabel={chapter.manual ? 'ล้างย่อหน้านี้ (กลับเป็นยังไม่แปล)' : undefined}
                               onCancel={() => setEditing(null)}
                             />
                           ) : (
@@ -529,6 +605,7 @@ function Desk({ seriesId, route }) {
           </div>
         )}
       </aside>
+      {dialog}
       {toast}
     </div>
   )

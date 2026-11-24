@@ -33,7 +33,7 @@ function SummaryEditor({ chapter, onSaved, onError }) {
             type="button"
             onClick={() => setDraft(summary)}
             aria-label="แก้สรุปตอน"
-            className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded px-2 text-xs text-translator hover:bg-surface-2"
+            className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1 rounded px-2 text-xs text-translator hover:bg-surface-2"
           >
             <Pencil size={14} aria-hidden="true" /> แก้
           </button>
@@ -47,7 +47,7 @@ function SummaryEditor({ chapter, onSaved, onError }) {
             value={draft}
             maxLength={MAX_SUMMARY}
             onChange={(e) => setDraft(e.target.value)}
-            className="h-40 w-full rounded-md border border-border bg-bg p-2 text-sm text-text focus:border-translator focus:outline-none"
+            className="h-40 w-full rounded-md border border-control bg-bg p-2 text-sm text-text focus:border-translator"
           />
           <div className="flex items-center gap-2">
             <Button size="sm" variant="translator" disabled={busy} onClick={save}>

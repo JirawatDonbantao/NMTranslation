@@ -295,7 +295,7 @@ function Reader({ chapterId, mode }) {
                         <button
                           type="button"
                           onClick={() => toggleSource(i)}
-                          className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-3"
+                          className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1 rounded-full border border-control bg-surface px-3"
                         >
                           <Languages size={15} aria-hidden="true" />
                           {openSource.has(i) ? 'ซ่อนต้นฉบับ' : 'ดูต้นฉบับ'}
@@ -307,7 +307,7 @@ function Reader({ chapterId, mode }) {
                     <button
                       type="button"
                       onClick={() => setTool('flag')}
-                      className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-3"
+                      className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1 rounded-full border border-control bg-surface px-3"
                     >
                       <Flag size={15} aria-hidden="true" /> แจ้งว่าแปลแปลก
                     </button>
@@ -315,7 +315,7 @@ function Reader({ chapterId, mode }) {
                       <button
                         type="button"
                         onClick={() => setTool('edit')}
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-translator/60 bg-translator-soft px-3 text-translator"
+                        className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1 rounded-full border border-translator/60 bg-translator-soft px-3 text-translator"
                       >
                         <Pencil size={15} aria-hidden="true" /> แก้คำแปล
                       </button>
@@ -358,7 +358,7 @@ function Reader({ chapterId, mode }) {
               type="button"
               disabled={!neighbours.prev}
               onClick={() => navigate(readPath(neighbours.prev))}
-              className="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md border border-border bg-surface text-base disabled:cursor-default disabled:opacity-40"
+              className="inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md border border-control bg-surface text-base disabled:cursor-default disabled:opacity-40"
             >
               <ChevronLeft size={18} aria-hidden="true" /> ตอนก่อน
             </button>

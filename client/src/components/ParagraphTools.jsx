@@ -23,7 +23,7 @@ export function FlagForm({ onSubmit, onCancel, busy }) {
         maxLength={500}
         placeholder="บอกเพิ่ม (ไม่บังคับ) เช่น ควรเป็นชื่ออะไร"
         aria-label="รายละเอียดเพิ่มเติม"
-        className="min-h-10 w-full rounded-md border border-border bg-surface px-3"
+        className="min-h-11 w-full rounded-md border border-control bg-surface px-3"
       />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="accent" icon={Flag} disabled={!reason || busy} onClick={() => onSubmit(reason, note.trim())}>

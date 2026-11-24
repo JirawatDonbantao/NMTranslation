@@ -7,13 +7,14 @@ const BUTTON_VARIANTS = {
   brand: 'bg-brand text-bg hover:opacity-90',
   translator: 'bg-translator text-bg hover:opacity-90',
   accent: 'bg-accent text-on-accent hover:opacity-90',
-  outline: 'border border-border bg-surface text-text hover:bg-surface-2',
+  outline: 'border border-control bg-surface text-text hover:bg-surface-2',
   ghost: 'text-text hover:bg-surface-2',
-  danger: 'border border-danger/40 text-danger hover:bg-danger-soft',
+  danger: 'border border-danger text-danger hover:bg-danger-soft',
+  dangerSolid: 'bg-danger text-bg hover:opacity-90',
 }
 
 export function Button({ variant = 'outline', size = 'md', className = '', icon: Icon, children, ...props }) {
-  const sizes = { sm: 'min-h-9 px-3 text-sm', md: 'min-h-11 px-4', lg: 'min-h-12 px-5 text-lg' }
+  const sizes = { sm: 'min-h-11 sm:min-h-9 px-3 text-sm', md: 'min-h-11 px-4', lg: 'min-h-12 px-5 text-lg' }
   return (
     <button
       type="button"
@@ -135,7 +136,7 @@ export function Chip({ selected, onClick, children, tone = 'brand' }) {
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={`min-h-9 cursor-pointer rounded-full border px-3 text-sm ${selected ? on : 'border-border bg-surface text-text-muted hover:bg-surface-2'}`}
+      className={`min-h-11 sm:min-h-9 cursor-pointer rounded-full border px-3 text-sm ${selected ? on : 'border-control bg-surface text-text-muted hover:bg-surface-2'}`}
     >
       {children}
     </button>

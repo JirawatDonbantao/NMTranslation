@@ -83,7 +83,7 @@ function Library({ mode }) {
                   {/* มีคนแจ้ง → พาไปโต๊ะนักแปล (เปิดตอนแรกที่ถูกแจ้งให้เอง) */}
                   <a
                     href={s.flagCount ? `#/s/${s.id}/desk` : `#/s/${s.id}`}
-                    className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 hover:underline"
+                    className="flex min-h-11 sm:min-h-9 flex-wrap items-center gap-x-3 gap-y-1 hover:underline"
                   >
                     <span className="font-medium">{s.name}</span>
                     {s.flagCount > 0 && (

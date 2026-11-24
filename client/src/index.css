@@ -10,6 +10,7 @@
   --color-surface: var(--nmt-surface);
   --color-surface-2: var(--nmt-surface-2);
   --color-border: var(--nmt-border);
+  --color-control: var(--nmt-control); /* ขอบปุ่ม/ช่องกรอก ≥ 3:1 ทุกพื้น (3.9) · border เดิมใช้เป็นเส้นแบ่งตกแต่งเท่านั้น */
   --color-text: var(--nmt-text);
   --color-text-muted: var(--nmt-text-muted);
 
@@ -44,6 +45,7 @@
   --nmt-surface: #FFFFFF;
   --nmt-surface-2: #F1F0EC;
   --nmt-border: #E4E2DB;
+  --nmt-control: #8A887F;
   --nmt-text: #1A1A18;
   --nmt-text-muted: #52514C;
   --nmt-green: #135E46;
@@ -66,6 +68,7 @@
   --nmt-surface: #1C1C1F;
   --nmt-surface-2: #252529;
   --nmt-border: #313136;
+  --nmt-control: #73737B;
   --nmt-text: #ECEBE6;
   --nmt-text-muted: #A3A29C;
   --nmt-green: #4CC396;
@@ -88,6 +91,7 @@
   --nmt-surface: #EDE4D3;
   --nmt-surface-2: #E3D8C3;
   --nmt-border: #D8CCB5;
+  --nmt-control: #857660;
   --nmt-text: #2B2118;
   --nmt-text-muted: #5C4D3C;
   --nmt-green: #135E46;

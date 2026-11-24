@@ -61,7 +61,7 @@ function SeriesForm({ value, onChange, series }) {
             รูปปก <span className="text-sm font-normal text-text-muted">(ไม่บังคับ)</span>
           </span>
           <div className="flex flex-wrap gap-2">
-            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm hover:bg-surface-2 focus-within:outline-2">
+            <label className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-2 rounded-md border border-control bg-surface px-3 text-sm hover:bg-surface-2 focus-within:outline-2">
               <ImagePlus size={16} aria-hidden="true" />
               {preview ? 'เปลี่ยนรูป' : 'เลือกรูป'}
               <input type="file" accept="image/*" className="sr-only" onChange={pickCover} />
@@ -70,7 +70,7 @@ function SeriesForm({ value, onChange, series }) {
               <button
                 type="button"
                 onClick={() => set({ cover: series?.coverVersion ? 'remove' : undefined })}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-3 text-sm text-danger hover:bg-danger-soft"
+                className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-2 rounded-md px-3 text-sm text-danger hover:bg-danger-soft"
               >
                 <Trash2 size={16} aria-hidden="true" /> เอารูปออก
               </button>
@@ -122,7 +122,7 @@ function SeriesForm({ value, onChange, series }) {
             onClick={addCustom}
             disabled={!custom.trim()}
             aria-label="เพิ่มแนวเรื่อง"
-            className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border border-border disabled:opacity-40"
+            className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border border-control disabled:opacity-40"
           >
             <Plus size={18} aria-hidden="true" />
           </button>

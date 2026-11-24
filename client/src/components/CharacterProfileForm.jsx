@@ -3,7 +3,7 @@ import { WORLD_LABEL } from '../lib/characterProfile'
 
 // เฟส 3.8 A: ข้อมูลตัวละครแบบมีช่อง → AI ได้ "ตารางสรรพนาม" ใน prompt แทนโน้ตอิสระ
 // special เก็บเป็น [{ to, use }] · ในฟอร์มพิมพ์บรรทัดละคู่ "ผู้ฟัง = สรรพนาม"
-const field = 'w-full rounded border border-border bg-bg px-2 py-1.5 text-sm text-text focus:border-translator focus:outline-none'
+const field = 'w-full rounded border border-control bg-bg px-2 py-1.5 text-sm text-text focus:border-translator'
 
 const toLines = (special) => (special ?? []).map((s) => `${s.to} = ${s.use}`).join('\n')
 const fromLines = (text) =>

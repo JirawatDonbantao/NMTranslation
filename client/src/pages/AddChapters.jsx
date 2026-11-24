@@ -139,7 +139,7 @@ function AddChapters({ seriesId }) {
               setTab(key)
               setPreview(null)
             }}
-            className={`min-h-10 flex-1 cursor-pointer rounded-md text-sm ${tab === key ? 'bg-surface font-medium shadow-sm' : 'text-text-muted'}`}
+            className={`min-h-11 flex-1 cursor-pointer rounded-md text-sm ${tab === key ? 'bg-surface font-medium shadow-sm' : 'text-text-muted'}`}
           >
             {label}
           </button>
@@ -188,7 +188,7 @@ function AddChapters({ seriesId }) {
                     type="button"
                     aria-label={`เอาไฟล์ ${f.name} ออก`}
                     onClick={() => removeFile(f.name)}
-                    className="inline-flex size-9 cursor-pointer items-center justify-center text-text-muted hover:text-text"
+                    className="inline-flex size-11 cursor-pointer items-center justify-center text-text-muted hover:text-text"
                   >
                     <X size={16} aria-hidden="true" />
                   </button>

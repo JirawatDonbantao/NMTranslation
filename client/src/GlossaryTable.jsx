@@ -4,7 +4,7 @@ import CharacterProfileForm from './components/CharacterProfileForm'
 import { profileSummary } from './lib/characterProfile'
 
 const cellInput =
-  'w-full rounded border border-border bg-bg px-1.5 py-1 text-sm text-text focus:border-translator focus:outline-none'
+  'w-full rounded border border-control bg-bg px-1.5 py-1 text-sm text-text focus:border-translator'
 
 const statusOf = glossaryStatus
 
@@ -63,7 +63,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="ค้นหาศัพท์..."
-          className="min-w-40 flex-1 rounded-md border border-border bg-bg px-2 py-1.5 text-sm text-text placeholder:text-text-muted/70 focus:border-translator focus:outline-none"
+          className="min-w-40 flex-1 rounded-md border border-control bg-bg px-2 py-1.5 text-sm text-text placeholder:text-text-muted focus:border-translator"
         />
         <div className="flex flex-wrap gap-1">
           {STATUS_FILTERS.map(([key, label]) => (
@@ -82,7 +82,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
         <button
           type="button"
           onClick={() => exportEntries(seriesName, entries)}
-          className="cursor-pointer rounded-md border border-border px-2.5 py-1 text-xs text-text hover:bg-surface-2"
+          className="cursor-pointer rounded-md border border-control px-2.5 py-1 text-xs text-text hover:bg-surface-2"
         >
           ส่งออกไฟล์
         </button>
@@ -137,7 +137,7 @@ function GlossaryTable({ seriesName, entries, onSave, onConfirm, onDelete }) {
                         className={cellInput}
                       />
                     ) : (
-                      entry.avoid || <span className="text-text-muted/50">—</span>
+                      entry.avoid || <span className="text-text-muted">—</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-text-muted">

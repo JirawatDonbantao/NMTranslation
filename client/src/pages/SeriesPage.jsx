@@ -18,6 +18,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { API_BASE, apiRequest } from '../api'
+import { useConfirm } from '../lib/useConfirm'
 import QueuePanel from '../components/QueuePanel'
 import SeriesForm from '../components/SeriesForm'
 import { Button, ChapterStatus, Cover, IconButton, Notice, Spinner } from '../components/ui'
@@ -30,6 +31,7 @@ import { hasNumber, shortLabel } from '../lib/chapters'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
 import { saveCoverChange } from '../lib/cover'
 import ModelSelect from '../components/ModelSelect'
+import { mergeQuestion } from '../lib/merge'
 
 // 02 หน้าเรื่อง: นักอ่าน = ปุ่มอ่านต่อ + ตอนที่พร้อมอ่าน · นักแปล = ทุกตอน + สั่งแปล + จัดการเรื่อง
 function SeriesPage({ seriesId, mode, route }) {
@@ -78,6 +80,7 @@ function SeriesPage({ seriesId, mode, route }) {
   const elapsed = useElapsed(runner.running?.startedAt)
   const queue = useQueue(seriesId, { onProgress: load })
   const [dismissedRun, setDismissedRun] = useState('')
+  const [dialog, confirm] = useConfirm()
 
   const pending = (chapters ?? []).filter((c) => !c.hasTranslation && !['translating', 'queued'].includes(c.status))
 
@@ -93,12 +96,18 @@ function SeriesPage({ seriesId, mode, route }) {
         // ถามโควตาไม่ได้ก็ยังให้เริ่มได้
       }
       const requests = queue.status?.estimate.untranslatedRequests ?? ids.length
-      const message =
-        `แปล ${ids.length} ตอนผ่านคิว?\n\n` +
-        `• ใช้ประมาณ ${requests} คำขอ${quotaLine} เพราะส่งรวดละ ${queue.status?.batchSize ?? 3} ตอนในคำขอเดียว\n` +
-        '• ปิดหน้านี้ได้ ระบบแปลต่อเองบน server ตามลำดับตอน\n' +
-        '• ถ้าโควตาหมด คิวจะรอแล้วแปลต่อเองหลังรีเซ็ต'
-      if (!window.confirm(message)) return
+      const ok = await confirm({
+        title: `แปล ${ids.length} ตอนผ่านคิว?`,
+        lines: [
+          `ใช้ประมาณ ${requests} คำขอ${quotaLine} เพราะส่งรวดละ ${queue.status?.batchSize ?? 3} ตอนในคำขอเดียว · ถ้าถูกบล็อกหรือสลับโมเดลอาจใช้มากกว่านี้`,
+          'ปิดหน้านี้ได้ ระบบแปลต่อเองบน server ตามลำดับตอน',
+          'ถ้าโควตาหมด คิวจะรอแล้วแปลต่อเองหลังรีเซ็ต',
+          'ยกเลิกคิวทีหลังได้ ตอนที่แปลเสร็จแล้วไม่หาย',
+        ],
+        confirmLabel: `เข้าคิว ${ids.length} ตอน`,
+        cancelLabel: 'ยังไม่แปล',
+      })
+      if (!ok) return
     }
     setDismissedRun('')
     await queue.start(ids)
@@ -106,7 +115,17 @@ function SeriesPage({ seriesId, mode, route }) {
   }
 
   const cancelQueue = async () => {
-    if (!window.confirm('ยกเลิกคิว? ตอนที่แปลเสร็จแล้วยังอยู่ ตอนที่ยังไม่ได้แปลจะกลับเป็น “ยังไม่แปล”')) return
+    const ok = await confirm({
+      title: 'ยกเลิกคิวแปล?',
+      lines: [
+        'ตอนที่แปลเสร็จแล้วยังอยู่ครบ',
+        'ตอนที่ยังไม่ได้แปลกลับเป็น “ยังไม่แปล” (เข้าคิวใหม่ได้)',
+        'คำขอที่กำลังส่งอยู่อาจถูกนับโควตาไปแล้ว',
+      ],
+      confirmLabel: 'ยกเลิกคิว',
+      cancelLabel: 'ให้แปลต่อ',
+    })
+    if (!ok) return
     await queue.cancel()
     load()
   }
@@ -141,26 +160,56 @@ function SeriesPage({ seriesId, mode, route }) {
       setError(err.message)
     }
   }
-  const translateOne = (chapter) => {
+  const translateOne = async (chapter) => {
+    // เฟส 3.9 A: ตอนที่แปลเองอยู่ → รวมกัน (ที่พิมพ์เองเก็บไว้ ที่เหลือใช้ของ AI)
+    if (chapter.manual) {
+      if (!(await confirm(mergeQuestion(chapter)))) return
+      return runner.run([chapter.id], chapter.partialCount ? { resume: true, model } : { force: true, model })
+    }
     // มีคำแปลค้าง (เฟส 3 ก้อน C) → แปลต่อจากตรงนั้น ไม่เริ่มใหม่
     if (!chapter.hasTranslation && chapter.partialCount) return runner.run([chapter.id], { resume: true, model })
-    const keepEdit = chapter.hasEdit ? '\n\nตอนนี้มีฉบับที่คุณแก้ไว้ ซึ่งจะยังแสดงอยู่ (ถ้าอยากเห็นฉบับ AI ใหม่ กด “ทิ้งที่แก้ทั้งตอน” ในโต๊ะนักแปล)' : ''
-    if (chapter.hasTranslation && !window.confirm(`แปล “${chapter.title}” ใหม่? ใช้โควตา 1 คำขอ และแทนคำแปลเดิมของ AI${keepEdit}`)) return
+    if (chapter.hasTranslation) {
+      const ok = await confirm({
+        title: `แปล “${chapter.titleTh ?? chapter.title}” ใหม่?`,
+        lines: [
+          'ใช้ประมาณ 1 คำขอ (บทยาวหรือถูกบล็อกอาจมากกว่านี้)',
+          'คำแปลเดิมของ AI ถูกแทน กู้คืนไม่ได้',
+          chapter.merged
+            ? 'ย่อหน้าที่คุณพิมพ์หรือแก้เองยังอยู่ ที่เหลือใช้ฉบับ AI ใหม่'
+            : chapter.hasEdit && 'ฉบับที่คุณแก้ไว้ยังแสดงอยู่ (อยากเห็นฉบับ AI ใหม่ กด “ทิ้งที่แก้ทั้งตอน” ในโต๊ะนักแปล)',
+        ],
+        confirmLabel: 'แปลใหม่',
+        cancelLabel: 'ใช้คำแปลเดิม',
+      })
+      if (!ok) return
+    }
     runner.run([chapter.id], { force: chapter.hasTranslation, model })
   }
 
   // ข้ามย่อหน้าที่ติดบล็อก (เก็บต้นฉบับไว้ + แจ้งเตือนในตอน) แล้วแปลส่วนที่เหลือ
-  const skipAndResume = (chapter) => {
-    const message =
-      'ข้ามย่อหน้าถัดไปที่ Gemini ไม่ยอมแปล?\n\n' +
-      'ย่อหน้านั้นจะเป็นภาษาอังกฤษไว้ก่อน (มีป้ายแจ้งเตือนในตอน แก้เป็นภาษาไทยเองได้) แล้วระบบแปลย่อหน้าที่เหลือต่อ (1 คำขอ)'
-    if (!window.confirm(message)) return
+  const skipAndResume = async (chapter) => {
+    const ok = await confirm({
+      title: 'ข้ามย่อหน้าที่ Gemini ไม่ยอมแปล?',
+      lines: [
+        'ย่อหน้านั้นเป็นภาษาอังกฤษไว้ก่อน มีป้ายเตือนในตอน และแก้เป็นไทยเองได้',
+        'ระบบแปลย่อหน้าที่เหลือต่อ ใช้ประมาณ 1 คำขอ',
+      ],
+      confirmLabel: 'ข้ามแล้วแปลต่อ',
+    })
+    if (!ok) return
     runner.run([chapter.id], { resume: true, skip: true, model })
   }
 
   // ทิ้งคำแปลค้าง แล้วแปลใหม่ทั้งตอน
   const restartChapter = async (chapter) => {
-    if (!window.confirm(`ทิ้งคำแปลค้าง ${chapter.partialCount} ย่อหน้า แล้วแปลใหม่ทั้งตอน? (1 คำขอ)`)) return
+    const ok = await confirm({
+      title: 'เริ่มแปลใหม่ทั้งตอน?',
+      lines: [`คำแปลค้าง ${chapter.partialCount} ย่อหน้าหายถาวร กู้คืนไม่ได้`, 'ใช้ประมาณ 1 คำขอ'],
+      confirmLabel: 'ทิ้งแล้วแปลใหม่',
+      cancelLabel: 'เก็บไว้',
+      tone: 'danger',
+    })
+    if (!ok) return
     try {
       await apiRequest(`/chapters/${chapter.id}/partial`, { method: 'DELETE' })
       runner.run([chapter.id], { force: true, model })
@@ -170,7 +219,14 @@ function SeriesPage({ seriesId, mode, route }) {
   }
 
   const deleteChapter = async (chapter) => {
-    if (!window.confirm(`ลบตอน “${chapter.title}”? ลบแล้วกู้คืนไม่ได้ (ต้องเพิ่มตอนใหม่)`)) return
+    const ok = await confirm({
+      title: `ลบ “${chapter.titleTh ?? chapter.title}”?`,
+      lines: ['ต้นฉบับ คำแปล และจุดที่แก้ของตอนนี้หายถาวร', 'กู้คืนไม่ได้ ต้องเพิ่มตอนใหม่', 'ไม่ใช้คำขอ'],
+      confirmLabel: 'ลบตอนนี้',
+      cancelLabel: 'เก็บไว้',
+      tone: 'danger',
+    })
+    if (!ok) return
     try {
       await apiRequest(`/chapters/${chapter.id}`, { method: 'DELETE' })
       load()
@@ -213,7 +269,14 @@ function SeriesPage({ seriesId, mode, route }) {
   }
 
   const deleteSeries = async () => {
-    if (!window.confirm(`ลบเรื่อง “${series.name}” ทั้งเรื่อง? ตอน คำแปล และศัพท์ทั้งหมดจะหายถาวร`)) return
+    const ok = await confirm({
+      title: `ลบเรื่อง “${series.name}” ทั้งเรื่อง?`,
+      lines: [`ตอน ${chapters.length} ตอน คำแปล และศัพท์ ${series.entryCount} คำ หายถาวร`, 'กู้คืนไม่ได้', 'ไม่ใช้คำขอ'],
+      confirmLabel: 'ลบทั้งเรื่อง',
+      cancelLabel: 'เก็บไว้',
+      tone: 'danger',
+    })
+    if (!ok) return
     try {
       await apiRequest(`/series/${seriesId}`, { method: 'DELETE' })
       navigate('/', { replace: true })
@@ -227,6 +290,7 @@ function SeriesPage({ seriesId, mode, route }) {
 
   return (
     <div className="space-y-5">
+      {dialog}
       <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
         <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
       </a>
@@ -284,7 +348,7 @@ function SeriesPage({ seriesId, mode, route }) {
             <button
               type="button"
               onClick={() => setSynopsisOpen((v) => !v)}
-              className="mt-1 min-h-9 cursor-pointer text-sm text-text-muted underline hover:text-text"
+              className="mt-1 min-h-11 sm:min-h-9 cursor-pointer text-sm text-text-muted underline hover:text-text"
             >
               {synopsisOpen ? 'ย่อลง' : 'แสดงเพิ่มเติม'}
             </button>
@@ -558,8 +622,8 @@ function SeriesPage({ seriesId, mode, route }) {
                         />
                       )}
                       <IconButton
-                        label={chapter.hasTranslation ? `แปลใหม่ ${chapter.title}` : `แปล ${chapter.title}`}
-                        icon={chapter.hasTranslation ? RotateCcw : Sparkles}
+                        label={chapter.manual ? `แปลที่เหลือด้วย AI ${chapter.title}` : chapter.hasTranslation ? `แปลใหม่ ${chapter.title}` : `แปล ${chapter.title}`}
+                        icon={chapter.hasTranslation && !chapter.manual ? RotateCcw : Sparkles}
                         disabled={Boolean(running) || ['queued', 'translating'].includes(chapter.status)}
                         className="disabled:opacity-30"
                         onClick={() => translateOne(chapter)}

@@ -1,3 +1,4 @@
+import { useConfirm } from './lib/useConfirm'
 import { useEffect, useState } from 'react'
 import { apiRequest } from './api'
 import GlossaryTable from './GlossaryTable'
@@ -5,11 +6,11 @@ import ReplaceDialog from './components/ReplaceDialog'
 import { KIND_OPTIONS } from './glossaryKinds'
 
 const inputClass =
-  'rounded-md border border-border bg-bg px-2 py-1.5 text-sm text-text placeholder:text-text-muted/70 focus:border-translator focus:outline-none'
+  'rounded-md border border-control bg-bg px-2 py-1.5 text-sm text-text placeholder:text-text-muted focus:border-translator'
 const buttonClass =
   'cursor-pointer rounded-md bg-translator px-3 py-1.5 text-sm font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
 const ghostButtonClass =
-  'cursor-pointer rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-2'
+  'cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2'
 
 const EMPTY_FORM = { source: '', target: '', kind: 'term', note: '', avoid: '' }
 
@@ -174,8 +175,16 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
     }
   }
 
+  const [dialog, confirm] = useConfirm()
   const handleDeleteSeries = async () => {
-    if (!window.confirm(`ลบเรื่อง "${series.name}" และศัพท์ทั้งหมด ${entries.length} คำ? ย้อนกลับไม่ได้`)) return
+    const ok = await confirm({
+      title: `ลบเรื่อง “${series.name}” ทั้งเรื่อง?`,
+      lines: [`ทุกตอน คำแปล และศัพท์ ${entries.length} คำ หายถาวร`, 'กู้คืนไม่ได้', 'ไม่ใช้คำขอ'],
+      confirmLabel: 'ลบทั้งเรื่อง',
+      cancelLabel: 'เก็บไว้',
+      tone: 'danger',
+    })
+    if (!ok) return
     try {
       await apiRequest(`/series/${seriesId}`, { method: 'DELETE' })
       onSelectSeries(null)
@@ -197,6 +206,7 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries }) {
 
   return (
     <section className="mb-6 rounded-lg border border-border bg-surface p-4">
+      {dialog}
       <h2 className="font-semibold text-translator">Glossary — ศัพท์ประจำเรื่อง</h2>
       <p className="mb-4 text-sm text-text-muted">
         จดชื่อตัวละครและศัพท์ที่ต้องแปลเหมือนเดิมทุกตอน เวลาแปลเรื่องนี้ ระบบจะสั่งให้ Gemini ใช้คำของคุณเสมอ

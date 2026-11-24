@@ -24,7 +24,7 @@ function TopBar() {
               href="#/translate"
               aria-label="แปลด่วน"
               title="แปลด่วน"
-              className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-sm text-text-muted hover:bg-surface-2 hover:text-text sm:px-2"
+              className="inline-flex min-h-11 sm:min-h-9 min-w-11 sm:min-w-9 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-sm text-text-muted hover:bg-surface-2 hover:text-text sm:px-2"
             >
               <Zap size={16} strokeWidth={1.75} aria-hidden="true" />
               {/* มือถือ: ไอคอนอย่างเดียว ให้แถบบนพอดีจอ */}
@@ -33,12 +33,12 @@ function TopBar() {
           </>
         )}
 
-        <div role="group" aria-label="โหมดการใช้งาน" className="flex shrink-0 rounded-full border border-border bg-surface p-0.5 text-sm">
+        <div role="group" aria-label="โหมดการใช้งาน" className="flex shrink-0 rounded-full border border-control bg-surface p-0.5 text-sm">
           <button
             type="button"
             aria-pressed={!translator}
             onClick={() => setMode('reader')}
-            className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 sm:px-3 ${!translator ? 'bg-brand text-bg' : 'text-text-muted'}`}
+            className={`inline-flex min-h-11 sm:min-h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 sm:px-3 ${!translator ? 'bg-brand text-bg' : 'text-text-muted'}`}
           >
             <BookOpen size={15} strokeWidth={1.75} aria-hidden="true" />
             {/* มือถือ: แสดงชื่อเฉพาะโหมดที่เลือกอยู่ (ไอคอนอย่างเดียวเดายาก) */}
@@ -48,7 +48,7 @@ function TopBar() {
             type="button"
             aria-pressed={translator}
             onClick={() => setMode('translator')}
-            className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 sm:px-3 ${translator ? 'bg-translator text-bg' : 'text-text-muted'}`}
+            className={`inline-flex min-h-11 sm:min-h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 sm:px-3 ${translator ? 'bg-translator text-bg' : 'text-text-muted'}`}
           >
             <Languages size={15} strokeWidth={1.75} aria-hidden="true" />
             <span className={translator ? '' : 'sr-only sm:not-sr-only'}>นักแปล</span>

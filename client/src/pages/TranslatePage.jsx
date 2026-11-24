@@ -179,7 +179,7 @@ function TranslatePage() {
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {/* ปุ่มเลือกไฟล์ของเบราว์เซอร์เป็นภาษาอังกฤษ ("Choose File") → ซ่อนไว้ใน label ภาษาไทย */}
-        <label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md bg-surface-2 px-3 text-sm text-text hover:bg-border focus-within:ring-2 focus-within:ring-translator">
+        <label className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1.5 rounded-md bg-surface-2 px-3 text-sm text-text hover:bg-border focus-within:ring-2 focus-within:ring-translator">
           <Upload size={16} strokeWidth={1.75} aria-hidden="true" />
           เลือกไฟล์ .txt
           <input type="file" accept=".txt" onChange={handleFileUpload} className="sr-only" />
@@ -225,7 +225,7 @@ function TranslatePage() {
         <button
           type="button"
           onClick={() => setShowGlossary(!showGlossary)}
-          className="cursor-pointer rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-2"
+          className="cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2"
         >
           {showGlossary ? 'ซ่อน Glossary' : 'จัดการ Glossary'}
         </button>
@@ -244,7 +244,7 @@ function TranslatePage() {
         value={inputText}
         onChange={(e) => setInputText(e.target.value)}
         placeholder="พิมพ์ข้อความที่จะแปล..."
-        className="h-56 w-full rounded-lg border border-border bg-surface p-3 text-text placeholder:text-text-muted/70 focus:border-translator focus:outline-none"
+        className="h-56 w-full rounded-lg border border-control bg-surface p-3 text-text placeholder:text-text-muted focus:border-translator"
       />
 
       <div className="mt-4">
@@ -263,7 +263,7 @@ function TranslatePage() {
             <button
               type="button"
               onClick={handleCancel}
-              className="ml-3 cursor-pointer rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-2"
+              className="ml-3 cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2"
             >
               ยกเลิก
             </button>

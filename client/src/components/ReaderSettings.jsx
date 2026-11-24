@@ -24,7 +24,7 @@ function Segmented({ label, options, value, onChange }) {
             type="button"
             aria-pressed={value === key}
             onClick={() => onChange(key)}
-            className={`inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md text-sm ${value === key ? 'bg-surface font-medium shadow-sm' : 'text-text-muted'}`}
+            className={`inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md text-sm ${value === key ? 'bg-surface font-medium shadow-sm' : 'text-text-muted'}`}
           >
             {Icon && <Icon size={16} strokeWidth={1.75} aria-hidden="true" />}
             {text}
@@ -60,7 +60,7 @@ function ReaderSettings({ settings, onChange, onClose }) {
             type="button"
             aria-label="ปิด"
             onClick={onClose}
-            className="inline-flex size-10 cursor-pointer items-center justify-center rounded-md hover:bg-surface-2"
+            className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md hover:bg-surface-2"
           >
             <X size={18} aria-hidden="true" />
           </button>
@@ -85,7 +85,7 @@ function ReaderSettings({ settings, onChange, onClose }) {
               aria-label="ตัวอักษรเล็กลง"
               disabled={settings.size <= 15}
               onClick={() => set({ size: settings.size - 1 })}
-              className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border border-border disabled:opacity-40"
+              className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border border-control disabled:opacity-40"
             >
               <Minus size={18} aria-hidden="true" />
             </button>
@@ -97,7 +97,7 @@ function ReaderSettings({ settings, onChange, onClose }) {
               aria-label="ตัวอักษรใหญ่ขึ้น"
               disabled={settings.size >= 26}
               onClick={() => set({ size: settings.size + 1 })}
-              className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border border-border disabled:opacity-40"
+              className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border border-control disabled:opacity-40"
             >
               <Plus size={18} aria-hidden="true" />
             </button>
@@ -131,7 +131,7 @@ function ReaderSettings({ settings, onChange, onClose }) {
         <button
           type="button"
           onClick={() => onChange(DEFAULT_READER)}
-          className="min-h-10 cursor-pointer text-sm text-text-muted underline"
+          className="min-h-11 cursor-pointer text-sm text-text-muted underline"
         >
           คืนค่าเริ่มต้น
         </button>
