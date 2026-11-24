@@ -292,9 +292,10 @@ router.post('/glossary/:entryId/merge', (req, res) => {
   const aliases = [...(mainProfile.aliases ?? []), { name: other.source, type: req.body?.type || nameType || '' }, ...moved];
   if (aliases.length > MAX_ALIASES) return res.status(400).json({ error: `หนึ่งคนมีได้ไม่เกิน ${MAX_ALIASES} ชื่อ` });
   const filled = applySuggestion({ ...mainProfile, suggested: normalizeSuggestion(rest) }) ?? {};
+  const groups = [...(mainProfile.groups ?? []), ...(rest.groups ?? [])];
   const drop = (list, name) => (list ?? []).filter((n) => n.toLowerCase() !== name.toLowerCase());
   const [updated] = repo.setProfiles([
-    [main.id, normalizeProfile({ ...filled, suggested: mainProfile.suggested, aliases, notSame: drop(mainProfile.notSame, other.source) })],
+    [main.id, normalizeProfile({ ...filled, suggested: mainProfile.suggested, aliases, groups, notSame: drop(mainProfile.notSame, other.source) })],
     [other.id, normalizeProfile({ ...rest, nameType, notSame: drop(rest.notSame, main.source) })],
   ]);
   return res.json(updated);

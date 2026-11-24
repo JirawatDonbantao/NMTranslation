@@ -23,6 +23,7 @@ export function suggestionText(s) {
     s.role,
     s.self && `แทนตัว “${s.self}”`,
     s.others && `เรียกคนอื่น “${s.others}”`,
+    s.group && `ตระกูล/สังกัด ${s.group}`,
     s.firstChapter && `ปรากฏตัวบทที่ ${s.firstChapter}`,
   ]
     .filter(Boolean)
@@ -66,4 +67,13 @@ export function sameThaiName(entry, entries) {
   const mainOf = (e) => owners.get(e.source.toLowerCase())?.id ?? e.id
   const mine = new Set(entries.filter((e) => e.kind === 'character' && mainOf(e) === entry.id).map((e) => e.target.trim()))
   return entries.filter((e) => e.kind === 'character' && mainOf(e) !== entry.id && mine.has(e.target.trim())).map((e) => `${e.source} (${e.target})`)
+}
+
+// ตระกูล/สังกัดของตัวละคร → ข้อความแสดง (คำแปลจากคลังศัพท์ ถ้ามี)
+export function groupLabels(profile, entries) {
+  const byName = new Map(entries.map((e) => [e.source.toLowerCase(), e]))
+  return (profile?.groups ?? []).map((name) => {
+    const target = byName.get(name.toLowerCase())?.target
+    return { name, label: target ? `${target} (${name})` : name }
+  })
 }

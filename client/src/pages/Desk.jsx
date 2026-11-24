@@ -20,7 +20,7 @@ import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
-import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, chapterCharacters, hasPronouns } from '../lib/characterProfile'
+import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, chapterCharacters, groupLabels, hasPronouns } from '../lib/characterProfile'
 import { trialCount } from '../lib/glossaryList'
 import { flagLabel } from '../lib/flags'
 import { navigate, readPath } from '../lib/router'
@@ -678,6 +678,7 @@ function Desk({ seriesId, route }) {
                     <p className="font-medium">
                       {c.target} <span className="font-normal text-text-muted">{[{ name: c.source, type: c.profile?.nameType }, ...(c.profile?.aliases ?? [])].map((a) => (a.type ? `${a.name} (${NAME_TYPE_LABEL[a.type]})` : a.name)).join(' / ')}</span>
                     </p>
+                    {c.profile?.groups?.length > 0 && <p className="text-xs text-text-muted">ตระกูล/สังกัด {groupLabels(c.profile, entries).map((g) => g.label).join(', ')}</p>}
                     {c.profile?.firstChapter != null && <p className="text-xs text-text-muted">ปรากฏตัวครั้งแรกบทที่ {c.profile.firstChapter}</p>}
                     {hasPronouns(c.profile) ? (
                       <p>

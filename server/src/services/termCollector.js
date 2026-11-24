@@ -37,6 +37,9 @@ function usableSuggestion(raw, translation, current, { source, entries, sourceTe
   const world = current?.world || clean.world;
   clean.self = keepUsed(clean.self ?? '', translation, world);
   clean.others = keepUsed(clean.others ?? '', translation, world);
+  // ตระกูล/สังกัด: ชื่อทั้งสองต้องอยู่ในต้นฉบับบทนี้ (กัน AI เติมจากความรู้นอกเรื่อง)
+  const has = (name) => Boolean(name) && sourceText.toLowerCase().includes(name.toLowerCase());
+  if (!has(clean.group) || !has(source)) clean.group = '';
   // AI ยืนยันว่าอยู่ในฉากบทนี้ → เสนอเป็นบทที่ปรากฏตัวครั้งแรก (แปลรวดหลายตอน ไม่รู้ว่าตอนไหน จึงไม่เสนอ)
   clean.firstChapter = raw.present === true ? chapterNumber : null;
   const sameAs = resolveSameAs(source, clean.sameAs, entries, sourceText);

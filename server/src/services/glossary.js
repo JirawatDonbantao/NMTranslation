@@ -1,9 +1,10 @@
 // Logic ของ Glossary ที่ไม่ต้องแตะฐานข้อมูล (ทดสอบแบบ offline ได้)
 const { profilePromptLine, aliasNames } = require('./characterProfile');
 
-const KINDS = ['character', 'term', 'place', 'skill', 'item', 'other'];
+const KINDS = ['character', 'group', 'term', 'place', 'skill', 'item', 'other'];
 const KIND_LABELS = {
   character: 'ตัวละคร',
+  group: 'ตระกูล/องค์กร',
   term: 'ศัพท์',
   place: 'สถานที่',
   skill: 'ทักษะ',

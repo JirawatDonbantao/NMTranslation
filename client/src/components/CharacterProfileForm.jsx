@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useConfirm } from '../lib/useConfirm'
-import { NAME_TYPES, WORLD_LABEL } from '../lib/characterProfile'
+import { NAME_TYPES, WORLD_LABEL, groupLabels } from '../lib/characterProfile'
 
 // เฟส 3.8 A: ข้อมูลตัวละครแบบมีช่อง → AI ได้ "ตารางสรรพนาม" ใน prompt แทนโน้ตอิสระ
 // special เก็บเป็น [{ to, use }] · ในฟอร์มพิมพ์บรรทัดละคู่ "ผู้ฟัง = สรรพนาม"
@@ -27,9 +27,14 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
     firstChapter: p.firstChapter ?? '',
     nameType: p.nameType ?? '',
     aliases: p.aliases ?? [],
+    groups: p.groups ?? [],
+    newGroup: '',
   })
   const setAlias = (i, patch) => set({ aliases: form.aliases.map((a, k) => (k === i ? { ...a, ...patch } : a)) })
   const listId = `names-${entry.id}`
+  const groupListId = `groups-${entry.id}`
+  const groupEntries = entries.filter((e) => e.kind === 'group')
+  const addGroup = () => form.newGroup.trim() && set({ groups: [...form.groups, form.newGroup.trim()], newGroup: '' })
   const names = entries.filter((e) => e.kind === 'character' && e.id !== entry.id)
   const [busy, setBusy] = useState(false)
   const [dialog, confirm] = useConfirm()
@@ -68,6 +73,7 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
                 firstChapter: Number.isInteger(firstChapter) ? firstChapter : null,
                 nameType: form.nameType,
                 aliases: form.aliases.filter((a) => a.name.trim()),
+                groups: [...form.groups, form.newGroup].map((g) => g.trim()).filter(Boolean),
                 notSame: p.notSame,
                 noSuggest: p.noSuggest, // ผู้ใช้เคยทิ้งข้อเสนอแล้ว ไม่ต้องเสนออีก
               },
@@ -125,6 +131,38 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
           />
         </label>
       </div>
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-text-muted">ตระกูล/สังกัด (ชื่อในต้นฉบับ) · คำแปลดึงจากคลังศัพท์</legend>
+        {groupLabels({ groups: form.groups }, entries).map((g, i) => (
+          <div key={g.name} className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 break-words">{g.label}</span>
+            <button type="button" aria-label={`เอา ${g.name} ออก`} className="min-h-11 cursor-pointer rounded px-3 text-danger hover:bg-surface-2" onClick={() => set({ groups: form.groups.filter((_, k) => k !== i) })}>
+              เอาออก
+            </button>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          <input
+            className={`${field} min-w-40 flex-1`}
+            list={groupListId}
+            value={form.newGroup}
+            aria-label="เพิ่มตระกูล/สังกัด"
+            placeholder={groupEntries[0] ? `เช่น ${groupEntries[0].source}` : 'เช่น Han Li'}
+            onChange={(e) => set({ newGroup: e.target.value })}
+            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addGroup())}
+          />
+          <button type="button" disabled={!form.newGroup.trim()} className="min-h-11 cursor-pointer rounded-md border border-control bg-bg px-3 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40" onClick={addGroup}>
+            + เพิ่มสังกัด
+          </button>
+        </div>
+        <datalist id={groupListId}>
+          {groupEntries.map((e) => (
+            <option key={e.id} value={e.source}>
+              {e.target}
+            </option>
+          ))}
+        </datalist>
+      </fieldset>
       <fieldset className="space-y-2">
         <legend className="mb-1 text-text-muted">ชื่อของคนนี้ (ชื่อในต้นฉบับ) · ทุกชื่อใช้สรรพนามชุดเดียวกัน ต้นฉบับเขียนชื่อไหน AI แปลชื่อนั้น</legend>
         <div className="flex flex-wrap items-center gap-2">

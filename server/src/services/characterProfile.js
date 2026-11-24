@@ -9,6 +9,7 @@ const WORLD_PROMPT = {
 const GENDER_PROMPT = { male: 'male', female: 'female' };
 const MAX_SPECIAL = 8;
 const MAX_ALIASES = 12;
+const MAX_GROUPS = 5;
 // ชนิดชื่อ ('' = ไม่ระบุ) · real ชื่อจริง · nick ชื่อเล่น · true ชื่อจริงที่มนต์มอบให้ (True Name) · rank ยศ+ชื่อ
 const NAME_TYPES = ['real', 'nick', 'true', 'rank'];
 const NAME_TYPE_PROMPT = { real: 'real name', nick: 'nickname', true: 'True Name', rank: 'rank + name' };
@@ -37,6 +38,9 @@ function normalizeProfile(input) {
   if (aliases.length) profile.aliases = aliases;
   const mainType = nameType(input.nameType);
   if (mainType) profile.nameType = mainType;
+  // ตระกูล/สังกัด: ชื่อต้นฉบับของศัพท์ (คำแปลดูจากคลังศัพท์ เปลี่ยนชื่อที่เดียว) · ไม่มี = ไม่มีคีย์นี้
+  const groups = normalizeGroups(input.groups);
+  if (groups.length) profile.groups = groups;
   // เฟส 3.10 E: ข้อเสนอจาก AI รอผู้ใช้กดใช้/ทิ้ง (ไม่เข้า prompt) · noSuggest = ผู้ใช้ทิ้งแล้ว ไม่ต้องเสนออีก
   const suggested = normalizeSuggestion(input.suggested);
   if (suggested) profile.suggested = suggested;
@@ -46,11 +50,11 @@ function normalizeProfile(input) {
   if (notSame.length) profile.notSame = [...new Set(notSame)];
   const empty =
     !profile.gender && !profile.world && !profile.role && !profile.self && !profile.others && !profile.special.length && profile.firstChapter === null &&
-    !aliases.length && !mainType && !suggested && !profile.noSuggest && !profile.notSame;
+    !aliases.length && !groups.length && !mainType && !suggested && !profile.noSuggest && !profile.notSame;
   return empty ? null : profile;
 }
 
-const SUGGEST_FIELDS = ['gender', 'world', 'role', 'self', 'others', 'firstChapter'];
+const SUGGEST_FIELDS = ['gender', 'world', 'role', 'self', 'others', 'firstChapter', 'group'];
 
 // ข้อเสนอจาก AI: เฉพาะช่องที่รู้จักและมีค่า · ไม่มีเลย = null
 function normalizeSuggestion(input) {
@@ -64,6 +68,7 @@ function normalizeSuggestion(input) {
     sameAs: text(input.sameAs, 60), // ชื่อนี้เป็นของตัวละครไหน (ชื่อต้นฉบับ)
     nameType: nameType(input.nameType),
     firstChapter: Number.isInteger(input.firstChapter) && input.firstChapter > 0 ? input.firstChapter : null, // ปรากฏตัวในบทนี้
+    group: text(input.group, 60), // ตระกูล/สังกัด (ชื่อต้นฉบับ)
   };
   if (!out.sameAs) delete out.nameType;
   const filled = Object.entries(out).filter(([, value]) => value);
@@ -71,12 +76,17 @@ function normalizeSuggestion(input) {
 }
 
 // ช่องที่ตัวละครยังไม่มีข้อมูล
-const missingFields = (profile) => SUGGEST_FIELDS.filter((key) => (key === 'firstChapter' ? profile?.[key] == null : !profile?.[key]));
+const missingFields = (profile) => SUGGEST_FIELDS.filter((key) => {
+  if (key === 'firstChapter') return profile?.firstChapter == null;
+  if (key === 'group') return !profile?.groups?.length;
+  return !profile?.[key];
+});
 
 // กดใช้ข้อเสนอ: เติมเฉพาะช่องว่าง ช่องที่ผู้ใช้กรอกไว้ไม่ถูกทับ
 function applySuggestion(profile) {
   const { suggested, ...rest } = profile;
   const filled = { ...rest };
+  if (suggested?.group && !rest.groups?.length) filled.groups = [suggested.group];
   for (const key of missingFields(rest)) if (suggested?.[key]) filled[key] = suggested[key];
   return normalizeProfile(filled);
 }
@@ -89,6 +99,14 @@ function wantedProfiles(entries) {
     .filter((e) => e.kind === 'character' && !e.viaAlias && !owned.has(e.source.toLowerCase()) && !e.profile?.self && !e.profile?.others && !e.profile?.suggested && !e.profile?.noSuggest)
     .map((e) => e.source)
     .slice(0, MAX_WANTED);
+}
+
+function normalizeGroups(input) {
+  const seen = new Set();
+  return (Array.isArray(input) ? input : [])
+    .map((g) => text(g, 60))
+    .filter((g) => g && !seen.has(g.toLowerCase()) && seen.add(g.toLowerCase()))
+    .slice(0, MAX_GROUPS);
 }
 
 function normalizeAliases(input) {
@@ -114,7 +132,7 @@ const serializeProfile = (profile) => (profile ? JSON.stringify(profile) : '');
 function profilePromptLine(entry) {
   const p = entry.profile;
   if (!p) return null;
-  const facts = [GENDER_PROMPT[p.gender], WORLD_PROMPT[p.world], p.role].filter(Boolean);
+  const facts = [GENDER_PROMPT[p.gender], WORLD_PROMPT[p.world], p.role, p.groups?.length && `member of ${p.groups.join(', ')}`].filter(Boolean);
   const speech = [
     p.self && `calls self: ${p.self}`,
     p.others && `calls others: ${p.others}`,

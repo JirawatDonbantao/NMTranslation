@@ -113,7 +113,7 @@ function noteMentions(note, other) {
 function computeMerges(seriesId, entries) {
   const list = listCharacters(seriesId);
   const people = list.filter((c) => c.aliasOf === null);
-  const ranks = new Set(entries.filter((e) => e.kind !== 'character').map((e) => e.source.toLowerCase()));
+  const ranks = new Set(entries.filter((e) => !['character', 'group'].includes(e.kind)).map((e) => e.source.toLowerCase()));
   const pairs = new Map();
   const add = (a, b, type, reason) => {
     if (a.id === b.id) return;

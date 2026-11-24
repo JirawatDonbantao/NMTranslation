@@ -2,6 +2,7 @@
 export const KIND_OPTIONS = [
   ['term', 'ศัพท์'],
   ['character', 'ตัวละคร'],
+  ['group', 'ตระกูล/องค์กร'],
   ['place', 'สถานที่'],
   ['skill', 'ทักษะ'],
   ['item', 'ไอเทม'],

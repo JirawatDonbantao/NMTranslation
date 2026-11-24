@@ -8,7 +8,7 @@ import ProfileSuggestion from '../components/ProfileSuggestion'
 import SeriesNav from '../components/SeriesNav'
 import { Button, Chip, Notice, Spinner } from '../components/ui'
 import { glossaryStatus } from '../glossaryKinds'
-import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, hasPronouns, sameThaiName } from '../lib/characterProfile'
+import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, groupLabels, hasPronouns, sameThaiName } from '../lib/characterProfile'
 import { paginate } from '../lib/glossaryList'
 import { navigate, readPath } from '../lib/router'
 import { inputClass } from '../lib/styles'
@@ -23,7 +23,7 @@ const FILTERS = [
   ['same', 'ชื่อไทยซ้ำ', (c) => c.sameThai.length > 0],
 ]
 
-const fetchAll = (id) => Promise.all([apiRequest(`/series/${id}`), apiRequest(`/series/${id}/characters`), apiRequest(`/series/${id}/characters/merge-suggestions`).catch(() => [])]) // หาคู่ไม่ได้ ก็ยังดูตัวละครได้
+const fetchAll = (id) => Promise.all([apiRequest(`/series/${id}`), apiRequest(`/series/${id}/characters`), apiRequest(`/series/${id}/characters/merge-suggestions`).catch(() => []), apiRequest(`/series/${id}/glossary`)]) // หาคู่ไม่ได้ ก็ยังดูตัวละครได้
 
 function Characters({ seriesId }) {
   const [series, setSeries] = useState(null)
@@ -33,6 +33,8 @@ function Characters({ seriesId }) {
   const [filter, setFilter] = useState('all')
   const [pageNo, setPageNo] = useState(1)
   const [editingId, setEditingId] = useState(null)
+  const [entries, setEntries] = useState([]) // ศัพท์ทั้งเรื่อง (คำแปลของตระกูล/สังกัด)
+  const [group, setGroup] = useState('') // กรองตามตระกูล/สังกัด
   const [pairs, setPairs] = useState([]) // คู่ที่น่าจะเป็นคนเดียวกัน
   const [merging, setMerging] = useState(null) // การ์ดที่กด "รวมกับ…"
   const [adding, setAdding] = useState(null) // { source, target } | null
@@ -40,7 +42,8 @@ function Characters({ seriesId }) {
 
   const load = useCallback(
     () =>
-      fetchAll(seriesId).then(([s, list, merges]) => {
+      fetchAll(seriesId).then(([s, list, merges, glossary]) => {
+        setEntries(glossary)
         setSeries(s)
         setCharacters(list)
         setPairs(merges)
@@ -50,8 +53,9 @@ function Characters({ seriesId }) {
   useEffect(() => {
     let cancelled = false
     fetchAll(seriesId).then(
-      ([s, list, merges]) => {
+      ([s, list, merges, glossary]) => {
         if (cancelled) return
+        setEntries(glossary)
         setSeries(s)
         setCharacters(list)
         setPairs(merges)
@@ -100,10 +104,12 @@ function Characters({ seriesId }) {
   const q = query.trim().toLowerCase()
   const matches = (c) =>
     !q ||
-    [c.source, c.target, c.note, c.profile?.role, ...(c.profile?.aliases ?? []).flatMap((a) => [a.name, byAlias.get(a.name.toLowerCase())?.target])].some((t) =>
+    [c.source, c.target, c.note, c.profile?.role, ...groupLabels(c.profile, entries).map((g) => g.label), ...(c.profile?.aliases ?? []).flatMap((a) => [a.name, byAlias.get(a.name.toLowerCase())?.target])].some((t) =>
       t?.toLowerCase().includes(q)
     )
-  const found = mains.filter((c) => test(c) && matches(c))
+  const inGroup = (c, name) => (c.profile?.groups ?? []).some((g) => g.toLowerCase() === name.toLowerCase())
+  const groupNames = [...new Map(mains.flatMap((c) => groupLabels(c.profile, entries)).map((g) => [g.name.toLowerCase(), g])).values()]
+  const found = mains.filter((c) => test(c) && matches(c) && (!group || inGroup(c, group)))
   const { page, pages, items } = paginate(found, pageNo, PAGE)
   const change = (fn) => {
     setPageNo(1)
@@ -168,6 +174,16 @@ function Characters({ seriesId }) {
               )
             })}
           </div>
+          {(groupNames.length > 0 || group) && (
+            <select aria-label="กรองตามตระกูล/สังกัด" value={group} onChange={(e) => change(() => setGroup(e.target.value))} className={`${inputClass} max-w-72`}>
+              <option value="">ทุกตระกูล/สังกัด</option>
+              {groupNames.map((g) => (
+                <option key={g.name} value={g.name}>
+                  {g.label} · {mains.filter((c) => inGroup(c, g.name)).length} คน
+                </option>
+              ))}
+            </select>
+          )}
           {found.length === 0 && (
             <div className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
               <p className="mb-3">ไม่พบตัวละครที่ตรงกับที่ค้นหาหรือกรองไว้</p>
@@ -175,6 +191,7 @@ function Characters({ seriesId }) {
                 onClick={() =>
                   change(() => {
                     setQuery('')
+                    setGroup('')
                     setFilter('all')
                   })
                 }
@@ -187,11 +204,13 @@ function Characters({ seriesId }) {
             {items.map((c) => (
               <li key={c.id} className={`min-w-0 rounded-lg border border-border bg-surface p-4 ${editingId === c.id ? 'md:col-span-2' : ''}`}>
                 {editingId === c.id ? (
-                  <CharacterProfileForm entry={c} entries={characters} onCancel={() => setEditingId(null)} onSave={saveProfile} />
+                  <CharacterProfileForm entry={c} entries={entries} onCancel={() => setEditingId(null)} onSave={saveProfile} />
                 ) : (
                   <Card
                     c={c}
                     byAlias={byAlias}
+                    groups={groupLabels(c.profile, entries)}
+                    onGroup={(name) => change(() => setGroup(name))}
                     onEdit={() => setEditingId(c.id)}
                     onConfirm={() => run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: {} }), 'ยืนยันชื่อแล้ว')}
                     onMerge={() => setMerging(c)}
@@ -223,7 +242,7 @@ function Characters({ seriesId }) {
   )
 }
 
-function Card({ c, byAlias, onEdit, onConfirm, onMerge, onFirst, onUnlink, onMakeMain, onChanged, onError }) {
+function Card({ c, byAlias, groups, onGroup, onEdit, onConfirm, onMerge, onFirst, onUnlink, onMakeMain, onChanged, onError }) {
   const p = c.profile ?? {}
   const status = glossaryStatus(c)
   const facts = [GENDER_LABEL[p.gender], WORLD_LABEL[p.world], p.role].filter(Boolean)
@@ -242,6 +261,19 @@ function Card({ c, byAlias, onEdit, onConfirm, onMerge, onFirst, onUnlink, onMak
 
       <FirstSeen c={c} onFirst={onFirst} />
 
+      {groups.length > 0 && (
+        <p className="text-sm">
+          <span className="text-text-muted">ตระกูล/สังกัด </span>
+          {groups.map((g, i) => (
+            <span key={g.name}>
+              {i > 0 && ', '}
+              <button type="button" className="min-h-11 cursor-pointer underline sm:min-h-0" title="ดูทุกคนในสังกัดนี้" onClick={() => onGroup(g.name)}>
+                {g.label}
+              </button>
+            </span>
+          ))}
+        </p>
+      )}
       {facts.length > 0 && <p className="text-sm">{facts.join(' · ')}</p>}
       {hasPronouns(p) || p.special?.length ? (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-surface-2 p-2 text-sm">

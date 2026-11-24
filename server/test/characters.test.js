@@ -333,3 +333,24 @@ test('เปลี่ยนชื่อ: เนื้อเรื่อง + ส
   const back = (await call('GET', `/chapters/${id}`)).data;
   assert.deepEqual([back.summary, back.hasEdit], ['คาสเตอร์กับคาสเตอร์', false], 'เหมือนเดิมทุกจุด');
 });
+
+test('ตระกูล/สังกัด: ประเภทศัพท์ใหม่ · เก็บในข้อมูลตัวละคร · เข้า prompt · AI เสนอได้เมื่อมีหลักฐานในบท · รวมชื่อแล้วสังกัดไม่หาย', async () => {
+  const series = await seriesWith('Clan', [{ source: 'Caster', target: 'แคสเตอร์' }, { source: 'Nephis', target: 'เนฟิส' }, { source: 'Changing Star', target: 'ดารา' }]);
+  const added = await call('POST', `/series/${series.id}/glossary`, { source: 'Han Li', target: 'ฮันหลี', kind: 'group' });
+  assert.equal(added.data.kind, 'group');
+  const find = (s) => glossaryRepo.listEntries(series.id).find((e) => e.source === s);
+  const set = await call('PUT', `/glossary/${find('Caster').id}`, { profile: { groups: ['Han Li', 'han li', ''], self: 'ผม' } });
+  assert.deepEqual(set.data.profile.groups, ['Han Li']);
+  assert.ok(buildGlossaryBlock([find('Caster')]).includes('member of Han Li'));
+
+  const run = (group, sourceText) => collectTerms({ series, allEntries: glossaryRepo.listEntries(series.id), sourceText, translation: 'x', termsRaw: JSON.stringify([{ source: 'Nephis', kind: 'character', profile: { group } }]) });
+  run('Immortal Flame', 'Nephis alone.');
+  assert.equal(find('Nephis').profile, null, 'ไม่มีหลักฐานในบท = ไม่เสนอ');
+  run('Immortal Flame', 'Nephis of the Immortal Flame clan.');
+  assert.deepEqual(find('Nephis').profile.suggested, { group: 'Immortal Flame' });
+  const accepted = await call('POST', `/glossary/${find('Nephis').id}/profile-suggestion/accept`);
+  assert.deepEqual(accepted.data.profile.groups, ['Immortal Flame']);
+  await call('PUT', `/glossary/${find('Changing Star').id}`, { profile: { groups: ['Academy'] } });
+  const merged = await call('POST', `/glossary/${find('Nephis').id}/merge`, { otherId: find('Changing Star').id });
+  assert.deepEqual(merged.data.profile.groups, ['Immortal Flame', 'Academy']);
+});
