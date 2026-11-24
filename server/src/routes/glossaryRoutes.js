@@ -3,6 +3,7 @@ const { MODELS } = require('../config/models');
 const { isRights } = require('../config/rights');
 const { normalizeProfile, serializeProfile } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
+const { listCharacters } = require('../services/characterIndex');
 const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
 
 const router = express.Router();
@@ -185,6 +186,13 @@ router.get('/series/:id/glossary', (req, res) => {
   return res.json(repo.listEntries(id));
 });
 
+// เฟส 3.10 B: ตัวละครของเรื่อง + เจอกี่บท/ครั้งแรกบทไหน/เป็นชื่อเรียกอื่นของใคร
+router.get('/series/:id/characters', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(listCharacters(id));
+});
+
 router.post('/series/:id/glossary', (req, res) => {
   const id = toId(req.params.id);
   if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
@@ -205,11 +213,29 @@ router.post('/series/:id/glossary/import', (req, res) => {
   return res.json({ imported: repo.importEntries(id, entries) });
 });
 
+// เฟส 3.10 A: ชื่อเรียกอื่นหนึ่งชื่อเป็นของตัวละครได้คนเดียว และผูกเป็นวงไม่ได้ (A เป็นชื่ออื่นของ B และ B เป็นชื่ออื่นของ A)
+function checkAliases(entry, profile) {
+  const aliases = (Array.isArray(profile?.aliases) ? profile.aliases : []).filter((a) => typeof a === 'string').map((a) => a.trim().toLowerCase());
+  if (!aliases.length) return null;
+  if (aliases.includes(entry.source.toLowerCase())) return 'ชื่อเรียกอื่นซ้ำกับชื่อหลักของตัวละครนี้';
+  for (const other of repo.listEntries(entry.seriesId)) {
+    if (other.id === entry.id) continue;
+    const theirs = (other.profile?.aliases ?? []).map((a) => a.toLowerCase());
+    const taken = aliases.find((a) => theirs.includes(a));
+    if (taken) return `“${taken}” เป็นชื่อเรียกอื่นของ ${other.target} อยู่แล้ว`;
+    if (theirs.includes(entry.source.toLowerCase())) return `${entry.target} เป็นชื่อเรียกอื่นของ ${other.target} อยู่ จึงมีชื่อเรียกอื่นของตัวเองไม่ได้`;
+    if (aliases.includes(other.source.toLowerCase()) && theirs.length) return `${other.target} มีชื่อเรียกอื่นของตัวเองอยู่ ต้องเอาออกก่อนจึงผูกได้`;
+  }
+  return null;
+}
+
 router.put('/glossary/:entryId', (req, res) => {
   const entryId = toId(req.params.entryId);
   if (!entryId || !repo.getEntry(entryId)) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
   const { entry, error } = validateEntry(req.body, { partial: true });
   if (error) return res.status(400).json({ error });
+  const aliasError = checkAliases(repo.getEntry(entryId), req.body?.profile);
+  if (aliasError) return res.status(400).json({ error: aliasError });
   try {
     return res.json(repo.updateEntry(entryId, entry));
   } catch (err) {

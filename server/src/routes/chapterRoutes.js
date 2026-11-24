@@ -9,6 +9,7 @@ const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { findAvoidHits } = require('../services/glossary');
 const { findStyleHits } = require('../utils/styleCheck');
+const { findPronounHits } = require('../utils/pronounCheck');
 const { streamNdjson } = require('../utils/ndjson');
 const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
 const queueWorker = require('../services/queueWorker');
@@ -131,14 +132,17 @@ function chapterView(chapter) {
   // แปลเอง: ย่อหน้าที่ยังไม่แปลยังเป็นอังกฤษ → ตัวตรวจ (คำหลุด/สำนวน/คำต้องห้าม) ดูเฉพาะย่อหน้าที่แปลแล้ว
   const progress = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation) : null;
   const checked = progress && text ? translatedOnly(text, progress.untranslated) : text;
+  const entries = checked ? seriesRepo.listEntries(chapter.seriesId) : [];
   return {
     ...chapter,
     text,
     paragraphs: text ? alignParagraphs(chapter.sourceText, text) : null,
     editedParagraphs: editedParagraphIndexes(chapter.aiTranslation, chapter.editedTranslation),
     leftovers: checked ? findLeftovers(checked) : [],
-    avoidHits: checked ? findAvoidHits(checked, seriesRepo.listEntries(chapter.seriesId)) : [],
+    avoidHits: checked ? findAvoidHits(checked, entries) : [],
     styleHits: findStyleHits(checked),
+    // เลขย่อหน้าคิดจากข้อความเต็ม (ย่อหน้าที่ยังไม่แปลเป็นอังกฤษ ไม่มีสรรพนามไทยให้เจออยู่แล้ว)
+    pronounHits: checked ? findPronounHits(text, entries) : [],
     manualProgress: progress,
     flags: flagRepo.listForChapter(chapter.id),
   };

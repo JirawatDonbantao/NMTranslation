@@ -57,13 +57,27 @@ function singularize(source, sourceText = '') {
 
 // เลือกเฉพาะศัพท์ที่ปรากฏในข้อความบทนี้ (ไม่ส่งทั้งคลัง ประหยัดโทเคนและไม่ทำให้ Gemini สับสน)
 // เรียงคำยาวก่อน เพื่อให้ "Nightmare Spell" มาก่อน "Spell"
+// เฟส 3.10 A: บทที่มีแต่ชื่อเรียกอื่น (Sunless) → ตัวละครหลัก (Sunny) ต่อท้ายมาด้วย viaAlias: true
+// ใช้แค่ตารางสรรพนาม ไม่อยู่ในรายการศัพท์บังคับ (ชื่อหลักไม่ได้อยู่ในบท)
 function matchEntries(text, entries) {
-  return entries
+  const found = entries
     .filter(
       (entry) =>
         entry.source && entry.target && sourcePattern(entry.source, isCaseSensitive(entry)).test(text)
     )
     .sort((a, b) => b.source.length - a.source.length);
+  const direct = new Set(found);
+  const viaAlias = entries
+    .filter((entry) => !direct.has(entry) && entry.kind === 'character' && entry.target && aliasesOf(entry).some((a) => sourcePattern(a, true).test(text)))
+    .map((entry) => ({ ...entry, viaAlias: true }));
+  return [...found, ...viaAlias];
+}
+
+const aliasesOf = (entry) => entry.profile?.aliases ?? [];
+
+// ตัวละครนี้ (ชื่อหลักหรือชื่อเรียกอื่น) อยู่ในข้อความไหม · includes ก่อน regex เพราะเร็วกว่ามากเมื่อเรื่องยาวหลายพันตอน
+function appearsIn(text, entry) {
+  return [entry.source, ...aliasesOf(entry)].some((name) => text.includes(name) && sourcePattern(name, true).test(text));
 }
 
 // สร้างบล็อกข้อความต่อท้าย systemInstruction
@@ -78,8 +92,9 @@ function buildGlossaryBlock(entries, styleNote = '', genres = []) {
   if (styleNote.trim()) {
     parts.push(`SERIES STYLE NOTE (follow it): ${styleNote.trim()}`);
   }
-  if (entries.length) {
-    const lines = entries.map((entry) => {
+  const terms = entries.filter((e) => !e.viaAlias);
+  if (terms.length) {
+    const lines = terms.map((entry) => {
       const label = KIND_LABELS[entry.kind] || entry.kind;
       const note = entry.note?.trim() ? ` — ${entry.note.trim()}` : '';
       // คำต้องห้าม (ไม่มี = บรรทัดเหมือนเดิมทุกตัวอักษร คีย์แคชเดิมยังใช้ได้)
@@ -94,6 +109,8 @@ function buildGlossaryBlock(entries, styleNote = '', genres = []) {
         'Notes describe the character (gender, how they speak); use them to choose pronouns and register.\n' +
         lines.join('\n')
     );
+  }
+  if (entries.length) {
     // เฟส 3.8 A: ตารางสรรพนามของตัวละครที่อยู่ในบทนี้ (ไม่มีข้อมูลตัวละคร = ไม่ใส่บล็อกนี้ → prompt เดิมทุกตัวอักษร)
     const voices = entries.filter((e) => e.kind === 'character').map(profilePromptLine).filter(Boolean);
     if (voices.length) {
@@ -172,7 +189,7 @@ function parseImport(text) {
 // หาศัพท์ที่อยู่ในต้นฉบับ แต่คำแปลไทยตาม Glossary ไม่โผล่ในผลลัพธ์ (Gemini อาจไม่ทำตาม)
 function findMissingTerms(translation, usedEntries) {
   return usedEntries
-    .filter((entry) => !translation.includes(entry.target))
+    .filter((entry) => !entry.viaAlias && !translation.includes(entry.target))
     .map((entry) => ({ source: entry.source, target: entry.target }));
 }
 
@@ -180,6 +197,7 @@ module.exports = {
   KINDS,
   KIND_LABELS,
   matchEntries,
+  appearsIn,
   buildGlossaryBlock,
   parseImport,
   findMissingTerms,

@@ -8,11 +8,12 @@ const WORLD_PROMPT = {
 };
 const GENDER_PROMPT = { male: 'male', female: 'female' };
 const MAX_SPECIAL = 8;
+const MAX_ALIASES = 8;
 
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 // รับค่าจากหน้าเว็บ/JSON → object ที่สะอาด หรือ null ถ้าไม่มีอะไรเลย
-// { gender, world, role, self, others, special: [{ to, use }], firstChapter }
+// { gender, world, role, self, others, special: [{ to, use }], firstChapter, aliases: [ชื่อต้นฉบับอื่นของคนเดียวกัน] }
 function normalizeProfile(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const profile = {
@@ -27,9 +28,20 @@ function normalizeProfile(input) {
       .slice(0, MAX_SPECIAL),
     firstChapter: Number.isInteger(input.firstChapter) && input.firstChapter >= 0 ? input.firstChapter : null,
   };
+  // เฟส 3.10 A: ชื่อเรียกอื่น (Sunless = Sunny) เก็บในช่องเดิม ไม่เพิ่มคอลัมน์ · ไม่มี = ไม่มีคีย์นี้ (ข้อมูลเดิมหน้าตาเหมือนเดิม)
+  const aliases = normalizeAliases(input.aliases);
+  if (aliases.length) profile.aliases = aliases;
   const empty =
-    !profile.gender && !profile.world && !profile.role && !profile.self && !profile.others && !profile.special.length && profile.firstChapter === null;
+    !profile.gender && !profile.world && !profile.role && !profile.self && !profile.others && !profile.special.length && profile.firstChapter === null && !aliases.length;
   return empty ? null : profile;
+}
+
+function normalizeAliases(input) {
+  const seen = new Set();
+  return (Array.isArray(input) ? input : [])
+    .map((a) => text(a, 60))
+    .filter((a) => a && !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()))
+    .slice(0, MAX_ALIASES);
 }
 
 function parseProfile(raw) {
@@ -54,7 +66,8 @@ function profilePromptLine(entry) {
     ...p.special.map((s) => `to ${s.to}: ${s.use}`),
   ].filter(Boolean);
   if (!facts.length && !speech.length) return null;
-  return `- ${entry.target} (${entry.source}): ${[...facts, ...speech].join(' · ')}`;
+  const also = p.aliases?.length ? `, also called ${p.aliases.join(', ')}` : '';
+  return `- ${entry.target} (${entry.source}${also}): ${[...facts, ...speech].join(' · ')}`;
 }
 
 module.exports = { GENDERS, WORLDS, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };

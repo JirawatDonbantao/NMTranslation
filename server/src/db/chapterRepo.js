@@ -125,6 +125,11 @@ function listTexts(seriesId) {
     .map((row) => ({ ...row, hasEdit: Boolean(row.hasEdit) }));
 }
 
+// ต้นฉบับทุกตอน (นับว่าตัวละครเจอในบทไหน)
+function listSources(seriesId) {
+  return db.prepare('SELECT id, number, source_text AS sourceText FROM chapters WHERE series_id = ? ORDER BY position, id').all(seriesId);
+}
+
 // ตอนเดียวสำหรับใช้ภายใน server (มีต้นฉบับ)
 function getChapterRow(id) {
   const row = db
@@ -541,6 +546,7 @@ module.exports = {
   getChapter,
   getChapterRow,
   listTexts,
+  listSources,
   listHashes,
   listNumbers,
   startManual,
