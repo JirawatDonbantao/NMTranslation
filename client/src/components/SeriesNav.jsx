@@ -4,7 +4,7 @@ function SeriesNav({ seriesId, active, chapterCount, trialCount }) {
     <a
       href={href}
       aria-current={active === key ? 'page' : undefined}
-      className={`inline-flex min-h-12 shrink-0 items-center gap-1.5 border-b-[3px] px-2 text-sm whitespace-nowrap -outline-offset-2 sm:px-3 sm:text-base ${active === key ? 'border-translator font-semibold text-text' : 'border-transparent text-text-muted hover:text-text'}`}
+      className={`inline-flex min-h-12 shrink-0 items-center gap-1.5 border-b-[3px] px-2 text-[0.95rem] whitespace-nowrap -outline-offset-2 sm:px-3 sm:text-base ${active === key ? 'border-translator font-semibold text-text' : 'border-transparent text-text-muted hover:text-text'}`}
     >
       {label}
       {note != null && <span className="text-xs font-normal text-text-muted">{note}</span>}

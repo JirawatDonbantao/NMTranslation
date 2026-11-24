@@ -1,17 +1,20 @@
 // เฟส 3.10 B: ตัวละครของเรื่อง (โหมดนักแปลเท่านั้น กันสปอยล์) — ข้อมูลชุดเดียวกับคลังศัพท์ แก้ที่ไหนก็ได้ ไม่ขัดกัน
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowLeft, BookA, Check, Link2, Pencil, Plus, Star, Unlink } from 'lucide-react'
+import { AlertTriangle, BookA, Check, Link2, Pencil, Plus, Search, SearchX, Star, Unlink, Users } from 'lucide-react'
 import { apiRequest } from '../api'
 import { MergeDialog, MergeSuggestions } from '../components/MergeCharacters'
 import CharacterProfileForm from '../components/CharacterProfileForm'
 import ProfileSuggestion from '../components/ProfileSuggestion'
+import PageHead from '../components/PageHead'
+import Sheet from '../components/Sheet'
 import SeriesNav from '../components/SeriesNav'
-import { Button, Chip, Notice, Spinner } from '../components/ui'
+import { Button, Chip, EmptyState, LoadError, Notice, Spinner } from '../components/ui'
 import { glossaryStatus } from '../glossaryKinds'
 import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, groupLabels, hasPronouns, sameThaiName } from '../lib/characterProfile'
 import { paginate } from '../lib/glossaryList'
 import { navigate, readPath } from '../lib/router'
 import { inputClass } from '../lib/styles'
+import { useConfirm } from '../lib/useConfirm'
 import { useToast } from '../lib/useToast'
 
 const PAGE = 30
@@ -25,11 +28,14 @@ const FILTERS = [
 
 const fetchAll = (id) => Promise.all([apiRequest(`/series/${id}`), apiRequest(`/series/${id}/characters`), apiRequest(`/series/${id}/characters/merge-suggestions`).catch(() => []), apiRequest(`/series/${id}/glossary`)]) // หาคู่ไม่ได้ ก็ยังดูตัวละครได้
 
-function Characters({ seriesId }) {
+function Characters({ seriesId, initialQuery = '' }) {
   const [series, setSeries] = useState(null)
   const [characters, setCharacters] = useState(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
+  const [openId, setOpenId] = useState(null) // การ์ดที่เปิดดู
+  const [dirty, setDirty] = useState(false) // ฟอร์มในแผ่นแก้ค้าง
+  const [dialog, confirm] = useConfirm()
   const [filter, setFilter] = useState('all')
   const [pageNo, setPageNo] = useState(1)
   const [editingId, setEditingId] = useState(null)
@@ -59,13 +65,23 @@ function Characters({ seriesId }) {
         setSeries(s)
         setCharacters(list)
         setPairs(merges)
+        // มาจากคลังศัพท์ → เปิดการ์ดของคนนั้น (ชื่ออื่น = การ์ดของตัวหลัก)
+        const exact = initialQuery && list.find((c) => c.source === initialQuery)
+        if (exact) setOpenId(exact.aliasOf ?? exact.id)
       },
       (err) => !cancelled && setError(err.message)
     )
     return () => {
       cancelled = true
     }
-  }, [seriesId])
+  }, [seriesId, initialQuery])
+
+  useEffect(() => {
+    if (!dirty) return
+    const onLeave = (e) => e.preventDefault()
+    window.addEventListener('beforeunload', onLeave)
+    return () => window.removeEventListener('beforeunload', onLeave)
+  }, [dirty])
 
   // ชื่อเรียกอื่นไม่มีการ์ดของตัวเอง (อยู่ในการ์ดตัวหลัก) · ตัวที่เจอบ่อยขึ้นก่อน
   const mains = useMemo(
@@ -74,7 +90,7 @@ function Characters({ seriesId }) {
   )
   const byAlias = useMemo(() => new Map((characters ?? []).map((c) => [c.source.toLowerCase(), c])), [characters])
 
-  if (error && !series) return <Notice type="error">{error}</Notice>
+  if (error && !series) return <LoadError message={error} />
   if (!series || !characters) return <Spinner text="กำลังโหลดตัวละคร..." />
 
   const fail = (err) => setError(err.message)
@@ -91,7 +107,10 @@ function Characters({ seriesId }) {
     }
   }
   const saveProfile = async (id, changes) => {
-    if (await run(() => apiRequest(`/glossary/${id}`, { method: 'PUT', body: changes }), 'บันทึกแล้ว')) setEditingId(null)
+    if (await run(() => apiRequest(`/glossary/${id}`, { method: 'PUT', body: changes }), 'บันทึกแล้ว')) {
+      setEditingId(null)
+      setDirty(false)
+    }
   }
   const setAliases = (c, aliases, message) =>
     run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: { profile: { ...c.profile, aliases } } }), message)
@@ -99,6 +118,21 @@ function Characters({ seriesId }) {
   const merge = (main, other, type) =>
     run(() => apiRequest(`/glossary/${main.id}/merge`, { method: 'POST', body: { otherId: other.id, type } }), `รวม ${other.target} เข้ากับ ${main.target} แล้ว`)
   const refuse = (main, other) => run(() => apiRequest(`/glossary/${main.id}/not-same`, { method: 'POST', body: { otherId: other.id } }), 'ไม่เสนอคู่นี้อีก')
+
+  const opened = mains.find((c) => c.id === openId) ?? null
+  // ปิดแผ่น/เลิกแก้ ทั้งที่แก้ค้าง → ถามก่อน
+  const leaveForm = async () => {
+    if (dirty && !(await confirm({ title: 'ทิ้งที่แก้ไว้?', lines: ['ข้อมูลที่พิมพ์ในฟอร์มนี้ยังไม่ได้บันทึก'], confirmLabel: 'ทิ้งที่แก้', cancelLabel: 'กลับไปแก้ต่อ', tone: 'danger' }))) return false
+    setDirty(false)
+    setEditingId(null)
+    return true
+  }
+  const closeSheet = async () => {
+    if (await leaveForm()) {
+      setOpenId(null)
+      setError('')
+    }
+  }
 
   const test = FILTERS.find(([key]) => key === filter)[2]
   const q = query.trim().toLowerCase()
@@ -118,24 +152,20 @@ function Characters({ seriesId }) {
 
   return (
     <div className="space-y-4">
-      <a href={`#/s/${seriesId}`} className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
-        <ArrowLeft size={18} aria-hidden="true" /> {series.name}
-      </a>
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="min-w-0 flex-1 text-xl font-semibold">ตัวละคร</h1>
+      {dialog}
+      <PageHead series={series} title="ตัวละคร">
         <Button icon={Plus} onClick={() => setAdding(adding ? null : { source: '', target: '' })} aria-expanded={Boolean(adding)}>
           เพิ่มตัวละคร
         </Button>
-      </div>
+      </PageHead>
       <SeriesNav seriesId={seriesId} active="characters" chapterCount={series.chapterCount} trialCount={series.trialCount} />
-      {error && (
+      {error && !opened && (
         <Notice type="error" onClose={() => setError('')}>
           {error}
         </Notice>
       )}
 
       <MergeSuggestions pairs={pairs} characters={characters} onMerge={merge} onRefuse={refuse} />
-      {merging && <MergeDialog entry={merging} mains={mains} onMerge={merge} onClose={() => setMerging(null)} />}
 
       {adding && (
         <form
@@ -156,13 +186,39 @@ function Characters({ seriesId }) {
       )}
 
       {mains.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
-          ยังไม่มีตัวละคร · แปลตอนแรก ระบบจะจดให้เอง หรือกด “เพิ่มตัวละคร”
-        </p>
+        <EmptyState
+          icon={Users}
+          title="ยังไม่มีตัวละคร"
+          action={
+            <Button icon={Plus} onClick={() => setAdding({ source: '', target: '' })}>
+              เพิ่มตัวละคร
+            </Button>
+          }
+        >
+          แปลตอนแรกแล้วระบบจะจดชื่อให้เอง ใส่สรรพนามไว้ AI จะใช้ตามทุกตอน
+        </EmptyState>
       ) : (
         <>
-          <input type="search" value={query} onChange={(e) => change(() => setQuery(e.target.value))} placeholder="ค้นหาตัวละคร" aria-label="ค้นหาตัวละคร" className={inputClass} />
-          <div role="group" aria-label="กรองตัวละคร" className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
+            <label className="relative min-w-52 flex-1">
+              <span className="sr-only">ค้นหาตัวละคร</span>
+              <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+              <input type="search" value={query} onChange={(e) => change(() => setQuery(e.target.value))} placeholder="ค้นหาชื่อ บทบาท สังกัด" className={`${inputClass} pl-9`} />
+            </label>
+            {(groupNames.length > 0 || group) && (
+              <div className="w-full sm:w-64">
+                <select aria-label="กรองตามตระกูล/สังกัด" value={group} onChange={(e) => change(() => setGroup(e.target.value))} className={inputClass}>
+                  <option value="">ทุกตระกูล/สังกัด</option>
+                  {groupNames.map((g) => (
+                    <option key={g.name} value={g.name}>
+                      {g.label} · {mains.filter((c) => inGroup(c, g.name)).length} คน
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+          <div role="group" aria-label="กรองตัวละคร" className="-mx-4 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
             {FILTERS.map(([key, label, fn]) => {
               const count = mains.filter(fn).length
               return (
@@ -174,56 +230,64 @@ function Characters({ seriesId }) {
               )
             })}
           </div>
-          {(groupNames.length > 0 || group) && (
-            <select aria-label="กรองตามตระกูล/สังกัด" value={group} onChange={(e) => change(() => setGroup(e.target.value))} className={`${inputClass} max-w-72`}>
-              <option value="">ทุกตระกูล/สังกัด</option>
-              {groupNames.map((g) => (
-                <option key={g.name} value={g.name}>
-                  {g.label} · {mains.filter((c) => inGroup(c, g.name)).length} คน
-                </option>
-              ))}
-            </select>
-          )}
           {found.length === 0 && (
-            <div className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
-              <p className="mb-3">ไม่พบตัวละครที่ตรงกับที่ค้นหาหรือกรองไว้</p>
-              <Button
-                onClick={() =>
-                  change(() => {
-                    setQuery('')
-                    setGroup('')
-                    setFilter('all')
-                  })
-                }
-              >
-                ดูทั้งหมด
-              </Button>
-            </div>
+            <EmptyState
+              icon={SearchX}
+              title={query.trim() ? `ไม่พบ “${query.trim()}”` : 'ไม่มีตัวละครในกลุ่มนี้'}
+              action={
+                <Button
+                  onClick={() =>
+                    change(() => {
+                      setQuery('')
+                      setGroup('')
+                      setFilter('all')
+                    })
+                  }
+                >
+                  ดูทุกคน
+                </Button>
+              }
+            />
           )}
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((c) => (
-              <li key={c.id} className={`min-w-0 rounded-lg border border-border bg-surface p-4 ${editingId === c.id ? 'md:col-span-2' : ''}`}>
-                {editingId === c.id ? (
-                  <CharacterProfileForm entry={c} entries={entries} onCancel={() => setEditingId(null)} onSave={saveProfile} />
-                ) : (
-                  <Card
-                    c={c}
-                    byAlias={byAlias}
-                    groups={groupLabels(c.profile, entries)}
-                    onGroup={(name) => change(() => setGroup(name))}
-                    onEdit={() => setEditingId(c.id)}
-                    onConfirm={() => run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: {} }), 'ยืนยันชื่อแล้ว')}
-                    onMerge={() => setMerging(c)}
-                    onFirst={(number) => run(() => apiRequest(`/glossary/${c.id}/first-chapter`, { method: 'PUT', body: { number } }), 'บันทึกบทที่ปรากฏตัวแล้ว')}
-                    onUnlink={(alias) => setAliases(c, c.profile.aliases.filter((a) => a !== alias), `แยก ${alias.name} ออกแล้ว`)}
-                    onMakeMain={(alias) => run(() => apiRequest(`/glossary/${c.id}/make-main`, { method: 'POST', body: { name: alias.name } }), `ใช้ ${alias.name} เป็นชื่อหลักแล้ว`)}
-                    onChanged={load}
-                    onError={fail}
-                  />
-                )}
+              <li key={c.id} className="min-w-0">
+                <PersonTile c={c} byAlias={byAlias} groups={groupLabels(c.profile, entries)} onOpen={() => setOpenId(c.id)} />
               </li>
             ))}
           </ul>
+          {opened && (
+            <Sheet title="ตัวละคร" onClose={closeSheet}>
+              {error && (
+                <div className="mb-4">
+                  <Notice type="error" onClose={() => setError('')}>
+                    {error}
+                  </Notice>
+                </div>
+              )}
+              {editingId === opened.id ? (
+                <CharacterProfileForm key={opened.id} entry={opened} entries={entries} onCancel={leaveForm} onSave={saveProfile} onDirty={() => setDirty(true)} />
+              ) : (
+                <Card
+                  c={opened}
+                  byAlias={byAlias}
+                  groups={groupLabels(opened.profile, entries)}
+                  onGroup={(name) => {
+                    setOpenId(null)
+                    change(() => setGroup(name))
+                  }}
+                  onEdit={() => setEditingId(opened.id)}
+                  onConfirm={() => run(() => apiRequest(`/glossary/${opened.id}`, { method: 'PUT', body: {} }), 'ยืนยันชื่อแล้ว')}
+                  onMerge={() => setMerging(opened)}
+                  onFirst={(number) => run(() => apiRequest(`/glossary/${opened.id}/first-chapter`, { method: 'PUT', body: { number } }), 'บันทึกบทที่ปรากฏตัวแล้ว')}
+                  onUnlink={(alias) => setAliases(opened, opened.profile.aliases.filter((a) => a !== alias), `แยก ${alias.name} ออกแล้ว`)}
+                  onMakeMain={(alias) => run(() => apiRequest(`/glossary/${opened.id}/make-main`, { method: 'POST', body: { name: alias.name } }), `ใช้ ${alias.name} เป็นชื่อหลักแล้ว`)}
+                  onChanged={load}
+                  onError={fail}
+                />
+              )}
+            </Sheet>
+          )}
           {pages > 1 && (
             <nav aria-label="หน้าของตัวละคร" className="flex items-center justify-end gap-2 text-sm">
               <Button disabled={page <= 1} onClick={() => setPageNo(page - 1)}>
@@ -237,8 +301,39 @@ function Characters({ seriesId }) {
           )}
         </>
       )}
+      {merging && <MergeDialog entry={merging} mains={mains} onMerge={merge} onClose={() => setMerging(null)} />}
       {toast}
     </div>
+  )
+}
+
+// การ์ดย่อ: ชื่อ + สิ่งที่ต้องใช้ตอนแปล (สรรพนาม) · กดดูรายละเอียดทั้งหมด
+function PersonTile({ c, byAlias, groups, onOpen }) {
+  const p = c.profile ?? {}
+  const aliases = (p.aliases ?? []).map((a) => byAlias.get(a.name.toLowerCase())?.target ?? a.name)
+  const tag = p.suggested ? 'ระบบเสนอข้อมูล' : glossaryStatus(c).key === 'trial' ? 'ชื่อรอตรวจ' : c.sameThai.length ? 'ชื่อไทยซ้ำ' : ''
+  return (
+    <button type="button" onClick={onOpen} className="flex h-full w-full cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface p-4 text-left transition-colors hover:border-control">
+      <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center rounded-full bg-translator-soft font-reading text-xl font-semibold text-translator">
+        {Array.from(c.target.replace(/^[เแโใไ]+/, ''))[0] ?? '?'}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-lg leading-snug font-semibold break-words">{c.target}</span>
+        <span lang="en" className="block text-sm break-words text-text-muted">
+          {c.source}
+        </span>
+        {aliases.length > 0 && <span className="line-clamp-1 text-sm text-text-muted">อีกชื่อ {aliases.join(', ')}</span>}
+        {groups.length > 0 && <span className="line-clamp-1 text-sm">{groups.map((g) => g.label).join(', ')}</span>}
+        {hasPronouns(p) ? (
+          <span className="mt-2 block text-sm break-words">
+            <span className="text-text-muted">แทนตัว</span> {p.self || '—'} <span className="ml-2 text-text-muted">เรียก</span> {p.others || '—'}
+          </span>
+        ) : (
+          <span className="mt-2 block text-sm text-text-muted">ยังไม่มีสรรพนาม</span>
+        )}
+        {tag && <span className="mt-2 inline-block rounded-md bg-accent-soft px-2 py-0.5 text-xs">{tag}</span>}
+      </span>
+    </button>
   )
 }
 
@@ -250,7 +345,7 @@ function Card({ c, byAlias, groups, onGroup, onEdit, onConfirm, onMerge, onFirst
     <article className="space-y-3">
       <header className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold break-words">{c.target}</h2>
+          <h3 className="font-reading text-2xl leading-snug font-semibold break-words">{c.target}</h3>
           <p className="text-sm break-words text-text-muted">
             {c.source}
             {p.nameType && ` · ${NAME_TYPE_LABEL[p.nameType]}`}
@@ -356,9 +451,9 @@ function FirstSeen({ c, onFirst }) {
       {chapterName(number)}
     </button>
   )
-  if (!c.mention && confirmed === null) return <p className="text-sm text-text-muted">ยังไม่เจอในตอนที่มี</p>
+  if (!c.mention && confirmed === null) return <p className="text-sm text-text-muted">ยังไม่เจอในบทที่แปลแล้ว</p>
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+    <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-sm">
       {c.mention && (
         <>
           <dt className="text-text-muted">พูดถึงครั้งแรก</dt>

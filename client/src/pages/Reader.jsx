@@ -145,7 +145,7 @@ function Reader({ chapterId, mode }) {
     return (
       <div className="mx-auto max-w-xl p-4">
         <Notice type="error">{error}</Notice>
-        <a href="#/" className="mt-4 inline-block text-brand underline">
+        <a href="#/" className="mt-4 inline-flex min-h-11 items-center text-brand underline">
           กลับห้องสมุด
         </a>
       </div>
@@ -199,6 +199,7 @@ function Reader({ chapterId, mode }) {
 
   return (
     <div className="min-h-dvh bg-bg text-text">
+      <title>{`${chapter.titleTh ?? chapter.title} · ${series.name}`}</title>
       <header
         className={`sticky top-0 z-20 border-b border-border bg-bg transition-transform duration-200 has-[:focus-visible]:translate-y-0 ${barHidden && autoHide && !showSettings && !showChapters ? '-translate-y-full' : ''}`}
       >
@@ -287,6 +288,7 @@ function Reader({ chapterId, mode }) {
           )}
           {pairs.map((pair, i) => {
             const isSelected = selected === i
+            const isTitle = i === 0 && /^(?:บทที่|ตอนที่)\s*\d+/.test(pair.translation) && pair.translation.length < 120
             const isSystem = SYSTEM_LINE.test(pair.translation)
             const sourceShown = pair.source && (settings.showSource || openSource.has(i))
             return (
@@ -297,7 +299,7 @@ function Reader({ chapterId, mode }) {
                     setTool(null)
                     setSelected(isSelected ? null : i)
                   }}
-                  className={`cursor-pointer rounded-sm transition-colors ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''} ${isSystem ? 'my-2 rounded-md border border-dashed border-text-muted/60 px-3 py-2 text-center' : ''}`}
+                  className={`cursor-pointer rounded-sm transition-colors ${isTitle ? 'pt-2 pb-4 text-[1.35em] leading-snug font-semibold' : ''} ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''} ${isSystem ? 'my-2 rounded-md border border-dashed border-text-muted/60 px-3 py-2 text-center' : ''}`}
                 >
                   {pair.translation}
                 </p>

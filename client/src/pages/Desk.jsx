@@ -633,7 +633,7 @@ function Desk({ seriesId, route }) {
                     <li key={`avoid:${h.word}`} className="flex gap-1">
                       <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
                       <span>
-                        ใช้คำต้องห้าม “{h.word}”{h.count > 1 ? ` ×${h.count}` : ''} · Glossary ให้ใช้ “{h.target}” ({h.source})
+                        ใช้คำต้องห้าม “{h.word}”{h.count > 1 ? ` ×${h.count}` : ''} · คลังศัพท์ให้ใช้ “{h.target}” ({h.source})
                       </span>
                     </li>
                   ))}
@@ -722,7 +722,7 @@ function Desk({ seriesId, route }) {
 
             <section>
               <h2 className="mb-1 font-semibold">ศัพท์ในตอนนี้ ({terms.length})</h2>
-              <p className="mb-2 text-xs text-text-muted">ที่มี ⚠ = ไม่เจอคำแปลนี้ในตอน (อาจแปลไม่ตรง Glossary)</p>
+              <p className="mb-2 text-xs text-text-muted">ที่มี ⚠ = ไม่เจอคำแปลนี้ในตอน (อาจแปลไม่ตรงคลังศัพท์)</p>
               <ul className="space-y-1">
                 {terms.map((t) => {
                   const status = glossaryStatus(t)
@@ -736,7 +736,7 @@ function Desk({ seriesId, route }) {
                           </span>
                         )}
                       </span>
-                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${status.className}`}>{status.label}</span>
+                      {status.key === 'trial' && <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${status.className}`}>{status.label}</span>}
                     </li>
                   )
                 })}

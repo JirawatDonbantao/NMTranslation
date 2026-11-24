@@ -1,17 +1,21 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { ArrowLeft, Upload } from 'lucide-react'
+import { ArrowLeft, BookA, Check, Copy, Download, Languages, Square, Upload } from 'lucide-react'
 import { apiRequest, streamTranslate } from '../api'
-import GlossaryPanel from '../GlossaryPanel'
 import { refreshQuota } from '../lib/quota'
 import { attemptText } from '../lib/attempt'
+import { Button, Notice } from '../components/ui'
+import { inputClass } from '../lib/styles'
 import ModelSelect from '../components/ModelSelect'
 import { goBack } from '../lib/router'
+
+let keptText = '' // ออกไปหน้าอื่นแล้วกลับมา ข้อความที่พิมพ์ยังอยู่
 
 // หน้าแปลด่วน (โหมดนักแปล): วางข้อความ → แปล · ถ้าเลือกเรื่องไว้ คำแปลจะถูกเก็บเป็นตอนของเรื่องนั้นด้วย
 function TranslatePage() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [inputText, setInputText] = useState('')
+  const [inputText, setInputText] = useState(keptText)
+  const [copied, setCopied] = useState(false)
   const [translation, setTranslation] = useState('')
   const [loading, setLoading] = useState(false)
   const [profile, setProfile] = useState('novel')
@@ -28,7 +32,6 @@ function TranslatePage() {
   const [seriesId, setSeriesId] = useState(null)
   // โมเดล ('' = ตามเรื่อง/อัตโนมัติ) · เฟส 3 ก้อน D
   const [model, setModel] = useState('')
-  const [showGlossary, setShowGlossary] = useState(false)
   const [glossaryUsed, setGlossaryUsed] = useState(0)
   const [glossaryMissing, setGlossaryMissing] = useState([])
   // ศัพท์ที่ระบบจดให้อัตโนมัติจากการแปลรอบล่าสุด
@@ -62,7 +65,26 @@ function TranslatePage() {
       })
   }, [loadSeries])
 
-  const selectedSeries = seriesList.find((s) => s.id === seriesId) ?? null
+  useEffect(() => {
+    keptText = inputText
+  }, [inputText])
+
+  // กลับมาจากแท็บคลังศัพท์/เพิ่มเรื่อง → รายชื่อเรื่องเป็นปัจจุบัน
+  useEffect(() => {
+    const onFocus = () => loadSeries().catch(() => {})
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [loadSeries])
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(translation)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setError('คัดลอกเองไม่ได้ (เบราว์เซอร์ไม่อนุญาต) เลือกข้อความแล้วคัดลอก หรือดาวน์โหลดแทน')
+    }
+  }
 
   const handleTranslate = async () => {
     const start = performance.now()
@@ -169,40 +191,22 @@ function TranslatePage() {
       >
         <ArrowLeft size={18} aria-hidden="true" /> ย้อนกลับ
       </button>
-      <header className="mb-6">
-        <h1 className="text-xl font-semibold">แปลด่วน</h1>
-        <p className="text-sm text-text-muted">
-          วางข้อความแล้วแปลทันที · เลือกเรื่องไว้ = ใช้ศัพท์ของเรื่องนั้น และเก็บคำแปลเป็นตอนของเรื่องให้ด้วย
-        </p>
-        {message && <p className="mt-1 text-sm text-danger">{message}</p>}
+      <header className="mb-5">
+        <title>แปลด่วน · NMT</title>
+        <h1 className="font-reading text-2xl font-semibold">แปลด่วน</h1>
+        <p className="text-text-muted">วางข้อความแล้วแปลทันที เลือกเรื่องไว้จะใช้ศัพท์ของเรื่อง และเก็บเป็นตอนให้</p>
       </header>
+      {message && (
+        <div className="mb-4">
+          <Notice type="error">{message}</Notice>
+        </div>
+      )}
 
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        {/* ปุ่มเลือกไฟล์ของเบราว์เซอร์เป็นภาษาอังกฤษ ("Choose File") → ซ่อนไว้ใน label ภาษาไทย */}
-        <label className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1.5 rounded-md bg-surface-2 px-3 text-sm text-text hover:bg-border focus-within:ring-2 focus-within:ring-translator">
-          <Upload size={16} strokeWidth={1.75} aria-hidden="true" />
-          เลือกไฟล์ .txt
-          <input type="file" accept=".txt" onChange={handleFileUpload} className="sr-only" />
-        </label>
-
-        <select
-          value={profile}
-          onChange={(e) => setProfile(e.target.value)}
-          className="min-h-11 rounded-md border border-control bg-surface px-3 py-1.5 text-text"
-        >
-          <option value="novel">นิยาย</option>
-          <option value="manga">มังงะ</option>
-          <option value="manhwa">มังฮวา</option>
-        </select>
-
-        <label className="flex items-center gap-2 text-sm text-text-muted">
-          เรื่อง
-          <select
-            value={seriesId ?? ''}
-            onChange={(e) => setSeriesId(e.target.value ? Number(e.target.value) : null)}
-            className="min-h-11 rounded-md border border-control bg-surface px-3 py-1.5 text-base text-text"
-          >
-            <option value="">ไม่ระบุ (ไม่ใช้ Glossary)</option>
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <label className="col-span-2 block text-sm sm:col-span-1">
+          <span className="mb-1 block text-text-muted">เรื่อง</span>
+          <select value={seriesId ?? ''} onChange={(e) => setSeriesId(e.target.value ? Number(e.target.value) : null)} className={`${inputClass} text-base`}>
+            <option value="">ไม่ระบุ (ไม่ใช้ศัพท์)</option>
             {seriesList.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} ({s.entryCount} คำ)
@@ -210,65 +214,60 @@ function TranslatePage() {
             ))}
           </select>
         </label>
-
-        <label className="flex items-center gap-2 text-sm text-text-muted">
-          โมเดล
-          <ModelSelect
-            className="min-h-11 w-auto max-w-full py-1.5 text-base"
-            value={model}
-            onChange={setModel}
-            firstLabel={seriesId !== null ? 'ตามที่ตั้งไว้ในเรื่อง' : 'อัตโนมัติ (แนะนำ)'}
-            withAuto={seriesId !== null}
-          />
+        <label className="block text-sm">
+          <span className="mb-1 block text-text-muted">ประเภท</span>
+          <select value={profile} onChange={(e) => setProfile(e.target.value)} className={`${inputClass} text-base`}>
+            <option value="novel">นิยาย</option>
+            <option value="manga">มังงะ</option>
+            <option value="manhwa">มังฮวา</option>
+          </select>
         </label>
-
-        <button
-          type="button"
-          onClick={() => setShowGlossary(!showGlossary)}
-          className="min-h-11 cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2"
-        >
-          {showGlossary ? 'ซ่อน Glossary' : 'จัดการ Glossary'}
-        </button>
+        <label className="block text-sm">
+          <span className="mb-1 block text-text-muted">โมเดล</span>
+          <ModelSelect className="text-base" value={model} onChange={setModel} firstLabel={seriesId !== null ? 'ตามที่ตั้งไว้ในเรื่อง' : 'อัตโนมัติ (แนะนำ)'} withAuto={seriesId !== null} />
+        </label>
       </div>
-
-      {showGlossary && (
-        <GlossaryPanel
-          seriesList={seriesList}
-          series={selectedSeries}
-          onChanged={loadSeries}
-          onSelectSeries={setSeriesId}
-        />
-      )}
 
       <textarea
         value={inputText}
         onChange={(e) => setInputText(e.target.value)}
-        placeholder="พิมพ์ข้อความที่จะแปล..."
-        className="h-56 w-full rounded-lg border border-control bg-surface p-3 text-text placeholder:text-text-muted focus:border-translator"
+        aria-label="ข้อความที่จะแปล"
+        placeholder="วางหรือพิมพ์ข้อความภาษาอังกฤษ"
+        className={`${inputClass} h-64 leading-relaxed`}
       />
-
-      <div className="mt-4">
-        <button
-          onClick={handleTranslate}
-          disabled={loading || !inputText.trim()}
-          className="min-h-11 cursor-pointer rounded-md bg-translator px-5 py-2 font-medium text-bg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {loading ? 'กำลังแปล...' : 'แปล'}
-        </button>
-        {startedAt !== null && (
-          <>
-            <span className="ml-3 text-sm text-text-muted">
-              ผ่านไป {((now - startedAt) / 1000).toFixed(1)} วินาที
-            </span>
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="ml-3 min-h-11 cursor-pointer rounded-md border border-control px-3 py-1.5 text-sm text-text hover:bg-surface-2"
-            >
-              ยกเลิก
-            </button>
-          </>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-3 text-sm hover:bg-surface-2 focus-within:outline-2">
+          <Upload size={16} aria-hidden="true" />
+          เปิดไฟล์ .txt
+          <input type="file" accept=".txt" onChange={handleFileUpload} className="sr-only" />
+        </label>
+        {seriesId !== null && (
+          <a href={`#/s/${seriesId}/glossary`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-sm hover:bg-surface-2">
+            <BookA size={16} aria-hidden="true" /> คลังศัพท์ (แท็บใหม่)
+          </a>
         )}
+        {inputText && (
+          <Button variant="ghost" className="text-sm" disabled={loading} onClick={() => setInputText('')}>
+            ล้าง
+          </Button>
+        )}
+        {inputText && <span className="ml-auto text-sm text-text-muted tabular-nums">{inputText.length.toLocaleString('th-TH')} ตัวอักษร</span>}
+      </div>
+
+      <div className="mt-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="translator" size="lg" icon={Languages} className="w-full sm:w-auto" onClick={handleTranslate} disabled={loading || !inputText.trim()}>
+            {loading ? 'กำลังแปล…' : 'แปล'}
+          </Button>
+          {startedAt !== null && (
+            <>
+              <span className="text-sm text-text-muted tabular-nums">{((now - startedAt) / 1000).toFixed(0)} วินาที</span>
+              <Button icon={Square} onClick={handleCancel}>
+                หยุด
+              </Button>
+            </>
+          )}
+        </div>
         {startedAt !== null && attempt && (
           <p className="mt-2 text-sm" role="status">
             {attemptText(attempt)}
@@ -277,7 +276,13 @@ function TranslatePage() {
         )}
       </div>
 
-      {error && <p className="mt-4 text-danger">{error}</p>}
+      {error && (
+        <div className="mt-4">
+          <Notice type="error" onClose={() => setError('')}>
+            {error}
+          </Notice>
+        </div>
+      )}
 
       {translation && (
         <section className="mt-6">
@@ -293,7 +298,7 @@ function TranslatePage() {
               )}
               {glossaryUsed > 0 && (
                 <span className="ml-2 text-translator">
-                  · ใช้ Glossary {glossaryUsed} คำ
+                  · ใช้ศัพท์ในคลัง {glossaryUsed} คำ
                   {glossaryMissing.length === 0 && ' ครบทุกคำ'}
                 </span>
               )}
@@ -301,7 +306,7 @@ function TranslatePage() {
           )}
           {glossaryMissing.length > 0 && (
             <div className="mb-3 rounded-lg border border-accent/60 bg-accent-soft p-3 text-sm text-text">
-              <p className="font-medium">Gemini ไม่ได้ใช้ศัพท์ตาม Glossary {glossaryMissing.length} คำ</p>
+              <p className="font-medium">คำแปลไม่ได้ใช้ศัพท์ในคลัง {glossaryMissing.length} คำ</p>
               <ul className="mt-1 list-inside list-disc text-text-muted">
                 {glossaryMissing.map((item) => (
                   <li key={item.source}>
@@ -321,7 +326,7 @@ function TranslatePage() {
           )}
           {avoidHits.length > 0 && (
             <div className="mb-3 rounded-lg border border-accent/60 bg-accent-soft p-3 text-sm text-text">
-              <p className="font-medium">คำแปลใช้คำต้องห้ามใน Glossary {avoidHits.length} คำ</p>
+              <p className="font-medium">คำแปลใช้คำต้องห้ามในคลังศัพท์ {avoidHits.length} คำ</p>
               <ul className="mt-1 list-inside list-disc text-text-muted">
                 {avoidHits.map((h) => (
                   <li key={h.word}>
@@ -361,31 +366,33 @@ function TranslatePage() {
                     <button
                       type="button"
                       onClick={() => handleRemoveNewTerm(term)}
-                      className="cursor-pointer text-xs text-danger hover:underline"
+                      className="min-h-11 cursor-pointer text-sm text-danger underline sm:min-h-8"
                     >
                       ไม่เอาคำนี้
                     </button>
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 text-xs text-text-muted">อยากเปลี่ยนคำแปล แก้ได้ที่ "จัดการ Glossary"</p>
+              <p className="mt-1 text-xs text-text-muted">อยากเปลี่ยนคำแปล แก้ได้ในคลังศัพท์</p>
             </div>
           )}
           {!loading && seriesId === null && (
             <p className="mb-3 text-xs text-text-muted">
-              เคล็ดลับ: เลือกหรือสร้าง "เรื่อง" ก่อนแปล ระบบจะจำชื่อตัวละครและศัพท์ให้ตรงกันทุกตอนโดยอัตโนมัติ
+              เลือกเรื่องก่อนแปล ระบบจะจำชื่อตัวละครและศัพท์ให้ตรงกันทุกตอน
             </p>
           )}
-          <p className="whitespace-pre-line rounded-lg border border-border bg-surface p-4 leading-relaxed">
+          <p className="whitespace-pre-line rounded-lg border border-border bg-surface p-5 font-reading text-lg leading-loose">
             {translation}
           </p>
           {!loading && (
-            <button
-              onClick={handleExport}
-              className="mt-3 cursor-pointer rounded-md border border-translator px-4 py-2 text-translator hover:bg-translator-soft"
-            >
-              ดาวน์โหลดคำแปล (.txt)
-            </button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button icon={copied ? Check : Copy} onClick={copy}>
+                {copied ? 'คัดลอกแล้ว' : 'คัดลอกคำแปล'}
+              </Button>
+              <Button icon={Download} onClick={handleExport}>
+                ดาวน์โหลด .txt
+              </Button>
+            </div>
           )}
         </section>
       )}

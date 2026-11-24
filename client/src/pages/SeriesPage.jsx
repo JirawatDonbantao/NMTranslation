@@ -4,7 +4,7 @@ import { API_BASE, apiRequest } from '../api'
 import { useConfirm } from '../lib/useConfirm'
 import QueuePanel from '../components/QueuePanel'
 import SeriesForm from '../components/SeriesForm'
-import { Button, Cover, Notice, Spinner } from '../components/ui'
+import { Button, Cover, LoadError, Notice, Progress, Spinner } from '../components/ui'
 import { navigate, readPath } from '../lib/router'
 import { timeTH } from '../lib/quota'
 import { useQueue } from '../lib/useQueue'
@@ -15,7 +15,7 @@ import ChapterList from '../components/ChapterList'
 import SeriesNav from '../components/SeriesNav'
 import { useToast } from '../lib/useToast'
 import { useSeriesDraft } from '../lib/useSeriesDraft'
-import { saveCoverChange } from '../lib/cover'
+import { coverUrl, saveCoverChange } from '../lib/cover'
 import ModelSelect from '../components/ModelSelect'
 import { mergeQuestion } from '../lib/merge'
 
@@ -133,7 +133,7 @@ function SeriesPage({ seriesId, mode, route }) {
     startQueue(pending.map((c) => c.id), { ask: false })
   }, [autoTranslate, chapters, translator, seriesId, pending]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (error && !series) return <Notice type="error">{error}</Notice>
+  if (error && !series) return <LoadError message={error} />
   if (!series || !chapters) return <Spinner />
 
   const ready = chapters.filter((c) => c.hasTranslation)
@@ -294,6 +294,28 @@ function SeriesPage({ seriesId, mode, route }) {
   }
   const percent = chapters.length ? Math.round((ready.length / chapters.length) * 100) : 0
 
+  const heroActions = (
+    <>
+      {resume && (
+        <Button variant="brand" size="lg" icon={BookOpen} className="w-full min-w-0 sm:w-auto sm:max-w-md" onClick={() => navigate(readPath(resume))}>
+          <span className="truncate">
+            {series.lastRead?.chapterId === resume.id ? 'อ่านต่อ' : 'เริ่มอ่าน'} {resume.titleTh ?? resume.title}
+          </span>
+        </Button>
+      )}
+      {translator && chapters.length > 0 && (
+        <Button size="lg" icon={PanelsTopLeft} className="flex-1 sm:flex-none" onClick={() => navigate(`/s/${seriesId}/desk`)}>
+          โต๊ะนักแปล
+        </Button>
+      )}
+      {translator && (
+        <Button size="lg" variant={chapters.length ? 'outline' : 'translator'} icon={Plus} className="flex-1 sm:flex-none" onClick={() => navigate(`/s/${seriesId}/add`)}>
+          เพิ่มตอน
+        </Button>
+      )}
+    </>
+  )
+
   return (
     <div className="space-y-4">
       {dialog}
@@ -301,56 +323,33 @@ function SeriesPage({ seriesId, mode, route }) {
         <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
       </a>
 
-      <section className="flex items-center gap-4">
-        <Cover series={series} className="w-16 text-xl sm:w-20" />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold break-words sm:text-2xl">{series.name}</h1>
-          {series.genres.length > 0 && <p className="line-clamp-1 text-sm text-text-muted">{series.genres.join(' · ')}</p>}
-          <p className="text-sm text-text-muted">{translator ? `แปลแล้ว ${ready.length}/${chapters.length} ตอน` : `${ready.length} ตอน`}</p>
-          {translator && chapters.length > 0 && (
-            <div role="progressbar" aria-label="แปลแล้ว" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="mt-1 h-1.5 max-w-80 overflow-hidden rounded-full bg-surface-2">
-              <div className="h-full bg-brand" style={{ width: `${percent}%` }} />
+      <title>{`${series.name} · NMT`}</title>
+      <section className="nmt-hero rounded-xl border border-border bg-surface p-4 sm:p-6">
+        {coverUrl(series) && <div className="nmt-wash" aria-hidden="true" style={{ backgroundImage: `url("${coverUrl(series)}")` }} />}
+        <div className="flex items-start gap-4 sm:gap-7">
+          <Cover series={series} className={`w-20 text-2xl shadow-lg ${inSettings ? '' : 'sm:w-36 sm:text-4xl'}`} />
+          <div className="min-w-0 flex-1">
+            <h1 className="font-reading text-2xl leading-tight font-semibold break-words sm:text-3xl">{series.name}</h1>
+            {series.genres.length > 0 && <p className="mt-1 line-clamp-2 text-sm text-text-muted">{series.genres.join(', ')}</p>}
+            <div className="mt-3 max-w-sm">
+              {translator && chapters.length > 0 && <Progress value={percent} label="แปลแล้ว" className="mb-1" />}
+              <p className="text-sm text-text-muted">{translator ? (chapters.length ? `แปลแล้ว ${ready.length} จาก ${chapters.length} ตอน` : 'ยังไม่มีตอน') : `อ่านได้ ${ready.length} ตอน`}</p>
             </div>
-          )}
+            {!inSettings && <div className="mt-4 hidden flex-wrap gap-2 sm:flex">{heroActions}</div>}
+          </div>
         </div>
+        {!inSettings && <div className="mt-4 flex flex-wrap gap-2 empty:hidden sm:hidden">{heroActions}</div>}
       </section>
 
       {!inSettings && series.synopsis && (
-        <section aria-label="เรื่องย่อ">
-          <p className={`text-[0.95rem] leading-relaxed whitespace-pre-line text-text ${synopsisOpen ? '' : 'line-clamp-2'}`}>{series.synopsis}</p>
-          {(series.synopsis.length > 160 || series.synopsis.split(/\n/).length > 3) && (
-            <button
-              type="button"
-              onClick={() => setSynopsisOpen((v) => !v)}
-              className="mt-1 min-h-11 sm:min-h-9 cursor-pointer text-sm text-text-muted underline hover:text-text"
-            >
-              {synopsisOpen ? 'ย่อลง' : 'แสดงเพิ่มเติม'}
+        <section aria-label="เรื่องย่อ" className="max-w-3xl">
+          <p className={`leading-relaxed whitespace-pre-line ${synopsisOpen ? '' : 'line-clamp-2'}`}>{series.synopsis}</p>
+          {(series.synopsis.length > 160 || series.synopsis.split(/\n/).length > 2) && (
+            <button type="button" aria-expanded={synopsisOpen} onClick={() => setSynopsisOpen((v) => !v)} className="min-h-11 cursor-pointer text-sm text-text-muted underline hover:text-text sm:min-h-9">
+              {synopsisOpen ? 'ย่อเรื่องย่อ' : 'อ่านเรื่องย่อต่อ'}
             </button>
           )}
         </section>
-      )}
-
-
-      {!inSettings && (
-        <div className="flex flex-wrap gap-2">
-          {resume && (
-            <Button variant="brand" size="lg" icon={BookOpen} className="w-full min-w-0 sm:w-auto sm:max-w-md" onClick={() => navigate(readPath(resume))}>
-              <span className="truncate">
-                {series.lastRead?.chapterId === resume.id ? 'อ่านต่อ' : 'เริ่มอ่าน'}: {resume.titleTh ?? resume.title}
-              </span>
-            </Button>
-          )}
-          {translator && chapters.length > 0 && (
-            <Button size="lg" icon={PanelsTopLeft} className="flex-1 sm:flex-none" onClick={() => navigate(`/s/${seriesId}/desk`)}>
-              โต๊ะนักแปล
-            </Button>
-          )}
-          {translator && (
-            <Button size="lg" icon={Plus} className="flex-1 sm:flex-none" onClick={() => navigate(`/s/${seriesId}/add`)}>
-              เพิ่มตอน
-            </Button>
-          )}
-        </div>
       )}
 
       {translator && <SeriesNav seriesId={seriesId} active={inSettings ? 'settings' : 'chapters'} chapterCount={chapters.length} trialCount={series.trialCount} />}
@@ -458,7 +457,7 @@ function SeriesPage({ seriesId, mode, route }) {
           <section aria-label="ตั้งค่าเรื่อง" className="space-y-4 rounded-lg border border-border bg-surface p-4">
             <SeriesForm value={form} onChange={setEditing} series={series} />
             <p className="text-sm text-text-muted">เปลี่ยนแนวเรื่อง/สไตล์การเขียน มีผลกับตอนที่แปลหลังจากนี้</p>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className={`flex flex-wrap items-center gap-2 ${editing ? 'sticky bottom-3 z-10 rounded-lg border border-control bg-surface p-3 shadow-lg' : ''}`}>
               <Button variant="translator" onClick={saveSeries} disabled={!editing || !form.name.trim()}>
                 บันทึก
               </Button>
@@ -493,6 +492,7 @@ function SeriesPage({ seriesId, mode, route }) {
           <ChapterList
             chapters={visible}
             mode={mode}
+            initialFilter={route.query.get('show') ?? 'all'}
             currentId={series.lastRead?.chapterId ?? null}
             runningId={running?.chapterId ?? null}
             busy={Boolean(running)}

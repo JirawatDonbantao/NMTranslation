@@ -4,6 +4,7 @@ const { isRights } = require('../config/rights');
 const { normalizeProfile, serializeProfile, applySuggestion, normalizeSuggestion, aliasNames, MAX_ALIASES } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
 const { listCharacters, mergeSuggestions } = require('../services/characterIndex');
+const { termUsage } = require('../services/termUsage');
 const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
 
 const router = express.Router();
@@ -235,6 +236,13 @@ function checkAliases(entry, profile) {
   }
   return null;
 }
+
+// เจอคำนี้ในบทที่แปลแล้วกี่บท + ประโยคตัวอย่าง (0 คำขอ)
+router.get('/glossary/:entryId/usage', (req, res) => {
+  const entry = repo.getEntry(toId(req.params.entryId));
+  if (!entry) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
+  return res.json(termUsage(entry));
+});
 
 router.put('/glossary/:entryId', (req, res) => {
   const entryId = toId(req.params.entryId);

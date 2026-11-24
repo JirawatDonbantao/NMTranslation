@@ -42,7 +42,8 @@ function NewSeries() {
       <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
         <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
       </a>
-      <h1 className="text-xl font-semibold">เพิ่มเรื่องใหม่</h1>
+      <title>เพิ่มเรื่อง · NMT</title>
+      <h1 className="font-reading text-2xl font-semibold">เพิ่มเรื่องใหม่</h1>
 
       <SeriesForm value={form} onChange={setForm} />
 

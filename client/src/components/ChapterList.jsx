@@ -7,15 +7,15 @@ import { CHAPTER_FILTERS, canQueue, countFilters, filterChapters, groupChapters,
 import { inputClass, requestsFor } from '../lib/styles'
 import ChapterTitleEditor from './ChapterTitleEditor'
 import Menu from './Menu'
-import { Button, ChapterStatus, Chip } from './ui'
+import { Button, ChapterStatus, Chip, EmptyState } from './ui'
 
 const MANY = 100 // เกินนี้ไม่กางทุกช่วงให้เอง (หน้าจะยาวและช้า)
 const titleOf = (c) => c.titleTh ?? c.title
 
-function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRenamed, onQueue, queueBusy, pending }) {
+function ChapterList({ initialFilter = 'all', chapters, mode, currentId, runningId, busy, actions, onRenamed, onQueue, queueBusy, pending }) {
   const translator = mode === 'translator'
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState(CHAPTER_FILTERS.some((f) => f.key === initialFilter) ? initialFilter : 'all')
   const [toggled, setToggled] = useState({}) // ช่วงที่ผู้ใช้พับ/กางเอง { key: เปิดไหม }
   const [editingId, setEditingId] = useState(null)
   const [selecting, setSelecting] = useState(false)
@@ -62,9 +62,9 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
 
   if (!chapters.length) {
     return (
-      <p className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
-        {translator ? 'ยังไม่มีตอน กด “เพิ่มตอน” เพื่อเริ่ม' : 'ยังไม่มีตอนที่แปลพร้อมอ่าน'}
-      </p>
+      <EmptyState icon={BookOpen} title={translator ? 'ยังไม่มีตอน' : 'ยังไม่มีตอนที่พร้อมอ่าน'}>
+        {translator ? 'กด “เพิ่มตอน” ด้านบน ใส่ไฟล์ .txt หรือวางข้อความจากเว็บได้' : 'ตอนที่แปลแล้วจะขึ้นที่นี่'}
+      </EmptyState>
     )
   }
 
@@ -99,10 +99,7 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
       )}
 
       {visible.length === 0 && (
-        <div className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
-          <p className="mb-3">ไม่พบตอนที่ตรงกับที่ค้นหาหรือกรองไว้</p>
-          <Button onClick={clear}>ล้างตัวกรอง</Button>
-        </div>
+        <EmptyState icon={Search} title={searching ? `ไม่พบ “${query.trim()}”` : 'ไม่มีตอนในกลุ่มนี้'} action={<Button onClick={clear}>ดูทุกตอน</Button>} />
       )}
 
       {groups.map((g) => {
@@ -227,7 +224,7 @@ function ChapterRow({ chapter, mode, current, running, busy, actions, onEdit, se
         aria-disabled={!chapter.hasTranslation}
         className={`flex min-h-14 min-w-0 flex-1 scroll-my-20 items-center gap-3 py-1 -outline-offset-2 ${chapter.hasTranslation ? 'hover:text-brand' : 'cursor-default'}`}
       >
-        <span className="w-9 shrink-0 text-right text-sm text-text-muted tabular-nums">{hasNumber(chapter) ? chapter.number : ''}</span>
+        <span className="w-9 shrink-0 text-right font-reading text-text-muted tabular-nums">{hasNumber(chapter) ? chapter.number : ''}</span>
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 sm:line-clamp-1">{titleOf(chapter)}</span>
           {current && (

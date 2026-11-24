@@ -29,3 +29,40 @@ export function paginate(list, page, size = GLOSSARY_PAGE_SIZE) {
 }
 
 export const trialCount = (entries) => entries.filter((e) => glossaryStatus(e).key === 'trial').length
+
+// คำแปลไทยเหมือนกันแต่ต้นฉบับคนละคำ → Map(id → ศัพท์อื่นที่ซ้ำ)
+// ไม่นับ: ต่างแค่ตัวพิมพ์/พหูพจน์ (Saint/Saints) และชื่อที่ผูกเป็นคนเดียวกันแล้ว
+const stem = (source) => source.trim().toLowerCase().replace(/(?:'s|’s|s)$/, '')
+export function duplicateTargets(entries) {
+  const person = new Map()
+  for (const e of entries) for (const a of e.profile?.aliases ?? []) person.set(a.name.toLowerCase(), e.source.toLowerCase())
+  const who = (e) => person.get(e.source.toLowerCase()) ?? e.source.toLowerCase()
+  const byTarget = new Map()
+  for (const e of entries) {
+    const key = e.target.trim()
+    byTarget.set(key, [...(byTarget.get(key) ?? []), e])
+  }
+  const out = new Map()
+  for (const group of byTarget.values()) {
+    if (group.length < 2) continue
+    for (const e of group) {
+      const others = group.filter((o) => o !== e && stem(o.source) !== stem(e.source) && who(o) !== who(e))
+      if (others.length) out.set(e.id, others)
+    }
+  }
+  return out
+}
+
+// บรรทัดที่จะวางนำเข้า: คำต้นฉบับที่มีอยู่แล้ว (จะถูกแทนด้วยคำแปลใหม่)
+export function pastedExisting(text, entries) {
+  const known = new Map(entries.map((e) => [e.source, e]))
+  return text
+    .split('\n')
+    .filter((line) => line.includes('=') && !line.trim().startsWith('#'))
+    .map((line) => line.slice(0, line.indexOf('=')).trim())
+    .map((source) => known.get(source))
+    .filter((e, i, list) => e && list.indexOf(e) === i)
+}
+
+const TERM_FIELDS = ['target', 'kind', 'note', 'avoid']
+export const termFormOf = (entry) => Object.fromEntries(TERM_FIELDS.map((k) => [k, entry[k] ?? '']))

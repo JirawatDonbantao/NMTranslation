@@ -1,4 +1,5 @@
 // เฟส 3.10: ตัวละครเจอในบทไหน · พูดถึงครั้งแรก · ปรากฏตัวครั้งแรก (เดา) · คู่ชื่อที่น่าจะเป็นคนเดียวกัน
+// กันสปอยล์: ดูเฉพาะตอนที่แปลแล้ว
 // คิดจากต้นฉบับล้วน (0 คำขอ) ไม่เก็บลงฐานข้อมูล · จำผลในหน่วยความจำ คิดใหม่เมื่อตอน/ตัวละคร/ชื่อที่ผูก/โน้ต เปลี่ยน
 const chapterRepo = require('../db/chapterRepo');
 const glossaryRepo = require('../db/glossaryRepo');
@@ -31,7 +32,7 @@ function bodyLines(text) {
 
 function keyOf(seriesId, entries) {
   const hashes = chapterRepo.listHashes(seriesId);
-  return JSON.stringify([hashes.length, hashes.at(-1) ?? '', chapterRepo.listNumbers(seriesId).length, entries.map((e) => [e.id, e.source, e.kind, e.kind === 'character' ? [e.note, aliasNames(e), e.profile?.notSame] : 0])]);
+  return JSON.stringify([hashes, chapterRepo.listNumbers(seriesId), chapterRepo.listTranslatedIds(seriesId), entries.map((e) => [e.id, e.source, e.kind, e.kind === 'character' ? [e.note, aliasNames(e), e.profile?.notSame] : 0])]);
 }
 
 function cached(cache, seriesId, key, compute) {
@@ -53,7 +54,7 @@ function computeStats(seriesId, characters) {
       id: entry.id,
     };
   });
-  for (const chapter of chapterRepo.listSources(seriesId)) {
+  for (const chapter of chapterRepo.listTranslatedSources(seriesId)) {
     let lines = null;
     for (const person of people) {
       if (!person.names.some((n) => chapter.sourceText.includes(n))) continue;
@@ -154,7 +155,7 @@ function computeMerges(seriesId, entries) {
     const any = namePattern([...byName.keys()]);
     const touch = new RegExp(`(${any})(?:\\s|\\s?(?:…|\\.\\.\\.)\\s?|,?\\s(?:also known as|known as|whose real name was|or rather)\\s["“]?)(${any})`, 'g');
     const trueName = new RegExp(`(${any})[^.!?]{0,40}True Name[^.!?A-Z]{0,12}(${any})`, 'g');
-    for (const chapter of chapterRepo.listSources(seriesId)) {
+    for (const chapter of chapterRepo.listTranslatedSources(seriesId)) {
       for (const line of bodyLines(chapter.sourceText)) {
         for (const [re, isTrue] of [[touch, false], [trueName, true]]) {
           for (const m of line.matchAll(re)) {

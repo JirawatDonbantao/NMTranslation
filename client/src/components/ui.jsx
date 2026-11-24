@@ -1,5 +1,5 @@
 // ชิ้นส่วนหน้าเว็บที่ใช้ซ้ำ (ปุ่ม, ปก, ป้ายสถานะ, กล่องแจ้ง) — สีทั้งหมดมาจากโทเคนใน index.css
-import { AlertTriangle, CheckCircle2, Circle, Clock, Loader2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Circle, Clock, Loader2, RotateCcw, X } from 'lucide-react'
 import { ICON } from '../lib/styles'
 import { coverUrl } from '../lib/cover'
 
@@ -10,6 +10,7 @@ const BUTTON_VARIANTS = {
   outline: 'border border-control bg-surface text-text hover:bg-surface-2',
   ghost: 'text-text hover:bg-surface-2',
   danger: 'border border-danger text-danger hover:bg-danger-soft',
+  ghostDanger: 'text-danger hover:bg-danger-soft',
   dangerSolid: 'bg-danger text-bg hover:opacity-90',
 }
 
@@ -18,7 +19,7 @@ export function Button({ variant = 'outline', size = 'md', className = '', icon:
   return (
     <button
       type="button"
-      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-md font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${sizes[size]} ${BUTTON_VARIANTS[variant]} ${className}`}
+      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-md font-medium transition-[background-color,opacity,transform] duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 ${sizes[size]} ${BUTTON_VARIANTS[variant]} ${className}`}
       {...props}
     >
       {Icon && <Icon {...ICON} aria-hidden="true" />}
@@ -123,9 +124,70 @@ export function Notice({ type = 'info', children, onClose }) {
 
 export function Spinner({ text = 'กำลังโหลด...' }) {
   return (
-    <p className="flex items-center gap-2 py-10 text-text-muted" role="status">
+    <p className="nmt-late flex items-center justify-center gap-2 py-16 text-text-muted" role="status">
       <Loader2 {...ICON} className="animate-spin" aria-hidden="true" /> {text}
     </p>
+  )
+}
+
+// โหลดหน้าไม่ได้: บอกสาเหตุ + ปุ่มลองใหม่ + ทางกลับ
+export function LoadError({ message }) {
+  return (
+    <EmptyState
+      icon={AlertTriangle}
+      title="เปิดหน้านี้ไม่ได้"
+      action={
+        <>
+          <Button variant="brand" icon={RotateCcw} onClick={() => window.location.reload()}>
+            ลองใหม่
+          </Button>
+          <a href="#/" className="inline-flex min-h-11 items-center px-3 underline">
+            กลับห้องสมุด
+          </a>
+        </>
+      }
+    >
+      <span role="alert">{message}</span>
+    </EmptyState>
+  )
+}
+
+// ว่าง/ไม่พบ: บอกว่าทำอะไรต่อได้
+export function EmptyState({ icon: Icon, title, children, action }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-surface px-5 py-12 text-center">
+      {Icon && <Icon size={30} strokeWidth={1.5} className="text-text-muted" aria-hidden="true" />}
+      <p className="text-lg font-semibold break-words">{title}</p>
+      {children && <p className="max-w-md text-text-muted">{children}</p>}
+      {action && <div className="mt-2 flex flex-wrap justify-center gap-2">{action}</div>}
+    </div>
+  )
+}
+
+// ตัวเลือกแบบแถบ (เลือกได้หนึ่ง)
+export function Segmented({ label, options, value, onChange }) {
+  return (
+    <div role="group" aria-label={label} className="flex gap-1 rounded-lg bg-surface-2 p-1">
+      {options.map(([key, text]) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+          className={`min-h-11 flex-1 cursor-pointer rounded-md border text-sm ${value === key ? 'border-control bg-surface font-medium' : 'border-transparent text-text-muted hover:text-text'}`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Progress({ value, label, className = '' }) {
+  return (
+    <div role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100} className={`h-1.5 overflow-hidden rounded-full bg-surface-2 ${className}`}>
+      <div className="h-full rounded-full bg-brand" style={{ width: `${value}%` }} />
+    </div>
   )
 }
 

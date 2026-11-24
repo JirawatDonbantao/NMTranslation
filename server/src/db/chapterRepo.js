@@ -137,7 +137,23 @@ function setCustomTitle(id, titleTh) {
 // ทำหลายอย่างให้สำเร็จทั้งหมดหรือไม่เปลี่ยนเลย
 const inTransaction = (fn) => db.transaction(fn)();
 
-// ต้นฉบับทุกตอน (นับว่าตัวละครเจอในบทไหน)
+// กันสปอยล์: ต้นฉบับเฉพาะตอนที่มีคำแปลแล้ว (นับว่าตัวละคร/ศัพท์เจอในบทไหน)
+function listTranslatedSources(seriesId) {
+  return db
+    .prepare(
+      `SELECT id, number, source_text AS sourceText FROM chapters
+       WHERE series_id = ? AND COALESCE(edited_translation, ai_translation) IS NOT NULL ORDER BY position, id`
+    )
+    .all(seriesId);
+}
+function listTranslatedIds(seriesId) {
+  return db
+    .prepare(`SELECT id FROM chapters WHERE series_id = ? AND COALESCE(edited_translation, ai_translation) IS NOT NULL ORDER BY position, id`)
+    .all(seriesId)
+    .map((row) => row.id);
+}
+
+// ต้นฉบับทุกตอน
 function listSources(seriesId) {
   return db.prepare('SELECT id, number, source_text AS sourceText FROM chapters WHERE series_id = ? ORDER BY position, id').all(seriesId);
 }
@@ -559,6 +575,8 @@ module.exports = {
   getChapterRow,
   listTexts,
   listSources,
+  listTranslatedSources,
+  listTranslatedIds,
   listExtras,
   setCustomTitle,
   inTransaction,

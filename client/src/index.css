@@ -117,6 +117,59 @@ body {
   overflow-x: clip;
 }
 
+::selection {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+/* ตัวหมุนโหลดขึ้นเมื่อรอเกิน 0.25 วิ (โหลดเร็วไม่กะพริบ) */
+.nmt-late {
+  animation: nmt-late 0.15s 0.25s both;
+}
+@keyframes nmt-late {
+  from {
+    opacity: 0;
+  }
+}
+
+/* แผ่นรายละเอียด */
+.nmt-sheet[open] {
+  animation: nmt-sheet-up 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes nmt-sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@media (min-width: 640px) {
+  .nmt-sheet[open] {
+    animation-name: nmt-sheet-side;
+  }
+}
+@keyframes nmt-sheet-side {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+/* หัวเรื่องย้อมสีจากปก: ภาพเบลอจางๆ ใต้ผิวทึบบางส่วน (ตัวหนังสือยังอ่านชัด) */
+.nmt-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.nmt-hero > .nmt-wash {
+  position: absolute;
+  inset: -3rem;
+  z-index: -1;
+  background-position: center 30%;
+  background-size: cover;
+  filter: blur(40px) saturate(1.2);
+  opacity: 0.12;
+}
+
 body {
   margin: 0;
   min-height: 100dvh;
@@ -136,6 +189,7 @@ body {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     transition-duration: 0.01ms !important;
   }
 }

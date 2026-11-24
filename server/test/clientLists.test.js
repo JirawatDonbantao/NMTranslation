@@ -74,3 +74,22 @@ test('ประมาณคำขอของตอนที่เลือก (
   assert.equal(after.queued, 0);
   assert.equal((await call(`/series/${series.id}/queue/estimate`, { chapterIds: ['x'] })).status, 400);
 });
+
+test('คำแปลซ้ำ: ไม่นับต่างแค่ตัวพิมพ์/พหูพจน์/ชื่อที่ผูกเป็นคนเดียวกัน · บรรทัดวางที่จะทับของเดิม', async () => {
+  const { duplicateTargets, pastedExisting } = await load('glossaryList.js');
+  const e = (id, source, target, profile) => ({ id, source, target, profile });
+  const list = [e(1, 'noble', 'สูงส่ง'), e(2, 'Supreme', 'สูงส่ง '), e(3, 'Saint', 'นักบุญ'), e(4, 'Saints', 'นักบุญ'), e(5, 'Monster', 'อสูร'), e(6, 'monster', 'อสูร'), e(7, 'Cassia', 'แคสซี่', { aliases: [{ name: 'Cassie' }] }), e(8, 'Cassie', 'แคสซี่')];
+  const dups = duplicateTargets(list);
+  assert.deepEqual([...dups].map(([id, others]) => [id, others.map((o) => o.id)]), [[1, [2]], [2, [1]]]);
+  assert.deepEqual(pastedExisting('# noble = x\nnoble = ก | ศัพท์\nnew = ข\nnoble=ค\nSupreme', list).map((x) => x.id), [1]);
+});
+
+test('งานในห้องสมุด: แยกทีละงาน เรียงด่วนก่อน ลิงก์ไปจุดที่ต้องทำ · ไม่มีงาน = ว่าง', async () => {
+  const { libraryTasks } = await load('libraryTasks.js');
+  const s = (id, extra) => ({ id, name: `S${id}`, chapterCount: 5, doneCount: 5, failedCount: 0, trialCount: 0, ...extra });
+  assert.deepEqual(libraryTasks([s(1)]), []);
+  const tasks = libraryTasks([s(1, { chapterCount: 0, doneCount: 0 }), s(2, { doneCount: 1, failedCount: 1, queuedCount: 1, trialCount: 2, flagCount: 1 })]);
+  assert.deepEqual(tasks.map((t) => [t.series.id, t.rank]), [[2, 1], [2, 3], [2, 4], [2, 5], [2, 6], [1, 7]]);
+  assert.equal(tasks[4].title, 'ยังไม่แปล 2 ตอน');
+  assert.equal(tasks[2].href, '#/s/2/glossary?status=trial');
+});

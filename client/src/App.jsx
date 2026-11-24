@@ -55,7 +55,7 @@ function App() {
   else if (route.name === 'newSeries') page = <NewSeries />
   else if (route.name === 'addChapters') page = <AddChapters key={route.id} seriesId={route.id} />
   else if (route.name === 'glossary') page = <GlossaryPage key={`${route.id}/${route.query.get('status')}/${route.query.get('q')}`} seriesId={route.id} route={route} />
-  else if (route.name === 'characters') page = <Characters key={route.id} seriesId={route.id} />
+  else if (route.name === 'characters') page = <Characters key={`${route.id}/${route.query.get('q')}`} seriesId={route.id} initialQuery={route.query.get('q') ?? ''} />
   else if (route.name === 'translate') page = <TranslatePage />
   else if (route.name === 'desk') {
     // โต๊ะนักแปลใช้เต็มความกว้างจอ (3 คอลัมน์) ไม่จำกัด max-w เหมือนหน้าอื่น
@@ -71,14 +71,14 @@ function App() {
   else
     page = (
       <p className="py-16 text-center text-text-muted">
-        ไม่พบหน้านี้ · <a className="text-brand underline" href="#/">กลับห้องสมุด</a>
+        ไม่พบหน้านี้ · <a className="inline-flex min-h-11 items-center text-brand underline" href="#/">กลับห้องสมุด</a>
       </p>
     )
 
   return (
     <>
       <TopBar />
-      <main className="mx-auto max-w-5xl px-4 pt-4 pb-16">{page}</main>
+      <main className="mx-auto max-w-6xl px-4 pt-4 pb-20">{page}</main>
     </>
   )
 }

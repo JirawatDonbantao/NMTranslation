@@ -61,6 +61,12 @@ const call = async (method, path, body) => {
   return { status: r.status, data: text ? JSON.parse(text) : null };
 };
 
+// นับเฉพาะตอนที่แปลแล้ว (กันสปอยล์)
+function translateAll(seriesId) {
+  const chapterRepo = require('../src/db/chapterRepo');
+  for (const c of chapterRepo.listSources(seriesId)) chapterRepo.saveTranslation(c.id, 'แปลแล้ว', 'm');
+}
+
 test('A+B: ผูกชื่อเรียกอื่น → นับบทรวมทุกชื่อ · ชื่อซ้ำ/วนกลับถูกปฏิเสธ', async () => {
   const { data: series } = await call('POST', '/series', { name: 'Chars' });
   const add = (source, target, kind = 'character') => call('POST', `/series/${series.id}/glossary`, { source, target, kind }).then((r) => r.data);
@@ -70,6 +76,7 @@ test('A+B: ผูกชื่อเรียกอื่น → นับบท�
   await add('Rune', 'รูน', 'term');
   const items = ['Chapter 1: A\n\nSunless woke.', 'Chapter 2: B\n\nSunny ran. hero worship.', 'Chapter 3: C\n\nNobody.'].map((text) => ({ text }));
   await call('POST', `/series/${series.id}/chapters`, { items });
+  translateAll(series.id);
 
   let list = (await call('GET', `/series/${series.id}/characters`)).data;
   assert.equal(list.length, 3);
@@ -236,6 +243,7 @@ test('พูดถึงครั้งแรก ≠ ปรากฏตัวค
     'Chapter 3: C\n\n"Hi," said Rain.',
   ].map((text) => ({ text }));
   await call('POST', `/series/${series.id}/chapters`, { items });
+  translateAll(series.id);
   const get = async (s) => (await call('GET', `/series/${series.id}/characters`)).data.find((c) => c.source === s);
   let rain = await get('Rain');
   assert.deepEqual([rain.mention.number, rain.appearance.number, rain.chapterCount], [1, 3, 2]);
@@ -258,6 +266,7 @@ test('หาคู่ชื่อคนเดียวกัน: ยศ+ชื�
     { source: 'Auro of the Nine', target: 'ออโร' },
   ]);
   await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: A\n\nJet. Jet Master Jet. Hero… Auro of the Nine. Sunny and Nephis left. Sunny, Nephis.' }, { text: 'Chapter 2: B\n\nJet met Nephis. Hero ran.' }] });
+  translateAll(series.id);
   const entries = glossaryRepo.listEntries(series.id);
   const id = (s) => entries.find((e) => e.source === s).id;
   const name = (i) => entries.find((e) => e.id === i).source;
@@ -353,4 +362,22 @@ test('ตระกูล/สังกัด: ประเภทศัพท์�
   await call('PUT', `/glossary/${find('Changing Star').id}`, { profile: { groups: ['Academy'] } });
   const merged = await call('POST', `/glossary/${find('Nephis').id}/merge`, { otherId: find('Changing Star').id });
   assert.deepEqual(merged.data.profile.groups, ['Immortal Flame', 'Academy']);
+});
+
+test('กันสปอยล์: ตอนที่ยังไม่แปลไม่นับ · แปลเพิ่มแล้วนับเพิ่มทันที · ตัวอย่างประโยคของศัพท์มาจากบทที่แปลแล้วเท่านั้น', async () => {
+  const series = await seriesWith('NoSpoil', [{ source: 'Effie', target: 'เอฟฟี่' }, { source: 'Aspect', target: 'แอสเปกต์', kind: 'term' }, { source: 'Wolf', target: 'หมาป่า', kind: 'term' }]);
+  const items = ['Chapter 1: Aspect\n\nNothing here.', 'Chapter 2: B\n\nEffie ran. Her Aspects woke.', 'Chapter 3: C\n\nEffie died with the aspect.'].map((text) => ({ text }));
+  const { data } = await call('POST', `/series/${series.id}/chapters`, { items });
+  const id = (s) => glossaryRepo.listEntries(series.id).find((e) => e.source === s).id;
+  const effie = async () => (await call('GET', `/series/${series.id}/characters`)).data.find((c) => c.source === 'Effie');
+  const usage = async (s) => (await call('GET', `/glossary/${id(s)}/usage`)).data;
+  assert.deepEqual([(await effie()).chapterCount, (await effie()).mention, await usage('Aspect')], [0, null, { count: 0, translated: 0, first: null }]);
+  chapterRepo2.saveTranslation(data.added[0].id, 'ก', 'm');
+  assert.deepEqual([(await usage('Aspect')).count, (await usage('Aspect')).first.number], [1, 1], 'มีแค่ในชื่อตอนก็นับ');
+  chapterRepo2.saveTranslation(data.added[1].id, 'ข', 'm');
+  assert.deepEqual([(await effie()).chapterCount, (await effie()).mention.number], [1, 2]);
+  assert.deepEqual([(await usage('Aspect')).count, (await usage('Wolf')).count], [2, 0]);
+  assert.equal((await usage('Aspect')).translated, 2);
+  assert.ok(!JSON.stringify([await effie(), await usage('Aspect')]).includes('died'));
+  assert.equal((await call('GET', '/glossary/99999/usage')).status, 404);
 });

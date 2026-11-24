@@ -205,6 +205,8 @@ function findMissingTerms(translation, usedEntries) {
 module.exports = {
   KINDS,
   KIND_LABELS,
+  isCaseSensitive,
+  sourcePattern,
   matchEntries,
   appearsIn,
   buildGlossaryBlock,

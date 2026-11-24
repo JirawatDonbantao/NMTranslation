@@ -11,10 +11,10 @@ function TopBar() {
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg">
-      <div className="mx-auto flex h-14 max-w-5xl items-center gap-1.5 px-4 sm:gap-2">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-1.5 px-4 sm:gap-2">
         <a href="#/" className="mr-auto flex min-h-11 items-center gap-2 font-semibold" aria-label="NMT หน้าห้องสมุด">
           <BookOpen size={22} strokeWidth={1.75} className="text-brand" aria-hidden="true" />
-          <span className={`text-lg tracking-wide ${translator ? 'hidden min-[400px]:inline' : ''}`}>NMT</span>
+          <span className={`font-reading text-xl font-semibold ${translator ? 'hidden min-[400px]:inline' : ''}`}>NMT</span>
         </a>
 
         {translator && (

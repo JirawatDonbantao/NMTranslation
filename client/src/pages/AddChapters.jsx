@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, Check, Clock, FileText, Link2, Play, Save, Upload, X } from 'lucide-react'
+import { AlertTriangle, Check, Clock, FileText, Link2, Play, Save, Upload, X } from 'lucide-react'
 import { rightsLabel } from '../lib/rights'
 import { apiRequest } from '../api'
-import { Button, Notice, Spinner } from '../components/ui'
+import PageHead from '../components/PageHead'
+import { Button, LoadError, Notice, Spinner } from '../components/ui'
 import { CHAPTERS_PER_REQUEST, formatNumber, inputClass, requestsFor } from '../lib/styles'
 import { timeTH } from '../lib/quota'
 import { navigate } from '../lib/router'
@@ -62,7 +63,7 @@ function AddChapters({ seriesId }) {
   const runPreview = async (list) => {
     const run = ++previewRun.current
     setPreview(null)
-    if (!list.length) return
+    if (!list.length) return setBusy(false)
     setBusy(true)
     setError('')
     try {
@@ -75,6 +76,18 @@ function AddChapters({ seriesId }) {
     } finally {
       if (run === previewRun.current) setBusy(false)
     }
+  }
+
+  // วางข้อความแล้วหยุดพิมพ์ 0.7 วิ → แบ่งตอนให้ดูเอง
+  const pasteTimer = useRef(null)
+  useEffect(() => () => clearTimeout(pasteTimer.current), [])
+  const changePasted = (text) => {
+    setPasted(text)
+    setPreview(null)
+    previewRun.current++ // คำตอบของข้อความเก่าใช้ไม่ได้แล้ว
+    setBusy(false)
+    clearTimeout(pasteTimer.current)
+    if (text.trim()) pasteTimer.current = setTimeout(() => runPreview([{ text }]), 700)
   }
 
   const addFiles = async (fileList) => {
@@ -110,7 +123,7 @@ function AddChapters({ seriesId }) {
     }
   }
 
-  if (!series && !error) return <Spinner />
+  if (!series) return error ? <LoadError message={error} /> : <Spinner />
 
   const fresh = preview?.filter((c) => !c.duplicate) ?? []
   const duplicates = (preview?.length ?? 0) - fresh.length
@@ -119,10 +132,7 @@ function AddChapters({ seriesId }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <a href={`#/s/${seriesId}`} className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
-        <ArrowLeft size={18} aria-hidden="true" /> {series?.name ?? 'กลับ'}
-      </a>
-      <h1 className="text-xl font-semibold">เพิ่มตอน</h1>
+      <PageHead series={series} title="เพิ่มตอน" />
 
       <div role="tablist" className="flex gap-1 rounded-lg bg-surface-2 p-1">
         {[
@@ -136,8 +146,13 @@ function AddChapters({ seriesId }) {
             type="button"
             aria-selected={tab === key}
             onClick={() => {
+              clearTimeout(pasteTimer.current)
               setTab(key)
               setPreview(null)
+              // กลับมาแท็บที่ใส่ไว้แล้ว → แสดงผลแบ่งตอนของแท็บนั้น
+              if (key === 'files') runPreview(files)
+              else if (key === 'links') runPreview(fetchedItems)
+              else runPreview(pasted.trim() ? [{ text: pasted }] : [])
             }}
             className={`min-h-11 flex-1 cursor-pointer rounded-md text-sm ${tab === key ? 'bg-surface font-medium border border-control' : 'text-text-muted'}`}
           >
@@ -246,26 +261,19 @@ function AddChapters({ seriesId }) {
           <textarea
             className={`${inputClass} h-64 text-sm`}
             value={pasted}
-            onChange={(e) => {
-              setPasted(e.target.value)
-              setPreview(null)
-            }}
+            onChange={(e) => changePasted(e.target.value)}
             placeholder={'วางต้นฉบับภาษาอังกฤษ (วางหลายตอนต่อกันได้)\n\nChapter 1: ...\n...\n\nChapter 2: ...'}
           />
           <p className="text-sm text-text-muted">
-            มีหัว “Chapter 1”, “บท 2”, “ตอนที่ 3” หลายหัว ระบบจะแบ่งเป็นหลายตอนให้ · ก๊อปทั้งหน้าเว็บ (Ctrl+A) มาวางได้ ระบบตัดเมนู ปุ่มตอนก่อน/ถัดไป
-            และลิงก์ออกให้ (ดูผลในรายการก่อนบันทึก)
+            วางหลายตอนต่อกันได้ ระบบแบ่งให้ตามหัว “Chapter 1”, “บท 2” · ก๊อปทั้งหน้าเว็บ (Ctrl+A) มาวางได้ ระบบตัดเมนูและลิงก์ออก ดูผลก่อนบันทึกด้านล่าง
           </p>
-          <Button onClick={() => runPreview(items)} disabled={!items.length || busy}>
-            แบ่งตอนให้ดูก่อน
-          </Button>
         </div>
       )}
 
       {busy && !preview && <Spinner text="กำลังแบ่งตอน..." />}
       {error && <Notice type="error">{error}</Notice>}
-      {tab === 'files' && files.length > 0 && !preview && !busy && (
-        <Button onClick={() => runPreview(files)}>แบ่งตอนอีกครั้ง</Button>
+      {items.length > 0 && !preview && !busy && error && (
+        <Button onClick={() => runPreview(items)}>แบ่งตอนอีกครั้ง</Button>
       )}
 
       {preview && (

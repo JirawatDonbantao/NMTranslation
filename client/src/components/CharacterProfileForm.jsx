@@ -4,7 +4,7 @@ import { NAME_TYPES, WORLD_LABEL, groupLabels } from '../lib/characterProfile'
 
 // เฟส 3.8 A: ข้อมูลตัวละครแบบมีช่อง → AI ได้ "ตารางสรรพนาม" ใน prompt แทนโน้ตอิสระ
 // special เก็บเป็น [{ to, use }] · ในฟอร์มพิมพ์บรรทัดละคู่ "ผู้ฟัง = สรรพนาม"
-const field = 'min-h-11 w-full rounded border border-control bg-bg px-2 py-1.5 text-sm text-text focus:border-translator'
+const field = 'min-h-11 w-full rounded-md border border-control bg-bg px-3 py-1.5 text-base text-text focus:border-translator'
 
 const toLines = (special) => (special ?? []).map((s) => `${s.to} = ${s.use}`).join('\n')
 const fromLines = (text) =>
@@ -15,7 +15,8 @@ const fromLines = (text) =>
     .map(([to, ...rest]) => ({ to: to.trim(), use: rest.join(' ').trim() }))
 
 // entries = ศัพท์ทั้งเรื่อง (ใช้แนะนำชื่อเรียกอื่น)
-function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
+// onDirty = เริ่มแก้แล้ว (ให้หน้าที่ครอบถามก่อนปิด)
+function CharacterProfileForm({ entry, entries = [], onSave, onCancel, onDirty }) {
   const p = entry.profile ?? {}
   const [form, setForm] = useState({
     gender: p.gender ?? '',
@@ -52,7 +53,10 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
     })
     if (ok) save(true)
   }
-  const set = (patch) => setForm((f) => ({ ...f, ...patch }))
+  const set = (patch) => {
+    onDirty?.()
+    setForm((f) => ({ ...f, ...patch }))
+  }
 
   const save = async (clear = false) => {
     setBusy(true)
@@ -85,11 +89,11 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
   }
 
   return (
-    <div className="space-y-3 rounded-md border border-translator/40 bg-translator-soft p-3 text-sm">
+    <div className="space-y-4 text-sm">
       {dialog}
       <p className="font-medium">
-        ข้อมูลตัวละคร: {entry.target} ({entry.source})
-        <span className="ml-2 font-normal text-text-muted">AI ใช้ตารางสรรพนามนี้ทุกครั้งที่ตัวละครนี้อยู่ในบท · เห็นเฉพาะโหมดนักแปล</span>
+        {entry.target} ({entry.source})
+        <span className="block font-normal text-text-muted">AI ใช้ตารางสรรพนามนี้ทุกครั้งที่ตัวละครนี้อยู่ในบท · เห็นเฉพาะโหมดนักแปล</span>
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
