@@ -15,13 +15,13 @@ const SUNLESS = { source: 'Sunless', target: 'ซันเลส', kind: 'charac
 const HERO = { source: 'Hero', target: 'ฮีโร่', kind: 'character', note: '', profile: normalizeProfile({ world: 'ancient', self: 'ข้า', others: 'เจ้า' }) };
 
 test('A: บทมีแต่ชื่อเรียกอื่น → ตัวหลักเข้าตารางสรรพนาม แต่ไม่อยู่ในศัพท์บังคับและไม่ถูกเตือนว่าคำหาย', () => {
-  assert.deepEqual(SUNNY.profile.aliases, ['Sunless']);
+  assert.deepEqual(SUNNY.profile.aliases, [{ name: 'Sunless', type: '' }], 'ข้อมูลแบบเดิม (ข้อความล้วน) ยังอ่านได้');
   const found = matchEntries('Sunless smiled.', [SUNNY, SUNLESS]);
   assert.deepEqual(found.map((e) => [e.source, Boolean(e.viaAlias)]), [['Sunless', false], ['Sunny', true]]);
   const block = buildGlossaryBlock(found);
   assert.ok(block.includes('- Sunless → ซันเลส'));
   assert.ok(!block.includes('- Sunny → ซันนี่'));
-  assert.ok(block.includes('- ซันนี่ (Sunny, also called Sunless)'));
+  assert.ok(block.includes('- ซันนี่ (Sunny, same person as Sunless)'));
   assert.deepEqual(findMissingTerms('ซันเลสยิ้ม', found), []);
   assert.equal(matchEntries('Nobody.', [SUNNY, SUNLESS]).length, 0);
 });
@@ -174,4 +174,54 @@ test('F: หาศัพท์ในบทที่แปลเอง 1 คำ�
   reply = 'ขอโทษค่ะ';
   assert.equal((await find()).type, 'error');
   assert.equal(glossaryRepo.listEntries(series.id).length, 2);
+});
+
+// ---------- ชนิดชื่อ ----------
+test('ชนิดชื่อ: เข้า prompt พร้อมกฎห้ามสลับชื่อ · ชื่อเรียกอื่นไม่มีบรรทัดสรรพนามซ้ำ · ชนิดที่ไม่รู้จักถูกทิ้ง', () => {
+  const profile = normalizeProfile({ self: 'ฉัน', nameType: 'nick', aliases: [{ name: 'Sunless', type: 'real' }, { name: 'Lost from Light', type: 'true' }, { name: 'X', type: 'epithet' }] });
+  assert.deepEqual(profile.aliases.map((a) => a.type), ['real', 'true', '']);
+  const main = { source: 'Sunny', target: 'ซันนี่', kind: 'character', note: '', profile };
+  const alias = { source: 'Sunless', target: 'ซันเลส', kind: 'character', note: '', profile: normalizeProfile({ self: 'ผม' }) };
+  const block = buildGlossaryBlock(matchEntries('Sunless and Sunny', [main, alias]));
+  assert.ok(block.includes('(Sunny [nickname], same person as Sunless [real name], Lost from Light [True Name], X)'));
+  assert.ok(block.includes('never replace one name with another'));
+  assert.ok(!block.includes('calls self: ผม'), 'ไม่มีสรรพนามสองชุดของคนเดียวกัน');
+  assert.ok(!buildGlossaryBlock([HERO]).includes('SEVERAL NAMES'));
+});
+
+test('ยศ + ชื่อที่รู้จักแล้วไม่ถูกจดเป็นตัวละครใหม่ · ยศที่ไม่รู้จักยังจด', async () => {
+  const series = await seriesWith('Rank', [{ source: 'Jet', target: 'เจ็ท' }, { source: 'Master', target: 'ปรมาจารย์', kind: 'term' }]);
+  const termsRaw = JSON.stringify([
+    { source: 'Master Jet', target: 'ปรมาจารย์เจ็ท', kind: 'character' },
+    { source: 'Captain Jet', target: 'กัปตันเจ็ท', kind: 'character' },
+  ]);
+  const { newTerms } = collectTerms({ series, termsRaw, allEntries: glossaryRepo.listEntries(series.id), sourceText: 'Master Jet. Captain Jet.', translation: 'ปรมาจารย์เจ็ท กัปตันเจ็ท' });
+  assert.deepEqual(newTerms.map((e) => e.source), ['Captain Jet']);
+});
+
+test('AI เสนอว่าเป็นคนเดียวกัน: ต้องกดรับจึงผูก · ชื่อไม่อยู่ในบท/ผูกแล้ว ไม่เสนอ', async () => {
+  const series = await seriesWith('SameAs', [{ source: 'Nephis', target: 'เนฟิส' }, { source: 'Cassie', target: 'แคสซี่' }]);
+  const find = (source) => glossaryRepo.listEntries(series.id).find((e) => e.source === source);
+  const run = (items, sourceText, translation) => collectTerms({ series, termsRaw: JSON.stringify(items), allEntries: glossaryRepo.listEntries(series.id), sourceText, translation });
+  run([{ source: 'Changing Star', target: 'ดาราเปลี่ยนผัน', kind: 'character', profile: { sameAs: 'Nephis', nameType: 'true', self: 'ข้า' } }], 'Nephis is Changing Star.', 'เนฟิสคือดาราเปลี่ยนผัน');
+  assert.deepEqual(find('Changing Star').profile.suggested, { sameAs: 'Nephis', nameType: 'true' });
+  assert.equal(find('Nephis').profile, null, 'ยังไม่ผูกจนกว่าจะกดรับ');
+  run([{ source: 'Cassie', kind: 'character', profile: { sameAs: 'Nephis' } }], 'Cassie alone.', 'แคสซี่');
+  assert.equal(find('Cassie').profile, null, 'Nephis ไม่อยู่ในบท');
+
+  assert.equal((await call('POST', `/glossary/${find('Changing Star').id}/profile-suggestion/accept`)).status, 200);
+  assert.deepEqual(find('Nephis').profile.aliases, [{ name: 'Changing Star', type: 'true' }]);
+  assert.equal(find('Changing Star').profile, null);
+  run([{ source: 'Changing Star', kind: 'character', profile: { sameAs: 'Cassie' } }], 'Changing Star Cassie', 'x');
+  assert.equal(find('Changing Star').profile, null, 'ผูกกับเนฟิสแล้ว ไม่เสนอซ้ำ');
+
+  // เปลี่ยนชื่อหลักไปกลับ: ข้อมูลไม่หาย ชนิดชื่อสลับตาม
+  await call('PUT', `/glossary/${find('Nephis').id}`, { profile: { ...find('Nephis').profile, self: 'ฉัน', nameType: 'real' } });
+  const swapped = await call('POST', `/glossary/${find('Nephis').id}/make-main`, { name: 'changing star' });
+  assert.deepEqual([swapped.data.source, swapped.data.profile.self, swapped.data.profile.nameType], ['Changing Star', 'ฉัน', 'true']);
+  assert.deepEqual(swapped.data.profile.aliases, [{ name: 'Nephis', type: 'real' }]);
+  assert.equal(find('Nephis').profile, null);
+  const back = await call('POST', `/glossary/${find('Changing Star').id}/make-main`, { name: 'Nephis' });
+  assert.deepEqual([back.data.source, back.data.profile.nameType, back.data.profile.aliases], ['Nephis', 'real', [{ name: 'Changing Star', type: 'true' }]]);
+  assert.equal((await call('POST', `/glossary/${find('Nephis').id}/make-main`, { name: 'Cassie' })).status, 400);
 });

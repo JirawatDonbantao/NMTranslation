@@ -1,5 +1,5 @@
 // Logic ของ Glossary ที่ไม่ต้องแตะฐานข้อมูล (ทดสอบแบบ offline ได้)
-const { profilePromptLine } = require('./characterProfile');
+const { profilePromptLine, aliasNames } = require('./characterProfile');
 
 const KINDS = ['character', 'term', 'place', 'skill', 'item', 'other'];
 const KIND_LABELS = {
@@ -68,16 +68,14 @@ function matchEntries(text, entries) {
     .sort((a, b) => b.source.length - a.source.length);
   const direct = new Set(found);
   const viaAlias = entries
-    .filter((entry) => !direct.has(entry) && entry.kind === 'character' && entry.target && aliasesOf(entry).some((a) => sourcePattern(a, true).test(text)))
+    .filter((entry) => !direct.has(entry) && entry.kind === 'character' && entry.target && aliasNames(entry).some((a) => sourcePattern(a, true).test(text)))
     .map((entry) => ({ ...entry, viaAlias: true }));
   return [...found, ...viaAlias];
 }
 
-const aliasesOf = (entry) => entry.profile?.aliases ?? [];
-
 // ตัวละครนี้ (ชื่อหลักหรือชื่อเรียกอื่น) อยู่ในข้อความไหม · includes ก่อน regex เพราะเร็วกว่ามากเมื่อเรื่องยาวหลายพันตอน
 function appearsIn(text, entry) {
-  return [entry.source, ...aliasesOf(entry)].some((name) => text.includes(name) && sourcePattern(name, true).test(text));
+  return [entry.source, ...aliasNames(entry)].some((name) => text.includes(name) && sourcePattern(name, true).test(text));
 }
 
 // สร้างบล็อกข้อความต่อท้าย systemInstruction
@@ -112,12 +110,22 @@ function buildGlossaryBlock(entries, styleNote = '', genres = []) {
   }
   if (entries.length) {
     // เฟส 3.8 A: ตารางสรรพนามของตัวละครที่อยู่ในบทนี้ (ไม่มีข้อมูลตัวละคร = ไม่ใส่บล็อกนี้ → prompt เดิมทุกตัวอักษร)
-    const voices = entries.filter((e) => e.kind === 'character').map(profilePromptLine).filter(Boolean);
+    // ชื่อที่ผูกเป็นชื่อเรียกอื่นแล้วใช้บรรทัดของตัวหลัก (ไม่งั้นสรรพนามสองชุดขัดกัน)
+    const owned = new Set(entries.flatMap(aliasNames).map((n) => n.toLowerCase()));
+    const people = entries.filter((e) => e.kind === 'character' && !owned.has(e.source.toLowerCase()));
+    const voices = people.map(profilePromptLine).filter(Boolean);
     if (voices.length) {
       parts.push(
         'CHARACTER VOICE TABLE (mandatory). Use exactly these Thai pronouns for each character in dialogue and inner thoughts; ' +
           'a specific listener rule ("to X") wins over "calls others". Narration still refers to them by name or เขา/เธอ.\n' +
           voices.join('\n')
+      );
+    }
+    // เฟส 3.10: คนเดียวมีหลายชื่อ → ต้นฉบับเขียนชื่อไหนแปลชื่อนั้น (สลับชื่อ = เผยความลับ)
+    if (people.some((e) => aliasNames(e).length)) {
+      parts.push(
+        'SEVERAL NAMES, ONE PERSON. Names marked "same person as" above belong to one character. At every spot, use the Thai of exactly the name the source uses there; ' +
+          'never replace one name with another (a nickname with a real name, or any name with a True Name), and never add a name or explain the link, because some names are secret in the story.'
       );
     }
   }

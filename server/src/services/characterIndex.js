@@ -3,13 +3,14 @@
 const chapterRepo = require('../db/chapterRepo');
 const glossaryRepo = require('../db/glossaryRepo');
 const { appearsIn } = require('./glossary');
+const { aliasNames } = require('./characterProfile');
 
 const cache = new Map(); // seriesId → { key, stats }
 
 function characterStats(seriesId) {
   const characters = glossaryRepo.listEntries(seriesId).filter((e) => e.kind === 'character');
   const hashes = chapterRepo.listHashes(seriesId);
-  const key = JSON.stringify([hashes.length, hashes.at(-1) ?? '', chapterRepo.listNumbers(seriesId).length, characters.map((e) => [e.id, e.source, e.profile?.aliases ?? []])]);
+  const key = JSON.stringify([hashes.length, hashes.at(-1) ?? '', chapterRepo.listNumbers(seriesId).length, characters.map((e) => [e.id, e.source, aliasNames(e)])]);
   const saved = cache.get(seriesId);
   if (saved?.key === key) return saved.stats;
 
@@ -31,7 +32,7 @@ function listCharacters(seriesId) {
   const entries = glossaryRepo.listEntries(seriesId);
   const stats = characterStats(seriesId);
   const owner = new Map();
-  for (const e of entries) for (const a of e.profile?.aliases ?? []) owner.set(a.toLowerCase(), e.id);
+  for (const e of entries) for (const a of aliasNames(e)) owner.set(a.toLowerCase(), e.id);
   return entries
     .filter((e) => e.kind === 'character')
     .map((e) => ({ ...e, ...stats.get(e.id), aliasOf: owner.get(e.source.toLowerCase()) ?? null }));

@@ -228,6 +228,9 @@ function setProfile(id, profile) {
   return getEntry(id);
 }
 
+// ตั้งข้อมูลตัวละครสองตัวพร้อมกัน (สลับชื่อหลัก / ผูกชื่อ) สำเร็จทั้งคู่หรือไม่เปลี่ยนเลย
+const setProfiles = db.transaction((pairs) => pairs.map(([id, profile]) => setProfile(id, profile)));
+
 // ชั้นที่ 3: ลบ = ปฏิเสธ ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก
 const deleteAndReject = db.transaction((entry) => {
   db.prepare('DELETE FROM glossary_entries WHERE id = ?').run(entry.id);
@@ -262,5 +265,6 @@ module.exports = {
   listRejected,
   updateEntry,
   setProfile,
+  setProfiles,
   deleteEntry,
 };

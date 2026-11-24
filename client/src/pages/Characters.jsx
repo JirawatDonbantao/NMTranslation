@@ -1,13 +1,13 @@
 // เฟส 3.10 B: ตัวละครของเรื่อง (โหมดนักแปลเท่านั้น กันสปอยล์) — ข้อมูลชุดเดียวกับคลังศัพท์ แก้ที่ไหนก็ได้ ไม่ขัดกัน
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, BookA, Check, Link2, Pencil, Plus, Unlink } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, BookA, Check, Link2, Pencil, Plus, Star, Unlink } from 'lucide-react'
 import { apiRequest } from '../api'
 import CharacterProfileForm from '../components/CharacterProfileForm'
 import ProfileSuggestion from '../components/ProfileSuggestion'
 import SeriesNav from '../components/SeriesNav'
 import { Button, Chip, Notice, Spinner } from '../components/ui'
 import { glossaryStatus } from '../glossaryKinds'
-import { GENDER_LABEL, WORLD_LABEL, aliasOwners, hasPronouns, likelyAliases } from '../lib/characterProfile'
+import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, aliasOwners, guessType, hasPronouns, likelyAliases, sameThaiName } from '../lib/characterProfile'
 import { paginate } from '../lib/glossaryList'
 import { navigate, readPath } from '../lib/router'
 import { inputClass } from '../lib/styles'
@@ -19,6 +19,7 @@ const FILTERS = [
   ['suggested', 'ระบบเสนอ', (c) => Boolean(c.profile?.suggested)],
   ['empty', 'ยังไม่มีสรรพนาม', (c) => !hasPronouns(c.profile)],
   ['trial', 'ชื่อรอตรวจ', (c) => glossaryStatus(c).key === 'trial'],
+  ['same', 'ชื่อไทยซ้ำ', (c) => c.sameThai.length > 0],
 ]
 
 function Characters({ seriesId }) {
@@ -57,7 +58,7 @@ function Characters({ seriesId }) {
 
   // ชื่อเรียกอื่นไม่มีการ์ดของตัวเอง (อยู่ในการ์ดตัวหลัก) · ตัวที่เจอบ่อยขึ้นก่อน
   const mains = useMemo(
-    () => (characters ?? []).filter((c) => c.aliasOf === null).sort((a, b) => b.chapterCount - a.chapterCount || a.source.localeCompare(b.source)),
+    () => (characters ?? []).filter((c) => c.aliasOf === null).map((c) => ({ ...c, sameThai: sameThaiName(c, characters) })).sort((a, b) => b.chapterCount - a.chapterCount || a.source.localeCompare(b.source)),
     [characters]
   )
   const byAlias = useMemo(() => new Map((characters ?? []).map((c) => [c.source.toLowerCase(), c])), [characters])
@@ -88,7 +89,7 @@ function Characters({ seriesId }) {
   const q = query.trim().toLowerCase()
   const matches = (c) =>
     !q ||
-    [c.source, c.target, c.note, c.profile?.role, ...(c.profile?.aliases ?? []).flatMap((a) => [a, byAlias.get(a.toLowerCase())?.target])].some((t) =>
+    [c.source, c.target, c.note, c.profile?.role, ...(c.profile?.aliases ?? []).flatMap((a) => [a.name, byAlias.get(a.name.toLowerCase())?.target])].some((t) =>
       t?.toLowerCase().includes(q)
     )
   const found = mains.filter((c) => test(c) && matches(c))
@@ -180,8 +181,9 @@ function Characters({ seriesId }) {
                     byAlias={byAlias}
                     onEdit={() => setEditingId(c.id)}
                     onConfirm={() => run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: {} }), 'ยืนยันชื่อแล้ว')}
-                    onLink={(other) => setAliases(c, [...(c.profile?.aliases ?? []), other.source], `ผูก ${other.target} กับ ${c.target} แล้ว`)}
-                    onUnlink={(alias) => setAliases(c, c.profile.aliases.filter((a) => a !== alias), `แยก ${alias} ออกแล้ว`)}
+                    onLink={(other) => setAliases(c, [...(c.profile?.aliases ?? []), { name: other.source, type: guessType(c, other.source) }], `ผูก ${other.target} กับ ${c.target} แล้ว`)}
+                    onUnlink={(alias) => setAliases(c, c.profile.aliases.filter((a) => a !== alias), `แยก ${alias.name} ออกแล้ว`)}
+                    onMakeMain={(alias) => run(() => apiRequest(`/glossary/${c.id}/make-main`, { method: 'POST', body: { name: alias.name } }), `ใช้ ${alias.name} เป็นชื่อหลักแล้ว`)}
                     onChanged={load}
                     onError={fail}
                   />
@@ -207,7 +209,7 @@ function Characters({ seriesId }) {
   )
 }
 
-function Card({ c, characters, byAlias, onEdit, onConfirm, onLink, onUnlink, onChanged, onError }) {
+function Card({ c, characters, byAlias, onEdit, onConfirm, onLink, onUnlink, onMakeMain, onChanged, onError }) {
   const p = c.profile ?? {}
   const status = glossaryStatus(c)
   const likely = likelyAliases(c, characters)
@@ -218,7 +220,10 @@ function Card({ c, characters, byAlias, onEdit, onConfirm, onLink, onUnlink, onC
       <header className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold break-words">{c.target}</h2>
-          <p className="text-sm break-words text-text-muted">{c.source}</p>
+          <p className="text-sm break-words text-text-muted">
+            {c.source}
+            {p.nameType && ` · ${NAME_TYPE_LABEL[p.nameType]}`}
+          </p>
         </div>
         {status.key === 'trial' && <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${status.className}`}>{status.label}</span>}
       </header>
@@ -255,16 +260,34 @@ function Card({ c, characters, byAlias, onEdit, onConfirm, onLink, onUnlink, onC
       )}
 
       {p.aliases?.length > 0 && (
-        <ul className="flex flex-wrap gap-2 text-sm" aria-label="ชื่อเรียกอื่น">
+        <ul className="divide-y divide-border rounded-md border border-border text-sm" aria-label="ชื่ออื่นของคนนี้">
           {p.aliases.map((a) => (
-            <li key={a} className="inline-flex items-center rounded-full border border-border pl-3">
-              {byAlias.get(a.toLowerCase())?.target ?? ''} {a}
-              <button type="button" aria-label={`แยก ${a} ออก`} title="แยกออก" onClick={() => onUnlink(a)} className="inline-flex size-11 cursor-pointer items-center justify-center text-text-muted hover:text-text sm:size-9">
+            <li key={a.name} className="flex items-center gap-1 pl-3">
+              <span className="min-w-0 flex-1 py-1 break-words">
+                {byAlias.get(a.name.toLowerCase())?.target ?? <em className="text-text-muted">ยังไม่มีคำแปล</em>} <span className="text-text-muted">{a.name}</span>
+                {a.type && <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-xs whitespace-nowrap">{NAME_TYPE_LABEL[a.type]}</span>}
+              </span>
+              <button
+                type="button"
+                aria-label={`ใช้ ${a.name} เป็นชื่อหลัก`}
+                title="ใช้เป็นชื่อหลัก"
+                onClick={() => onMakeMain(a)}
+                className="inline-flex size-11 cursor-pointer items-center justify-center text-text-muted hover:text-text sm:size-9"
+              >
+                <Star size={14} aria-hidden="true" />
+              </button>
+              <button type="button" aria-label={`แยก ${a.name} ออก`} title="แยกออก" onClick={() => onUnlink(a)} className="inline-flex size-11 cursor-pointer items-center justify-center text-text-muted hover:text-text sm:size-9">
                 <Unlink size={14} aria-hidden="true" />
               </button>
             </li>
           ))}
         </ul>
+      )}
+      {c.sameThai.length > 0 && (
+        <p className="flex items-start gap-1 rounded-md bg-accent-soft p-2 text-sm">
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>ชื่อไทยซ้ำกับ {c.sameThai.join(', ')} · ถ้าคนเดียวกันให้ผูก ถ้าคนละคนควรเปลี่ยนคำแปล</span>
+        </p>
       )}
       {!linked && likely.length > 0 && (
         <div className="space-y-2 text-sm">

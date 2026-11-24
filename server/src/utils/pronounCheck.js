@@ -4,6 +4,7 @@
 //   หรือย่อหน้านี้มีแต่คำพูด และย่อหน้าก่อนเป็นคำบรรยายที่จบด้วยกริยาพูดของตัวละครเดียว ("ฮีโร่ตะโกน") · ไม่แน่ใจ = ไม่เตือน
 // กู/มึง: ถ้าไม่มีตัวละครในตารางของบทนี้ที่ใช้คำนี้ = เตือนแม้ไม่รู้ว่าใครพูด
 const { splitParagraphs } = require('./paragraphs');
+const { aliasNames } = require('../services/characterProfile');
 
 // คำที่คนโลกนั้นไม่พูด (เว้นแต่ตารางของตัวละครอนุญาต) · ตัดคำด้วย Intl.Segmenter ไม่งั้น "ข้าง" จะถูกนับเป็น "ข้า"
 const FOREIGN = {
@@ -32,11 +33,12 @@ function allowedWords(profile) {
 // ตัวละครที่ตรวจได้: มีโลก · names = คำแปลชื่อ + คำแปลของชื่อเรียกอื่น
 function checkable(entries) {
   const targetOf = new Map(entries.map((e) => [e.source.toLowerCase(), e.target]));
+  const owned = new Set(entries.flatMap(aliasNames).map((n) => n.toLowerCase()));
   return entries
-    .filter((e) => e.kind === 'character' && FOREIGN[e.profile?.world])
+    .filter((e) => e.kind === 'character' && FOREIGN[e.profile?.world] && !owned.has(e.source.toLowerCase()))
     .map((e) => ({
       entry: e,
-      names: [e.target, ...(e.profile.aliases ?? []).map((a) => targetOf.get(a.toLowerCase())).filter(Boolean)],
+      names: [e.target, ...aliasNames(e).map((a) => targetOf.get(a.toLowerCase())).filter(Boolean)],
       allowed: allowedWords(e.profile),
     }));
 }

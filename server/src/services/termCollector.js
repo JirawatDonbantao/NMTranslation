@@ -2,7 +2,7 @@
 // ข้อมูลตัวละครที่ AI เสนอเก็บใน profile.suggested (ยังไม่เข้า prompt) จนกว่าผู้ใช้กดใช้ · ไม่แตะช่องที่ผู้ใช้กรอกไว้แล้ว
 const glossaryRepo = require('../db/glossaryRepo');
 const { parseTermsJson, validateNewTerms } = require('./termExtraction');
-const { normalizeSuggestion, serializeProfile, normalizeProfile, missingFields } = require('./characterProfile');
+const { normalizeSuggestion, serializeProfile, normalizeProfile, missingFields, aliasNames } = require('./characterProfile');
 
 // สรรพนามที่ AI บอกต้องมีอยู่จริงในคำแปล (กัน AI แต่งขึ้นมา) · "นาย/แก" ตรวจทีละคำ
 function keepUsed(value, translation) {
@@ -12,14 +12,32 @@ function keepUsed(value, translation) {
     .join('/');
 }
 
+// "ชื่อนี้คือคนเดียวกับ…" ใช้ได้เมื่อ: ตัวนั้นเป็นตัวละครที่รู้จัก ชื่อทั้งสองอยู่ในต้นฉบับบทนี้ และชื่อนี้ยังไม่ผูกกับใคร/ไม่มีชื่อเรียกอื่นของตัวเอง
+// คืนชื่อตัวหลัก (ถ้า AI ชี้ไปที่ชื่อเรียกอื่น → ตัวหลักของมัน) หรือ ''
+function resolveSameAs(source, target, entries, sourceText) {
+  const want = (target ?? '').toLowerCase();
+  if (!want || want === source.toLowerCase()) return '';
+  const characters = entries.filter((e) => e.kind === 'character');
+  const ownerOf = (name) => characters.find((e) => aliasNames(e).some((a) => a.toLowerCase() === name));
+  const own = characters.find((e) => e.source.toLowerCase() === source.toLowerCase());
+  if (ownerOf(source.toLowerCase()) || (own && aliasNames(own).length)) return '';
+  const named = characters.find((e) => e.source.toLowerCase() === want);
+  const main = ownerOf(want) ?? named;
+  if (!main || main.source.toLowerCase() === source.toLowerCase()) return '';
+  const inText = (name) => sourceText.toLowerCase().includes(name.toLowerCase());
+  return inText(source) && inText(target) ? main.source : '';
+}
+
 // ค่าที่ AI เสนอ → เฉพาะช่องที่ตรวจแล้วและตัวละครยังไม่มี · ไม่เหลืออะไร = null
-function usableSuggestion(raw, translation, current) {
+function usableSuggestion(raw, translation, current, { source, entries, sourceText }) {
   const clean = normalizeSuggestion(raw);
   if (!clean) return null;
   if (translation) {
     clean.self = keepUsed(clean.self ?? '', translation);
     clean.others = keepUsed(clean.others ?? '', translation);
   }
+  const sameAs = resolveSameAs(source, clean.sameAs, entries, sourceText);
+  if (sameAs) return normalizeSuggestion({ sameAs, nameType: clean.nameType }); // ผูกชื่อ: ข้อมูลอื่นใช้ของตัวหลัก
   const empty = new Set(missingFields(current));
   return normalizeSuggestion(Object.fromEntries(Object.entries(clean).filter(([key]) => empty.has(key))));
 }
@@ -30,6 +48,7 @@ function collectTerms({ series, termsRaw, sourceText, translation, allEntries, r
   const items = parseTermsJson(termsRaw);
   const rejectedSources = glossaryRepo.listRejected(series.id);
   const bySource = new Map(allEntries.map((e) => [e.source.toLowerCase(), e]));
+  const owned = new Set(allEntries.flatMap(aliasNames).map((n) => n.toLowerCase()));
   const proposals = new Map();
   for (const item of items) {
     const source = typeof item?.source === 'string' ? item.source.trim().toLowerCase() : '';
@@ -42,8 +61,9 @@ function collectTerms({ series, termsRaw, sourceText, translation, allEntries, r
     existingSources: allEntries.map((e) => e.source),
     rejectedSources,
     requireTarget,
+    knownEntries: allEntries,
   }).map((term) => {
-    const suggested = term.kind === 'character' ? usableSuggestion(proposals.get(term.source.toLowerCase()), translation, null) : null;
+    const suggested = term.kind === 'character' ? usableSuggestion(proposals.get(term.source.toLowerCase()), translation, null, { source: term.source, entries: allEntries, sourceText }) : null;
     return { ...term, profile: serializeProfile(normalizeProfile({ suggested })) };
   });
   const newTerms = glossaryRepo.addAutoEntries(series.id, candidates);
@@ -51,11 +71,11 @@ function collectTerms({ series, termsRaw, sourceText, translation, allEntries, r
   let suggestedCount = 0;
   for (const [source, raw] of proposals) {
     const entry = bySource.get(source);
-    if (entry?.kind !== 'character' || entry.profile?.noSuggest || entry.profile?.suggested) continue;
+    if (entry?.kind !== 'character' || owned.has(source) || entry.profile?.noSuggest || entry.profile?.suggested) continue;
     // ผู้ใช้อาจแก้ระหว่างรอ AI → อ่านล่าสุดก่อนเขียน
     const latest = glossaryRepo.getEntry(entry.id);
     if (!latest || latest.profile?.noSuggest || latest.profile?.suggested) continue;
-    const suggested = usableSuggestion(raw, translation, latest.profile);
+    const suggested = usableSuggestion(raw, translation, latest.profile, { source: latest.source, entries: allEntries, sourceText });
     if (!suggested) continue;
     glossaryRepo.setProfile(entry.id, normalizeProfile({ ...latest.profile, suggested }));
     suggestedCount += 1;

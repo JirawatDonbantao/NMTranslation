@@ -30,7 +30,7 @@ function ProfileSuggestion({ entry, onChanged, onError }) {
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button size="sm" variant="translator" icon={Check} disabled={busy} onClick={() => answer(true)}>
-          ใช้ (เติมช่องว่าง)
+          {suggested.sameAs ? 'ใช่ ผูกเป็นคนเดียวกัน' : 'ใช้ (เติมช่องว่าง)'}
         </Button>
         <Button size="sm" icon={X} disabled={busy} onClick={() => answer(false)}>
           ทิ้ง ไม่เสนอตัวนี้อีก

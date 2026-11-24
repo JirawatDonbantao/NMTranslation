@@ -1,7 +1,7 @@
 const express = require('express');
 const { MODELS } = require('../config/models');
 const { isRights } = require('../config/rights');
-const { normalizeProfile, serializeProfile, applySuggestion } = require('../services/characterProfile');
+const { normalizeProfile, serializeProfile, applySuggestion, aliasNames } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
 const { listCharacters } = require('../services/characterIndex');
 const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
@@ -215,12 +215,12 @@ router.post('/series/:id/glossary/import', (req, res) => {
 
 // เฟส 3.10 A: ชื่อเรียกอื่นหนึ่งชื่อเป็นของตัวละครได้คนเดียว และผูกเป็นวงไม่ได้ (A เป็นชื่ออื่นของ B และ B เป็นชื่ออื่นของ A)
 function checkAliases(entry, profile) {
-  const aliases = (Array.isArray(profile?.aliases) ? profile.aliases : []).filter((a) => typeof a === 'string').map((a) => a.trim().toLowerCase());
+  const aliases = (normalizeProfile(profile)?.aliases ?? []).map((a) => a.name.toLowerCase());
   if (!aliases.length) return null;
   if (aliases.includes(entry.source.toLowerCase())) return 'ชื่อเรียกอื่นซ้ำกับชื่อหลักของตัวละครนี้';
   for (const other of repo.listEntries(entry.seriesId)) {
     if (other.id === entry.id) continue;
-    const theirs = (other.profile?.aliases ?? []).map((a) => a.toLowerCase());
+    const theirs = aliasNames(other).map((a) => a.toLowerCase());
     const taken = aliases.find((a) => theirs.includes(a));
     if (taken) return `“${taken}” เป็นชื่อเรียกอื่นของ ${other.target} อยู่แล้ว`;
     if (theirs.includes(entry.source.toLowerCase())) return `${entry.target} เป็นชื่อเรียกอื่นของ ${other.target} อยู่ จึงมีชื่อเรียกอื่นของตัวเองไม่ได้`;
@@ -248,13 +248,43 @@ router.put('/glossary/:entryId', (req, res) => {
 router.post('/glossary/:entryId/profile-suggestion/accept', (req, res) => {
   const entry = repo.getEntry(toId(req.params.entryId));
   if (!entry?.profile?.suggested) return res.status(404).json({ error: 'ไม่มีข้อเสนอของตัวละครนี้' });
-  return res.json(repo.setProfile(entry.id, applySuggestion(entry.profile)));
+  const { sameAs, nameType } = entry.profile.suggested;
+  if (!sameAs) return res.json(repo.setProfile(entry.id, applySuggestion(entry.profile)));
+  // ผูกเป็นชื่อเรียกอื่นของตัวหลัก (ตรวจซ้ำ เพราะข้อมูลอาจเปลี่ยนหลัง AI เสนอ)
+  const main = repo.listEntries(entry.seriesId).find((e) => e.kind === 'character' && e.source.toLowerCase() === sameAs.toLowerCase());
+  if (!main) return res.status(409).json({ error: `ไม่พบตัวละคร “${sameAs}” แล้ว` });
+  const profile = { ...main.profile, aliases: [...(main.profile?.aliases ?? []), { name: entry.source, type: nameType }] };
+  const aliasError = checkAliases(main, profile);
+  if (aliasError) return res.status(409).json({ error: aliasError });
+  const [updated] = repo.setProfiles([
+    [entry.id, normalizeProfile({ ...entry.profile, suggested: null })],
+    [main.id, normalizeProfile(profile)],
+  ]);
+  return res.json(updated);
 });
 
 router.delete('/glossary/:entryId/profile-suggestion', (req, res) => {
   const entry = repo.getEntry(toId(req.params.entryId));
   if (!entry?.profile?.suggested) return res.status(404).json({ error: 'ไม่มีข้อเสนอของตัวละครนี้' });
   return res.json(repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, suggested: null, noSuggest: true })));
+});
+
+// เฟส 3.10: เปลี่ยนชื่อหลักของตัวละคร body: { name } = ชื่อเรียกอื่นที่จะเป็นชื่อหลักแทน (ต้องอยู่ในคลังศัพท์)
+// ข้อมูลตัวละครย้ายไปที่ชื่อใหม่ ชื่อเดิมกลายเป็นชื่อเรียกอื่น · คำแปลของแต่ละชื่อไม่เปลี่ยน
+router.post('/glossary/:entryId/make-main', (req, res) => {
+  const entry = repo.getEntry(toId(req.params.entryId));
+  if (!entry) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
+  const name = cleanText(req.body?.name).toLowerCase();
+  const alias = (entry.profile?.aliases ?? []).find((a) => a.name.toLowerCase() === name);
+  if (!alias) return res.status(400).json({ error: 'ชื่อนี้ไม่ได้ผูกกับตัวละครนี้' });
+  const next = repo.listEntries(entry.seriesId).find((e) => e.kind === 'character' && e.source.toLowerCase() === name);
+  if (!next) return res.status(400).json({ error: `“${alias.name}” ยังไม่มีคำแปลในคลังศัพท์ เพิ่มก่อนจึงใช้เป็นชื่อหลักได้` });
+  const aliases = [{ name: entry.source, type: entry.profile.nameType ?? '' }, ...entry.profile.aliases.filter((a) => a !== alias)];
+  const [, updated] = repo.setProfiles([
+    [entry.id, null],
+    [next.id, normalizeProfile({ ...entry.profile, aliases, nameType: alias.type })],
+  ]);
+  return res.json(updated);
 });
 
 router.delete('/glossary/:entryId', (req, res) => {

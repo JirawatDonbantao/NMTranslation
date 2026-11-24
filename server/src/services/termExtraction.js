@@ -1,6 +1,7 @@
 // Glossary อัตโนมัติ: Gemini ส่งคำแปลมาก่อน แล้วต่อท้ายด้วยเส้นแบ่ง + รายการศัพท์ใหม่ (JSON) ในคำตอบเดียวกัน
 // ไฟล์นี้ (1) แยกคำแปลออกจากรายการศัพท์ระหว่าง stream (2) ตรวจศัพท์ก่อนบันทึก
 const { KINDS, singularize } = require('./glossary');
+const { aliasNames } = require('./characterProfile');
 
 const TERMS_MARKER = '<<<NMT_TERMS>>>';
 const MAX_NEW_TERMS = 15;
@@ -14,6 +15,7 @@ const TERMS_INSTRUCTION = [
   'Each element: {"source": "exact spelling as in the source text", "target": "the exact Thai you used in your translation",',
   '"kind": "character" | "place" | "skill" | "item" | "term", "note": "Thai note; for characters: gender, role, and how they speak"}.',
   'For characters only, also add "profile": {"gender": "male" | "female", "world": "modern" | "ancient" (the world the character comes from), "role": "short Thai role", "self": "Thai pronoun the character uses for self", "others": "Thai pronouns used for others, separated by /"}. Fill a field only if this chapter clearly shows it, and give only pronouns you actually wrote in the translation; omit the rest.',
+  'If this chapter itself makes it explicit that a name belongs to a character already in the glossary (nickname, real name, or True Name), also put "sameAs": "that character\'s source name" and "nameType": "real" | "nick" | "true" in the profile; never use knowledge from outside this chapter, and do not list a known rank plus a known name (e.g. Master Jet) as a new character.',
   'If there is nothing new, output []. The translation itself must not mention this list.',
 ].join(' ');
 
@@ -179,8 +181,16 @@ function splitHeading(sourceText) {
   return { heading: lines[firstIndex], body: lines.slice(firstIndex + 1).join('\n') };
 }
 
+// เฟส 3.10: "ยศ + ชื่อ" ที่รู้จักทั้งคู่แล้ว (Master + Jet) ไม่ต้องจดเป็นตัวละครใหม่
+function isRankedName(source, entries) {
+  const lower = source.toLowerCase();
+  const names = entries.filter((e) => e.kind === 'character').flatMap((e) => [e.source, ...aliasNames(e)]).map((n) => n.toLowerCase());
+  const ranks = new Set(entries.filter((e) => e.kind !== 'character').map((e) => e.source.toLowerCase()));
+  return names.some((name) => lower.endsWith(` ${name}`) && ranks.has(lower.slice(0, -name.length - 1).trim()));
+}
+
 // rejectedSources = คำที่ผู้ใช้เคยลบทิ้ง (ไม่จดซ้ำอีก)
-function validateNewTerms(candidates, { sourceText, translation, existingSources = [], rejectedSources = [], requireTarget = true }) {
+function validateNewTerms(candidates, { sourceText, translation, existingSources = [], rejectedSources = [], requireTarget = true, knownEntries = [] }) {
   const seen = new Set([...existingSources, ...rejectedSources].map((s) => s.toLowerCase()));
   const { body } = splitHeading(sourceText);
   const result = [];
@@ -196,6 +206,7 @@ function validateNewTerms(candidates, { sourceText, translation, existingSources
     if (!source || !target || source.length > 60 || target.length > 60) continue;
     if (seen.has(source.toLowerCase())) continue;
 
+    if (kind === 'character' && isRankedName(source, knownEntries)) continue;
     const latin = /^[A-Za-z]/.test(source);
     if (latin && !/[A-Z]/.test(source)) continue;
     // ต้องเจอในเนื้อเรื่อง ไม่ใช่แค่ในชื่อตอน

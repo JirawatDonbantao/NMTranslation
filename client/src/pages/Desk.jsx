@@ -20,7 +20,7 @@ import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
-import { GENDER_LABEL, WORLD_LABEL, chapterCharacters, hasPronouns } from '../lib/characterProfile'
+import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, chapterCharacters, hasPronouns } from '../lib/characterProfile'
 import { trialCount } from '../lib/glossaryList'
 import { flagLabel } from '../lib/flags'
 import { navigate, readPath } from '../lib/router'
@@ -676,7 +676,7 @@ function Desk({ seriesId, route }) {
                 {cast.map((c) => (
                   <li key={c.id} id={`cast-${c.id}`} className={`rounded-md border p-2 ${openCharacter === c.id ? 'border-translator bg-translator-soft' : 'border-border'}`}>
                     <p className="font-medium">
-                      {c.target} <span className="font-normal text-text-muted">{[c.source, ...(c.profile?.aliases ?? [])].join(' / ')}</span>
+                      {c.target} <span className="font-normal text-text-muted">{[{ name: c.source, type: c.profile?.nameType }, ...(c.profile?.aliases ?? [])].map((a) => (a.type ? `${a.name} (${NAME_TYPE_LABEL[a.type]})` : a.name)).join(' / ')}</span>
                     </p>
                     {hasPronouns(c.profile) ? (
                       <p>

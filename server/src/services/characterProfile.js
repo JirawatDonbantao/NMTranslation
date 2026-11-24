@@ -8,12 +8,16 @@ const WORLD_PROMPT = {
 };
 const GENDER_PROMPT = { male: 'male', female: 'female' };
 const MAX_SPECIAL = 8;
-const MAX_ALIASES = 8;
+const MAX_ALIASES = 12;
+// ชนิดชื่อ ('' = ไม่ระบุ) · real ชื่อจริง · nick ชื่อเล่น · true ชื่อจริงที่มนต์มอบให้ (True Name) · rank ยศ+ชื่อ
+const NAME_TYPES = ['real', 'nick', 'true', 'rank'];
+const NAME_TYPE_PROMPT = { real: 'real name', nick: 'nickname', true: 'True Name', rank: 'rank + name' };
+const nameType = (value) => (NAME_TYPES.includes(value) ? value : '');
 
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 // รับค่าจากหน้าเว็บ/JSON → object ที่สะอาด หรือ null ถ้าไม่มีอะไรเลย
-// { gender, world, role, self, others, special: [{ to, use }], firstChapter, aliases: [ชื่อต้นฉบับอื่นของคนเดียวกัน] }
+// { gender, world, role, self, others, special: [{ to, use }], firstChapter, nameType: ชนิดของชื่อหลัก, aliases: [{ name: ชื่อต้นฉบับอื่นของคนเดียวกัน, type }] }
 function normalizeProfile(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const profile = {
@@ -31,13 +35,15 @@ function normalizeProfile(input) {
   // เฟส 3.10 A: ชื่อเรียกอื่น (Sunless = Sunny) เก็บในช่องเดิม ไม่เพิ่มคอลัมน์ · ไม่มี = ไม่มีคีย์นี้ (ข้อมูลเดิมหน้าตาเหมือนเดิม)
   const aliases = normalizeAliases(input.aliases);
   if (aliases.length) profile.aliases = aliases;
+  const mainType = nameType(input.nameType);
+  if (mainType) profile.nameType = mainType;
   // เฟส 3.10 E: ข้อเสนอจาก AI รอผู้ใช้กดใช้/ทิ้ง (ไม่เข้า prompt) · noSuggest = ผู้ใช้ทิ้งแล้ว ไม่ต้องเสนออีก
   const suggested = normalizeSuggestion(input.suggested);
   if (suggested) profile.suggested = suggested;
   if (input.noSuggest === true) profile.noSuggest = true;
   const empty =
     !profile.gender && !profile.world && !profile.role && !profile.self && !profile.others && !profile.special.length && profile.firstChapter === null &&
-    !aliases.length && !suggested && !profile.noSuggest;
+    !aliases.length && !mainType && !suggested && !profile.noSuggest;
   return empty ? null : profile;
 }
 
@@ -52,7 +58,10 @@ function normalizeSuggestion(input) {
     role: text(input.role, 80),
     self: text(input.self, 40),
     others: text(input.others, 60),
+    sameAs: text(input.sameAs, 60), // ชื่อนี้เป็นของตัวละครไหน (ชื่อต้นฉบับ)
+    nameType: nameType(input.nameType),
   };
+  if (!out.sameAs) delete out.nameType;
   const filled = Object.entries(out).filter(([, value]) => value);
   return filled.length ? Object.fromEntries(filled) : null;
 }
@@ -71,8 +80,9 @@ function applySuggestion(profile) {
 // ตัวละครในบทที่ยังไม่มีสรรพนาม (และยังไม่มีข้อเสนอค้าง/ผู้ใช้ไม่ได้ปิด) → ขอให้ AI เสนอ · จำกัดไม่ให้ prompt ยาว
 const MAX_WANTED = 8;
 function wantedProfiles(entries) {
+  const owned = new Set(entries.flatMap(aliasNames).map((n) => n.toLowerCase())); // ชื่อเรียกอื่นใช้ข้อมูลของตัวหลัก
   return entries
-    .filter((e) => e.kind === 'character' && !e.viaAlias && !e.profile?.self && !e.profile?.others && !e.profile?.suggested && !e.profile?.noSuggest)
+    .filter((e) => e.kind === 'character' && !e.viaAlias && !owned.has(e.source.toLowerCase()) && !e.profile?.self && !e.profile?.others && !e.profile?.suggested && !e.profile?.noSuggest)
     .map((e) => e.source)
     .slice(0, MAX_WANTED);
 }
@@ -80,8 +90,8 @@ function wantedProfiles(entries) {
 function normalizeAliases(input) {
   const seen = new Set();
   return (Array.isArray(input) ? input : [])
-    .map((a) => text(a, 60))
-    .filter((a) => a && !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()))
+    .map((a) => (typeof a === 'string' ? { name: text(a, 60), type: '' } : { name: text(a?.name, 60), type: nameType(a?.type) }))
+    .filter((a) => a.name && !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()))
     .slice(0, MAX_ALIASES);
 }
 
@@ -107,8 +117,11 @@ function profilePromptLine(entry) {
     ...p.special.map((s) => `to ${s.to}: ${s.use}`),
   ].filter(Boolean);
   if (!facts.length && !speech.length) return null;
-  const also = p.aliases?.length ? `, also called ${p.aliases.join(', ')}` : '';
-  return `- ${entry.target} (${entry.source}${also}): ${[...facts, ...speech].join(' · ')}`;
+  const withType = (name, type) => (type ? `${name} [${NAME_TYPE_PROMPT[type]}]` : name);
+  const also = p.aliases?.length ? `, same person as ${p.aliases.map((a) => withType(a.name, a.type)).join(', ')}` : '';
+  return `- ${entry.target} (${withType(entry.source, p.nameType)}${also}): ${[...facts, ...speech].join(' · ')}`;
 }
 
-module.exports = { GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };
+const aliasNames = (entry) => (entry.profile?.aliases ?? []).map((a) => a.name);
+
+module.exports = { aliasNames, GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };

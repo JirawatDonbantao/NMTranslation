@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { WORLD_LABEL } from '../lib/characterProfile'
+import { useConfirm } from '../lib/useConfirm'
+import { NAME_TYPES, WORLD_LABEL } from '../lib/characterProfile'
 
 // เฟส 3.8 A: ข้อมูลตัวละครแบบมีช่อง → AI ได้ "ตารางสรรพนาม" ใน prompt แทนโน้ตอิสระ
 // special เก็บเป็น [{ to, use }] · ในฟอร์มพิมพ์บรรทัดละคู่ "ผู้ฟัง = สรรพนาม"
@@ -24,10 +25,28 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
     others: p.others ?? '',
     special: toLines(p.special),
     firstChapter: p.firstChapter ?? '',
-    aliases: (p.aliases ?? []).join(', '),
+    nameType: p.nameType ?? '',
+    aliases: p.aliases ?? [],
   })
+  const setAlias = (i, patch) => set({ aliases: form.aliases.map((a, k) => (k === i ? { ...a, ...patch } : a)) })
+  const listId = `names-${entry.id}`
   const names = entries.filter((e) => e.kind === 'character' && e.id !== entry.id)
   const [busy, setBusy] = useState(false)
+  const [dialog, confirm] = useConfirm()
+  const remove = async () => {
+    const ok = await confirm({
+      title: `ลบข้อมูลตัวละครของ ${entry.target}?`,
+      lines: [
+        'เพศ โลก บทบาท และสรรพนามหายถาวร กู้คืนไม่ได้',
+        p.aliases?.length && `ชื่อที่ผูกไว้ (${p.aliases.map((a) => a.name).join(', ')}) จะแยกเป็นคนละคน`,
+        'ชื่อและคำแปลในคลังศัพท์ยังอยู่ · ไม่ใช้คำขอ',
+      ],
+      confirmLabel: 'ลบข้อมูลตัวละคร',
+      cancelLabel: 'เก็บไว้',
+      tone: 'danger',
+    })
+    if (ok) save(true)
+  }
   const set = (patch) => setForm((f) => ({ ...f, ...patch }))
 
   const save = async (clear = false) => {
@@ -47,7 +66,8 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
                 others: form.others,
                 special: fromLines(form.special),
                 firstChapter: Number.isInteger(firstChapter) ? firstChapter : null,
-                aliases: form.aliases.split(',').map((a) => a.trim()).filter(Boolean),
+                nameType: form.nameType,
+                aliases: form.aliases.filter((a) => a.name.trim()),
                 noSuggest: p.noSuggest, // ผู้ใช้เคยทิ้งข้อเสนอแล้ว ไม่ต้องเสนออีก
               },
             }
@@ -59,6 +79,7 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
 
   return (
     <div className="space-y-3 rounded-md border border-translator/40 bg-translator-soft p-3 text-sm">
+      {dialog}
       <p className="font-medium">
         ข้อมูลตัวละคร: {entry.target} ({entry.source})
         <span className="ml-2 font-normal text-text-muted">AI ใช้ตารางสรรพนามนี้ทุกครั้งที่ตัวละครนี้อยู่ในบท · เห็นเฉพาะโหมดนักแปล</span>
@@ -103,10 +124,39 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
           />
         </label>
       </div>
-      <label className="block">
-        <span className="mb-1 block text-text-muted">ชื่อเรียกอื่นของคนเดียวกัน (ชื่อในต้นฉบับ คั่นด้วย ,) · บทที่มีแต่ชื่อนี้จะได้สรรพนามชุดเดียวกัน</span>
-        <input className={field} value={form.aliases} placeholder={names[0] ? `เช่น ${names[0].source}` : 'เช่น Sunless, Lost from Light'} onChange={(e) => set({ aliases: e.target.value })} />
-      </label>
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-text-muted">ชื่อของคนนี้ (ชื่อในต้นฉบับ) · ทุกชื่อใช้สรรพนามชุดเดียวกัน ต้นฉบับเขียนชื่อไหน AI แปลชื่อนั้น</legend>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 flex-1 font-medium">{entry.source} (ชื่อหลัก)</span>
+          <TypeSelect label={`ชนิดของ ${entry.source}`} value={form.nameType} onChange={(nameType) => set({ nameType })} />
+        </div>
+        {form.aliases.map((a, i) => (
+          <div key={i} className="flex flex-wrap items-center gap-2">
+            <input
+              className={`${field} min-w-40 flex-1`}
+              list={listId}
+              value={a.name}
+              aria-label={`ชื่อเรียกอื่น ${i + 1}`}
+              placeholder="เช่น Sunless"
+              onChange={(e) => setAlias(i, { name: e.target.value })}
+            />
+            <TypeSelect label={`ชนิดของ ${a.name || `ชื่อที่ ${i + 1}`}`} value={a.type ?? ''} onChange={(type) => setAlias(i, { type })} />
+            <button type="button" className="min-h-11 cursor-pointer rounded px-3 text-danger hover:bg-surface-2" onClick={() => set({ aliases: form.aliases.filter((_, k) => k !== i) })}>
+              เอาออก
+            </button>
+          </div>
+        ))}
+        <datalist id={listId}>
+          {names.map((e) => (
+            <option key={e.id} value={e.source}>
+              {e.target}
+            </option>
+          ))}
+        </datalist>
+        <button type="button" className="min-h-11 cursor-pointer rounded-md border border-control bg-bg px-3 hover:bg-surface-2" onClick={() => set({ aliases: [...form.aliases, { name: '', type: '' }] })}>
+          + เพิ่มชื่อ
+        </button>
+      </fieldset>
       <label className="block">
         <span className="mb-1 block text-text-muted">พูดกับบางคนต่างออกไป (บรรทัดละคู่ “ผู้ฟัง = สรรพนาม”)</span>
         <textarea
@@ -129,12 +179,25 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
           ยกเลิก
         </button>
         {entry.profile && (
-          <button type="button" disabled={busy} onClick={() => save(true)} className="ml-auto min-h-11 cursor-pointer rounded-md px-3 py-1.5 text-danger hover:bg-surface-2">
+          <button type="button" disabled={busy} onClick={remove} className="ml-auto min-h-11 cursor-pointer rounded-md px-3 py-1.5 text-danger hover:bg-surface-2">
             ลบข้อมูลตัวละคร
           </button>
         )}
       </div>
     </div>
+  )
+}
+
+function TypeSelect({ label, value, onChange }) {
+  return (
+    <select aria-label={label} className={`${field} max-w-44`} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">ไม่ระบุชนิด</option>
+      {NAME_TYPES.map(([key, text]) => (
+        <option key={key} value={key}>
+          {text}
+        </option>
+      ))}
+    </select>
   )
 }
 

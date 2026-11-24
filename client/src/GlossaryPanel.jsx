@@ -127,6 +127,7 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries, page = f
       lines: [
         'ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก และไม่บังคับใช้คำแปลนี้ในตอนที่แปลหลังจากนี้',
         'คำแปลในตอนที่แปลไปแล้วไม่เปลี่ยน',
+        entry.profile?.aliases?.length ? `ชื่อที่ผูกไว้ (${entry.profile.aliases.map((a) => a.name).join(', ')}) จะแยกเป็นคนละคน` : null,
         entry.profile ? 'โน้ตและข้อมูลตัวละครของคำนี้หายถาวร' : entry.note || entry.avoid ? 'โน้ต/คำห้ามใช้ของคำนี้หายถาวร' : null,
         'กู้คืนไม่ได้ แต่เพิ่มคำนี้เองใหม่ได้ · ไม่ใช้คำขอ',
       ],
