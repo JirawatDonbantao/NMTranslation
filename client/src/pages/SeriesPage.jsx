@@ -95,7 +95,12 @@ function SeriesPage({ seriesId, mode, route }) {
       } catch {
         // ถามโควตาไม่ได้ก็ยังให้เริ่มได้
       }
-      const requests = queue.status?.estimate.untranslatedRequests ?? ids.length
+      let requests = ids.length
+      try {
+        requests = (await apiRequest(`/series/${seriesId}/queue/estimate`, { method: 'POST', body: { chapterIds: ids } })).requests
+      } catch {
+        // ประมาณไม่ได้ → บอกแบบมากสุด (ตอนละ 1 คำขอ)
+      }
       const ok = await confirm({
         title: `แปล ${ids.length} ตอนผ่านคิว?`,
         lines: [

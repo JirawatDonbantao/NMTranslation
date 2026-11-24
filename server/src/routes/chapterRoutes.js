@@ -570,6 +570,24 @@ router.post('/series/:id/queue', (req, res) => {
   return res.json({ added, ...queueWorker.status(id) });
 });
 
+// เฟส 3.9 C: ประมาณจำนวนคำขอของตอนที่เลือก (ไม่เข้าคิว ไม่เรียก Gemini) → { eligible: [id], skipped, requests }
+// ตอนที่แปลเองไม่นับเป็น eligible (ต้องสั่งรวมทีละตอน)
+router.post('/series/:id/queue/estimate', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  const ids = req.body?.chapterIds;
+  if (!Array.isArray(ids) || !ids.every((v) => Number.isInteger(v) && v > 0)) {
+    return res.status(400).json({ error: 'chapterIds ต้องเป็นรายการเลขตอน' });
+  }
+  const wanted = new Set(ids);
+  const picked = chapterRepo.listUntranslated(id).filter((c) => wanted.has(c.id));
+  return res.json({
+    eligible: picked.map((c) => c.id),
+    skipped: wanted.size - picked.length,
+    requests: queueWorker.estimateRequests(picked.map((c) => c.sourceLength)),
+  });
+});
+
 router.delete('/series/:id/queue', (req, res) => {
   const id = toId(req.params.id);
   if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
