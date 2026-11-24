@@ -10,7 +10,7 @@ function ChapterItem({ chapter, active }) {
   ) : chapter.status === 'failed' || chapter.error ? (
     <AlertTriangle size={14} className="text-danger" aria-hidden="true" />
   ) : chapter.hasTranslation ? (
-    <CheckCircle2 size={14} className="text-brand" aria-hidden="true" />
+    <CheckCircle2 size={14} className="text-success" aria-hidden="true" />
   ) : (
     <Circle size={14} className="text-text-muted" aria-hidden="true" />
   )

@@ -44,7 +44,7 @@ export function IconButton({ label, icon: Icon, className = '', ...props }) {
 
 // ปกนิยาย (สัดส่วน 3:4): รูปที่ผู้ใช้ใส่ ถ้าไม่มีใช้สีพื้นเรียบ + อักษรย่อ 2 ตัว
 // src = ภาพตัวอย่างในฟอร์ม (ก่อนบันทึก) · className กำหนดความกว้างและขนาดตัวอักษร
-const COVER_COLORS = ['#135E46', '#563BA8', '#8A6410', '#A32E24', '#1F5FAD', '#52514C']
+const COVER_COLORS = ['#1565B0', '#0E6377', '#31526D', '#4A4FA0', '#8A6410', '#A0412F']
 function initialsOf(name) {
   const words = (name ?? '').trim().split(/\s+/).filter(Boolean)
   if (words.length >= 2 && /^[A-Za-z]/.test(words[0])) return (words[0][0] + words[1][0]).toUpperCase()
@@ -90,7 +90,7 @@ export function ChapterStatus({ chapter, mode }) {
     return <Status icon={AlertTriangle} className="text-text" text={`แปลค้าง ${chapter.partialCount} ย่อหน้า`} />
   }
   if (chapter.status === 'failed') return <Status icon={AlertTriangle} className="text-danger" text="แปลไม่สำเร็จ" />
-  if (chapter.hasTranslation) return <Status icon={CheckCircle2} className="text-brand" text="แปลแล้ว" />
+  if (chapter.hasTranslation) return <Status icon={CheckCircle2} className="text-success" text="แปลแล้ว" />
   return <Status icon={Circle} className="text-text-muted" text="ยังไม่แปล" />
 }
 
@@ -106,7 +106,7 @@ function Status({ icon: Icon, text, className, spin }) {
 export function Notice({ type = 'info', children, onClose }) {
   const styles = {
     info: 'border-info/30 bg-info-soft text-text',
-    ok: 'border-brand/40 bg-brand-soft text-text',
+    ok: 'border-success/40 bg-success-soft text-text',
     warn: 'border-accent/60 bg-accent-soft text-text',
     error: 'border-danger/40 bg-danger-soft text-text',
   }

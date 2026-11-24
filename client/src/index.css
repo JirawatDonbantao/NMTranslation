@@ -14,12 +14,14 @@
   --color-text: var(--nmt-text);
   --color-text-muted: var(--nmt-text-muted);
 
-  --color-brand: var(--nmt-green);
-  --color-brand-soft: var(--nmt-green-soft);
-  --color-translator: var(--nmt-purple);
-  --color-translator-soft: var(--nmt-purple-soft);
-  --color-info: var(--nmt-blue);
-  --color-info-soft: var(--nmt-blue-soft);
+  --color-brand: var(--nmt-primary);
+  --color-brand-soft: var(--nmt-primary-soft);
+  --color-translator: var(--nmt-primary);
+  --color-translator-soft: var(--nmt-primary-soft);
+  --color-info: var(--nmt-primary);
+  --color-info-soft: var(--nmt-primary-soft);
+  --color-success: var(--nmt-success);
+  --color-success-soft: var(--nmt-success-soft);
   --color-accent: var(--nmt-yellow);
   --color-accent-soft: var(--nmt-yellow-soft);
   --color-on-accent: #111110;
@@ -34,57 +36,55 @@
   --shadow-lg: var(--nmt-shadow);
 }
 
-/* โทนสี 2c: ฐานจากไฟล์ที่วัฒน์ให้ (เขียว/ม่วงเข้มขึ้น ดูหรูขึ้น) + น้ำเงิน 1 สีสำหรับ "ข้อมูลระบบ"
-   หลัก: 60-30-10 (พื้นกลาง ~60 · ผิว/ขอบ ~30 · สีเน้น ~10) · สีละหนึ่งหน้าที่ (เขียว=นักอ่าน/สำเร็จ,
-   ม่วง=นักแปล/แก้ไข, น้ำเงิน=สถานะระบบ โควตา คิว กำลังแปล, เหลือง=เตือน, แดง=ลบ/ผิดพลาด)
-   ไม่ใช้ดำสนิท/ขาวสนิทคู่กัน · ตัวหนังสือทุกคู่ ≥ 4.5:1 (ตรวจแล้วทั้ง 3 ธีม) */
+/* สี (24 พ.ย. 2026): ฟ้าสีเดียวเป็นสีหลักทั้งเว็บ ให้เข้ากับโลโก้ · เขียว = สำเร็จ · เหลือง = เตือน · แดง = ลบ/ผิดพลาด
+   ตัวหนังสือ ≥ 4.5:1 ขอบปุ่ม/ช่องกรอก ≥ 3:1 ทุกธีม · translator/info ชี้ไปสีหลักเดียวกัน (ชื่อเดิมยังใช้ได้) */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --nmt-bg: #F9F9F6;
+  --nmt-bg: #F5F8FC;
   --nmt-surface: #FFFFFF;
-  --nmt-surface-2: #F1F0EC;
-  --nmt-border: #E4E2DB;
-  --nmt-control: #8A887F;
-  --nmt-text: #1A1A18;
-  --nmt-text-muted: #52514C;
-  --nmt-green: #135E46;
-  --nmt-green-soft: #E2F1EC;
-  --nmt-purple: #563BA8;
-  --nmt-purple-soft: #ECE7FA;
-  --nmt-blue: #1F5FAD;
-  --nmt-blue-soft: #E4EDF9;
+  --nmt-surface-2: #E9F0F8;
+  --nmt-border: #D6E1EE;
+  --nmt-control: #74869B;
+  --nmt-text: #142033;
+  --nmt-text-muted: #48586E;
+  --nmt-primary: #1565B0;
+  --nmt-primary-soft: #E0EDFA;
+  --nmt-success: #11643F;
+  --nmt-success-soft: #DFF2E8;
   --nmt-yellow: #E5B217;
   --nmt-yellow-soft: #FDF3CE;
   --nmt-red: #A32E24;
   --nmt-red-soft: #FAE4E1;
-  --nmt-shadow: 0 1px 2px rgb(20 20 18 / 0.05), 0 4px 16px rgb(20 20 18 / 0.06);
+  --nmt-logo: #31526D;
+  --nmt-logo-2: #5F8496;
+  --nmt-shadow: 0 1px 2px rgb(20 32 51 / 0.06), 0 4px 16px rgb(20 32 51 / 0.08);
 }
 
-/* มืด: พื้นเทาเข้ม #141416 (ไม่ดำสนิท ลดแสงฟุ้งรอบตัวหนังสือ) · สีเน้นเป็นโทนพาสเทลอ่อนลง */
+/* กลางคืน: พื้นน้ำเงินเข้ม ไม่ดำสนิท */
 [data-theme="dark"] {
   color-scheme: dark;
-  --nmt-bg: #141416;
-  --nmt-surface: #1C1C1F;
-  --nmt-surface-2: #252529;
-  --nmt-border: #313136;
-  --nmt-control: #73737B;
-  --nmt-text: #ECEBE6;
-  --nmt-text-muted: #A3A29C;
-  --nmt-green: #4CC396;
-  --nmt-green-soft: #133327;
-  --nmt-purple: #A994F0;
-  --nmt-purple-soft: #251E3D;
-  --nmt-blue: #7DB0F2;
-  --nmt-blue-soft: #15253B;
+  --nmt-bg: #0F151D;
+  --nmt-surface: #161E29;
+  --nmt-surface-2: #1F2A38;
+  --nmt-border: #2C3A4B;
+  --nmt-control: #6A7D94;
+  --nmt-text: #E9EEF5;
+  --nmt-text-muted: #9BABBF;
+  --nmt-primary: #6BB5F5;
+  --nmt-primary-soft: #122F4A;
+  --nmt-success: #55C593;
+  --nmt-success-soft: #12332A;
   --nmt-yellow: #ECC846;
-  --nmt-yellow-soft: #332B12;
+  --nmt-yellow-soft: #352D12;
   --nmt-red: #EC948B;
-  --nmt-red-soft: #381B18;
-  --nmt-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.35);
+  --nmt-red-soft: #3A1B1A;
+  --nmt-logo: #FFFFFF;
+  --nmt-logo-2: #9BB9CC;
+  --nmt-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.4);
 }
 
-/* ธีมที่ 3 "กระดาษ" — ใช้เฉพาะในห้องอ่าน */
+/* กระดาษ — ใช้เฉพาะในห้องอ่าน พื้นคงเดิม */
 [data-theme="paper"] {
   color-scheme: light;
   --nmt-bg: #F5EFE2;
@@ -94,16 +94,16 @@
   --nmt-control: #857660;
   --nmt-text: #2B2118;
   --nmt-text-muted: #5C4D3C;
-  --nmt-green: #135E46;
-  --nmt-green-soft: #DCEADF;
-  --nmt-purple: #563BA8;
-  --nmt-purple-soft: #E4DDF2;
-  --nmt-blue: #1F5FAD;
-  --nmt-blue-soft: #DCE5EE;
+  --nmt-primary: #14568F;
+  --nmt-primary-soft: #D8E2EA;
+  --nmt-success: #135E46;
+  --nmt-success-soft: #DCEADF;
   --nmt-yellow: #E5B217;
   --nmt-yellow-soft: #F6E6AE;
   --nmt-red: #A32E24;
   --nmt-red-soft: #F0D5CE;
+  --nmt-logo: #31526D;
+  --nmt-logo-2: #5F8496;
   --nmt-shadow: 0 1px 2px rgb(43 33 24 / 0.06), 0 4px 16px rgb(43 33 24 / 0.08);
 }
 

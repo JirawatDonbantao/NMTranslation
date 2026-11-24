@@ -241,7 +241,7 @@ function AddChapters({ seriesId }) {
                   {linkResults.map((r) => (
                     <li key={r.url} className={`flex items-start gap-2 rounded-md px-2 py-1 ${r.text ? 'bg-surface-2' : 'bg-danger-soft'}`}>
                       {r.text ? (
-                        <Check size={16} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
+                        <Check size={16} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
                       ) : (
                         <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
                       )}

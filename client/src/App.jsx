@@ -28,6 +28,9 @@ function App() {
   const theme = inReader ? reader.theme : appTheme
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    // แถบบนของมือถือสีเดียวกับพื้นเว็บ
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--nmt-bg').trim()
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg)
   }, [theme])
 
   // เปลี่ยนหน้า → เลื่อนขึ้นบนสุด (ห้องอ่านจัดการตำแหน่งเอง)

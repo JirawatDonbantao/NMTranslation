@@ -795,7 +795,7 @@ function SaveStatus({ busy, saved }) {
         </>
       ) : saved?.at ? (
         <>
-          <CheckCircle2 size={13} className="text-brand" aria-hidden="true" /> บันทึกแล้ว {saved.at}
+          <CheckCircle2 size={13} className="text-success" aria-hidden="true" /> บันทึกแล้ว {saved.at}
         </>
       ) : (
         'ยังไม่มีการแก้ในรอบนี้'

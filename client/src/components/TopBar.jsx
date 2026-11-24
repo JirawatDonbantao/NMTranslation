@@ -1,5 +1,6 @@
 import { BookOpen, Languages, Moon, Sun, Zap } from 'lucide-react'
 import QuotaBadge from '../QuotaBadge'
+import Logo from './Logo'
 import { IconButton } from './ui'
 import { useAppTheme, useMode } from '../lib/prefs'
 
@@ -13,8 +14,8 @@ function TopBar() {
     <header className="sticky top-0 z-20 border-b border-border bg-bg">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-1.5 px-4 sm:gap-2">
         <a href="#/" className="mr-auto flex min-h-11 items-center gap-2 font-semibold" aria-label="NMT หน้าห้องสมุด">
-          <BookOpen size={22} strokeWidth={1.75} className="text-brand" aria-hidden="true" />
-          <span className={`font-reading text-xl font-semibold ${translator ? 'hidden min-[400px]:inline' : ''}`}>NMT</span>
+          <Logo className="size-8" />
+          <span className={`text-xl font-semibold tracking-wider text-(--nmt-logo) ${translator ? 'hidden min-[400px]:inline' : ''}`}>NMT</span>
         </a>
 
         {translator && (
@@ -61,7 +62,6 @@ function TopBar() {
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
         />
       </div>
-      {translator && <div className="h-0.5 bg-translator" aria-hidden="true" />}
     </header>
   )
 }

@@ -34,7 +34,7 @@ function QuotaBadge() {
 
   if (!quota) return null
   const ratio = quota.limitQuality ? quota.remainingQuality / quota.limitQuality : 0
-  const tone = ratio > 0.3 ? 'text-brand' : ratio > 0 ? 'text-text' : 'text-danger'
+  const tone = ratio > 0.3 ? 'text-text' : ratio > 0 ? 'text-text' : 'text-danger'
 
   return (
     <div className="relative text-sm" ref={boxRef}>
