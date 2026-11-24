@@ -136,7 +136,7 @@ export function Chip({ selected, onClick, children, tone = 'brand' }) {
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={`min-h-11 sm:min-h-9 cursor-pointer rounded-full border px-3 text-sm ${selected ? on : 'border-control bg-surface text-text-muted hover:bg-surface-2'}`}
+      className={`min-h-11 shrink-0 sm:min-h-9 cursor-pointer rounded-full border px-3 text-sm ${selected ? on : 'border-control bg-surface text-text-muted hover:bg-surface-2'}`}
     >
       {children}
     </button>
