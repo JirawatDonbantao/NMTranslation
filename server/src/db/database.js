@@ -131,6 +131,8 @@ if (!seriesColumns.includes('cover_type')) db.exec('ALTER TABLE series ADD COLUM
 if (!seriesColumns.includes('cover_updated_at')) db.exec('ALTER TABLE series ADD COLUMN cover_updated_at INTEGER');
 // โน้ตสไตล์ที่ระบบเสนอ (เฟส 3): ขอจาก AI ครั้งเดียวตอนแปลบทแรกของเรื่องที่ยังไม่มีโน้ต · style_suggested = ขอไปแล้ว ไม่ขอซ้ำ
 if (!seriesColumns.includes('style_suggestion')) db.exec('ALTER TABLE series ADD COLUMN style_suggestion TEXT');
+// กฎสรรพนามของเรื่อง (3.11) JSON · '' = AI เลือกเอง
+if (!seriesColumns.includes('pronoun_rule')) db.exec("ALTER TABLE series ADD COLUMN pronoun_rule TEXT NOT NULL DEFAULT ''");
 if (!seriesColumns.includes('style_suggested')) {
   db.exec('ALTER TABLE series ADD COLUMN style_suggested INTEGER NOT NULL DEFAULT 0');
 }

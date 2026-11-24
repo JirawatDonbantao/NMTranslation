@@ -91,4 +91,4 @@ function collectTerms({ series, termsRaw, sourceText, translation, allEntries, r
   return { newTerms, suggested: suggestedCount };
 }
 
-module.exports = { collectTerms };
+module.exports = { collectTerms, keepUsed };

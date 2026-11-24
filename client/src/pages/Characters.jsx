@@ -1,9 +1,10 @@
 // เฟส 3.10 B: ตัวละครของเรื่อง (โหมดนักแปลเท่านั้น กันสปอยล์) — ข้อมูลชุดเดียวกับคลังศัพท์ แก้ที่ไหนก็ได้ ไม่ขัดกัน
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BookA, Check, ImagePlus, Link2, Pencil, Plus, Search, SearchX, Star, Trash2, Unlink, Users } from 'lucide-react'
+import { AlertTriangle, BookA, Check, ImagePlus, Link2, Pencil, Plus, Search, SearchX, Sparkles, Star, Trash2, Unlink, Users } from 'lucide-react'
 import { apiRequest } from '../api'
 import { MergeDialog, MergeSuggestions } from '../components/MergeCharacters'
 import Avatar from '../components/Avatar'
+import CharacterSurvey from '../components/CharacterSurvey'
 import CharacterProfileForm from '../components/CharacterProfileForm'
 import ProfileSuggestion from '../components/ProfileSuggestion'
 import GroupsView from '../components/GroupsView'
@@ -20,6 +21,7 @@ import { inputClass } from '../lib/styles'
 import { checkImageFile, loadImage } from '../lib/cover'
 import { saveImage } from '../lib/characterImage'
 import { useTermDrafts } from '../lib/useTermDrafts'
+import { ruleIsBlank, ruleLabel, ruleWords } from '../lib/pronounRule'
 import { useConfirm } from '../lib/useConfirm'
 import { useToast } from '../lib/useToast'
 
@@ -39,6 +41,7 @@ function Characters({ seriesId, route }) {
   const view = route.query.get('view') === 'groups' ? 'groups' : 'people'
   const focusGroup = route.query.get('focus')
   const drafts = useTermDrafts(seriesId) // ฟอร์มที่แก้ค้าง key = profile:<id>
+  const [survey, setSurvey] = useState(null) // 'pick' | 'review'
   const [cropping, setCropping] = useState(null) // { entry, image } กำลังจัดรูป
   const [series, setSeries] = useState(null)
   const [characters, setCharacters] = useState(null)
@@ -122,6 +125,7 @@ function Characters({ seriesId, route }) {
     run(() => apiRequest(`/glossary/${main.id}/merge`, { method: 'POST', body: { otherId: other.id, type } }), `รวม ${other.target} เข้ากับ ${main.target} แล้ว`)
   const refuse = (main, other) => run(() => apiRequest(`/glossary/${main.id}/not-same`, { method: 'POST', body: { otherId: other.id } }), 'ไม่เสนอคู่นี้อีก')
 
+  const waiting = mains.filter((c) => c.profile?.suggested).length
   const opened = mains.find((c) => c.id === openId) ?? null
   const latest = series.latestTranslated
   const openCard = (id) => {
@@ -178,9 +182,14 @@ function Characters({ seriesId, route }) {
     <div className="space-y-4">
       {dialog}
       <PageHead series={series} title="ตัวละคร">
+        {view === 'people' && mains.length > 0 && (
+          <Button icon={Sparkles} onClick={() => setSurvey('pick')}>
+            AI สำรวจ
+          </Button>
+        )}
         {view === 'people' && (
           <Button icon={Plus} onClick={() => setAdding(adding ? null : { source: '', target: '' })} aria-expanded={Boolean(adding)}>
-            เพิ่มตัวละคร
+            <span className="max-sm:sr-only">เพิ่มตัวละคร</span>
           </Button>
         )}
       </PageHead>
@@ -204,6 +213,22 @@ function Characters({ seriesId, route }) {
       </div>
       {view === 'groups' && <GroupsView seriesId={seriesId} people={mains} entries={entries} latest={latest} focus={focusGroup} onOpen={(c) => openCard(c.id)} run={run} />}
 
+      {view === 'people' && mains.length > 0 && (
+        <p className="text-sm text-text-muted">
+          คนที่ยังไม่มีสรรพนาม: {ruleIsBlank(series.pronounRule) ? 'AI เลือกเอง' : ruleLabel(series.pronounRule)}{' '}
+          <a className="inline-flex min-h-11 items-center text-translator underline sm:min-h-0" href={`#/s/${seriesId}?tab=settings`}>
+            เปลี่ยน
+          </a>
+        </p>
+      )}
+      {view === 'people' && waiting > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-info bg-info-soft py-2 pr-2 pl-4">
+          <p className="min-w-0 flex-1">ระบบเสนอข้อมูล {waiting} คน รอคุณตรวจ</p>
+          <Button variant="translator" onClick={() => setSurvey('review')}>
+            ตรวจ
+          </Button>
+        </div>
+      )}
       {view === 'people' && <MergeSuggestions pairs={pairs} characters={characters} onMerge={merge} onRefuse={refuse} />}
 
       {view === 'people' && adding && (
@@ -291,7 +316,7 @@ function Characters({ seriesId, route }) {
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((c) => (
               <li key={c.id} className="min-w-0">
-                <PersonTile c={profileAt(c, latest)} byAlias={byAlias} groups={groupLabels(profileAt(c, latest).profile, entries)} unsaved={Boolean(drafts.get(`profile:${c.id}`)?.dirty)} onOpen={() => openCard(c.id)} />
+                <PersonTile c={profileAt(c, latest)} byAlias={byAlias} rule={series.pronounRule} groups={groupLabels(profileAt(c, latest).profile, entries)} unsaved={Boolean(drafts.get(`profile:${c.id}`)?.dirty)} onOpen={() => openCard(c.id)} />
               </li>
             ))}
           </ul>
@@ -322,6 +347,7 @@ function Characters({ seriesId, route }) {
           ) : (
             <Card
               c={profileAt(opened, latest)}
+            rule={series.pronounRule}
             hidden={hiddenAt(opened, latest)}
             onPickImage={(file) => pickImage(opened, file)}
             onRemoveImage={() => removeImage(opened)}
@@ -343,6 +369,18 @@ function Characters({ seriesId, route }) {
           )}
         </Sheet>
       )}
+      {survey && (
+        <CharacterSurvey
+          key={survey}
+          seriesId={seriesId}
+          people={mains}
+          startReview={survey === 'review'}
+          onChanged={load}
+          onClose={() => setSurvey(null)}
+          showToast={showToast}
+          confirm={confirm}
+        />
+      )}
       {cropping && (
         <ImageCropper
           image={cropping.image}
@@ -363,8 +401,9 @@ function Characters({ seriesId, route }) {
 }
 
 // การ์ดย่อ: ชื่อ + สิ่งที่ต้องใช้ตอนแปล (สรรพนาม) · กดดูรายละเอียดทั้งหมด
-function PersonTile({ c, byAlias, groups, unsaved, onOpen }) {
+function PersonTile({ c, rule, byAlias, groups, unsaved, onOpen }) {
   const p = c.profile ?? {}
+  const words = ruleWords(rule, p.world)
   const aliases = (p.aliases ?? []).map((a) => byAlias.get(a.name.toLowerCase())?.target ?? a.name)
   const tag = unsaved ? 'ยังไม่บันทึก' : p.suggested ? 'ระบบเสนอข้อมูล' : glossaryStatus(c).key === 'trial' ? 'ชื่อรอตรวจ' : c.sameThai.length ? 'ชื่อไทยซ้ำ' : ''
   return (
@@ -382,7 +421,7 @@ function PersonTile({ c, byAlias, groups, unsaved, onOpen }) {
             <span className="text-text-muted">แทนตัว</span> {p.self || '—'} <span className="ml-2 text-text-muted">เรียก</span> {p.others || '—'}
           </span>
         ) : (
-          <span className="mt-2 block text-sm text-text-muted">ยังไม่มีสรรพนาม</span>
+          <span className="mt-2 block text-sm break-words text-text-muted">{words ? `ตามกฎเรื่อง ${[words.self, words.others].filter(Boolean).join(' → ')}` : 'ยังไม่มีสรรพนาม'}</span>
         )}
         {tag && <span className="mt-2 inline-block rounded-md bg-accent-soft px-2 py-0.5 text-xs">{tag}</span>}
       </span>
@@ -390,8 +429,9 @@ function PersonTile({ c, byAlias, groups, unsaved, onOpen }) {
   )
 }
 
-function Card({ c, hidden, onPickImage, onRemoveImage, byAlias, groups, onGroup, onEdit, onConfirm, onMerge, onFirst, onUnlink, onMakeMain, onChanged, onError }) {
+function Card({ c, rule, hidden, onPickImage, onRemoveImage, byAlias, groups, onGroup, onEdit, onConfirm, onMerge, onFirst, onUnlink, onMakeMain, onChanged, onError }) {
   const p = c.profile ?? {}
+  const words = ruleWords(rule, p.world)
   const status = glossaryStatus(c)
   const facts = [GENDER_LABEL[p.gender], WORLD_LABEL[p.world], p.role].filter(Boolean)
   return (
@@ -438,7 +478,7 @@ function Card({ c, hidden, onPickImage, onRemoveImage, byAlias, groups, onGroup,
           ))}
         </dl>
       ) : (
-        <p className="text-sm text-text-muted">ยังไม่มีสรรพนาม AI จะเลือกเอง</p>
+        <p className="text-sm text-text-muted">{words ? `ใช้กฎของเรื่อง: แทนตัว ${words.self || '—'} เรียกคนอื่น ${words.others || '—'}` : 'ยังไม่มีสรรพนาม AI จะเลือกเอง'}</p>
       )}
 
       {p.aliases?.length > 0 && (

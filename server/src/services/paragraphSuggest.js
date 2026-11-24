@@ -33,6 +33,7 @@ function buildRequest({ chapter, series, index, untranslated = [], previousSumma
       glossaryEntries: entries,
       styleNote: series?.styleNote ?? '',
       genres: series?.genres ?? [],
+      pronounRule: series?.pronounRule ?? null,
       previousSummary: series ? previousSummary : '',
     }),
     SINGLE_RULE,

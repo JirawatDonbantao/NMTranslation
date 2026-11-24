@@ -25,7 +25,7 @@ function buildRequest({ chapter, series, untranslated = [] }) {
   const entries = matchEntries(chapter.sourceText, entriesAt(glossaryRepo.listEntries(series.id), chapter.id ? chapterRepo.numberAt(chapter.id) : null));
   const wanted = wantedProfiles(entries);
   const parts = [FIND_RULE];
-  const block = buildGlossaryBlock(entries, series.styleNote ?? '', series.genres ?? []);
+  const block = buildGlossaryBlock(entries, series.styleNote ?? '', series.genres ?? [], series.pronounRule ?? null);
   if (block) parts.push(block);
   parts.push(TERMS_INSTRUCTION);
   if (wanted.length) parts.push(profileWantedInstruction(wanted));

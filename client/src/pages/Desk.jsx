@@ -23,6 +23,7 @@ import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
 import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, chapterCharacters, groupLabels, hasPronouns, numberAt, profileAt } from '../lib/characterProfile'
+import { ruleWords } from '../lib/pronounRule'
 import { trialCount } from '../lib/glossaryList'
 import { flagLabel } from '../lib/flags'
 import { navigate, readPath } from '../lib/router'
@@ -717,7 +718,7 @@ function Desk({ seriesId, route }) {
                         แทนตัว <strong>{c.profile.self || '—'}</strong> · เรียกคนอื่น <strong>{c.profile.others || '—'}</strong>
                       </p>
                     ) : (
-                      <p className="text-text-muted">ยังไม่มีสรรพนาม</p>
+                      <p className="text-text-muted">{ruleWords(series?.pronounRule, c.profile?.world) ? `ตามกฎเรื่อง ${Object.values(ruleWords(series.pronounRule, c.profile.world)).filter(Boolean).join(' → ')}` : 'ยังไม่มีสรรพนาม'}</p>
                     )}
                     {c.profile?.special?.map((s) => (
                       <p key={s.to}>

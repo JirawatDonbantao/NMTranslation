@@ -85,6 +85,13 @@ function validateRights(value) {
   return { rights: value };
 }
 
+// กฎสรรพนาม: undefined = ไม่แก้ · ต้องเป็น object (ช่องที่ไม่รู้จักถูกทิ้ง)
+function validateRule(value) {
+  if (value === undefined) return {};
+  if (value !== null && (typeof value !== 'object' || Array.isArray(value))) return { error: 'กฎสรรพนามต้องเป็น object' };
+  return { pronounRule: value ?? {} };
+}
+
 // ---------- เรื่อง ----------
 router.get('/series', (req, res) => res.json(repo.listSeries()));
 
@@ -106,9 +113,11 @@ router.post('/series', (req, res) => {
     if (modelError) return res.status(400).json({ error: modelError });
     const { rights, error: rightsError } = validateRights(req.body?.rights);
     if (rightsError) return res.status(400).json({ error: rightsError });
+    const { pronounRule, error: ruleError } = validateRule(req.body?.pronounRule);
+    if (ruleError) return res.status(400).json({ error: ruleError });
     return res
       .status(201)
-      .json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? [], synopsis ?? '', modelPref ?? '', rights ?? 'private'));
+      .json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? [], synopsis ?? '', modelPref ?? '', rights ?? 'private', pronounRule ?? null));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
@@ -128,8 +137,10 @@ router.put('/series/:id', (req, res) => {
   if (modelError) return res.status(400).json({ error: modelError });
   const { rights, error: rightsError } = validateRights(req.body?.rights);
   if (rightsError) return res.status(400).json({ error: rightsError });
+  const { pronounRule, error: ruleError } = validateRule(req.body?.pronounRule);
+  if (ruleError) return res.status(400).json({ error: ruleError });
   try {
-    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres, synopsis, modelPref, rights }));
+    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres, synopsis, modelPref, rights, pronounRule }));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;

@@ -1,5 +1,6 @@
 // Logic ของ Glossary ที่ไม่ต้องแตะฐานข้อมูล (ทดสอบแบบ offline ได้)
 const { profilePromptLine, aliasNames } = require('./characterProfile');
+const { rulePrompt } = require('./pronounRule');
 
 const KINDS = ['character', 'group', 'term', 'place', 'skill', 'item', 'other'];
 const KIND_LABELS = {
@@ -81,7 +82,8 @@ function appearsIn(text, entry) {
 
 // สร้างบล็อกข้อความต่อท้าย systemInstruction
 // genres = แนวเรื่องที่ผู้ใช้เลือก (ไม่มี = ไม่ใส่บรรทัดนี้ → prompt และคีย์แคชเหมือนเดิมทุกตัวอักษร)
-function buildGlossaryBlock(entries, styleNote = '', genres = []) {
+// pronounRule = กฎสรรพนามของเรื่อง (auto/ไม่มี = ไม่ใส่บล็อก)
+function buildGlossaryBlock(entries, styleNote = '', genres = [], pronounRule = null) {
   const parts = [];
   if (genres.length) {
     parts.push(
@@ -130,6 +132,8 @@ function buildGlossaryBlock(entries, styleNote = '', genres = []) {
       );
     }
   }
+  const rule = rulePrompt(pronounRule);
+  if (rule) parts.push(rule);
   return parts.join('\n\n');
 }
 

@@ -4,6 +4,7 @@ import { Chip, Cover } from './ui'
 import { inputClass } from '../lib/styles'
 import { coverUrl, resizeCover } from '../lib/cover'
 import ModelSelect from './ModelSelect'
+import PronounRule from './PronounRule'
 import { RIGHTS } from '../lib/rights'
 
 // แนวเรื่องที่เลือกได้ (เพิ่มเองได้) — ส่งเข้า prompt ให้ AI เลือกน้ำเสียง/คำศัพท์ให้เข้าแนว
@@ -157,6 +158,8 @@ function SeriesForm({ value, onChange, series }) {
           placeholder="เช่น เล่าบุคคลที่สามตามตัวเอก ประชดแห้งๆ · บรรยากาศมืดหม่น กดดัน · ฉากต่อสู้ประโยคสั้น กระชับ · ภาษาแฟนตาซี ไม่ใช้ศัพท์วัยรุ่น"
         />
       </label>
+
+      <PronounRule value={value.pronounRule} onChange={(pronounRule) => set({ pronounRule })} />
 
       <div>
         <label htmlFor="series-model" className="mb-1 block font-medium">

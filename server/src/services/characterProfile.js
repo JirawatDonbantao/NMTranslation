@@ -77,10 +77,11 @@ function normalizeSuggestion(input) {
     nameType: nameType(input.nameType),
     firstChapter: Number.isInteger(input.firstChapter) && input.firstChapter > 0 ? input.firstChapter : null, // ปรากฏตัวในบทนี้
     group: text(input.group, 60), // ตระกูล/สังกัด (ชื่อต้นฉบับ)
+    why: text(input.why, 200), // หลักฐานให้ผู้ใช้ดู (ผลสำรวจ) ไม่เข้าข้อมูลตัวละคร
   };
   if (!out.sameAs) delete out.nameType;
   const filled = Object.entries(out).filter(([, value]) => value);
-  return filled.length ? Object.fromEntries(filled) : null;
+  return filled.some(([key]) => key !== 'why') ? Object.fromEntries(filled) : null;
 }
 
 // ช่องที่ตัวละครยังไม่มีข้อมูล

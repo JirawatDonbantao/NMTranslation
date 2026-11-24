@@ -46,6 +46,7 @@ function buildContext({ text, profile, series, previousSummary = '', continuatio
     glossaryEntries,
     styleNote: series?.styleNote ?? '',
     genres: series?.genres ?? [],
+    pronounRule: series?.pronounRule ?? null,
     collectTerms: Boolean(series), // จดศัพท์อัตโนมัติเฉพาะตอนเลือกเรื่อง
     profileWanted: series ? wantedProfiles(glossaryEntries) : [],
     previousSummary: series ? previousSummary : '',
@@ -397,7 +398,7 @@ function baseErrorResponse(error) {
     };
   }
   // เกลาบท (ก้อน B): ข้อความไทยพร้อมใช้อยู่แล้ว
-  if (['REFINE_BAD_RESPONSE', 'NO_TRANSLATION', 'PARAGRAPH_MISMATCH'].includes(error.code)) {
+  if (['REFINE_BAD_RESPONSE', 'NO_TRANSLATION', 'PARAGRAPH_MISMATCH', 'TERMS_BAD_RESPONSE'].includes(error.code) || error.code?.startsWith?.('SURVEY_')) {
     return { status: error.status ?? 500, error: error.message };
   }
   if (error.code === 'MODEL_TIMEOUT') {

@@ -26,6 +26,7 @@ function ProfileSuggestion({ entry, onChanged, onError }) {
         <Sparkles size={15} className="mt-0.5 shrink-0 text-info" aria-hidden="true" />
         <span>
           <span className="font-medium">ระบบเสนอ:</span> {suggestionText(suggested)}
+          {suggested.why && <span className="mt-1 block text-text-muted">{suggested.why}</span>}
         </span>
       </p>
       <div className="mt-2 flex flex-wrap gap-2">

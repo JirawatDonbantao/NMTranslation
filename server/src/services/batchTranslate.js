@@ -58,6 +58,7 @@ async function translateBatch(chapters, series, signal) {
       glossaryEntries,
       styleNote: series.styleNote ?? '',
       genres: series.genres ?? [],
+      pronounRule: series.pronounRule ?? null,
       collectTerms: true,
       profileWanted: wantedProfiles(glossaryEntries),
       // สรุปของตอนก่อนตอนแรกในรวด (ตอนอื่นในรวดอยู่ในคำขอเดียวกันอยู่แล้ว)

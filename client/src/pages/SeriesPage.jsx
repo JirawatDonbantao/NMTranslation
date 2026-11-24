@@ -239,6 +239,7 @@ function SeriesPage({ seriesId, mode, route }) {
           synopsis: editing.synopsis,
           modelPref: editing.modelPref ?? '',
           rights: editing.rights ?? 'private',
+          pronounRule: editing.pronounRule,
         },
       })
       const withCover = await saveCoverChange(seriesId, editing.cover)
@@ -291,6 +292,7 @@ function SeriesPage({ seriesId, mode, route }) {
     synopsis: series.synopsis ?? '',
     modelPref: series.modelPref ?? '',
     rights: series.rights ?? 'private',
+    pronounRule: series.pronounRule,
   }
   const percent = chapters.length ? Math.round((ready.length / chapters.length) * 100) : 0
 

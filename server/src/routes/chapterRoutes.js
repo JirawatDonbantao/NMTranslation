@@ -16,6 +16,7 @@ const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace
 const queueWorker = require('../services/queueWorker');
 const { MODELS } = require('../config/models');
 const { refineChapter } = require('../services/refine');
+const { MAX_PEOPLE, surveyCandidates, surveyCharacters } = require('../services/characterSurvey');
 const linkImport = require('../services/linkImport');
 const { suggestParagraph } = require('../services/paragraphSuggest');
 const { findChapterTerms } = require('../services/chapterTerms');
@@ -144,7 +145,7 @@ function chapterView(chapter) {
     avoidHits: checked ? findAvoidHits(checked, entries) : [],
     styleHits: findStyleHits(checked),
     // เลขย่อหน้าคิดจากข้อความเต็ม (ย่อหน้าที่ยังไม่แปลเป็นอังกฤษ ไม่มีสรรพนามไทยให้เจออยู่แล้ว)
-    pronounHits: checked ? findPronounHits(text, entries) : [],
+    pronounHits: checked ? findPronounHits(text, entries, seriesRepo.getSeries(chapter.seriesId)?.pronounRule) : [],
     manualProgress: progress,
     flags: flagRepo.listForChapter(chapter.id),
   };
@@ -531,6 +532,25 @@ router.post('/chapters/:id/terms/find', (req, res) => {
   if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
   const untranslated = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation).untranslated : [];
   return streamNdjson(res, (send, signal) => findChapterTerms({ chapter, series, untranslated, modelId, signal, onEvent: send }));
+});
+
+// ---------- AI สำรวจตัวละคร (3.11) ----------
+router.get('/series/:id/characters/survey', (req, res) => {
+  const id = toId(req.params.id);
+  const series = id ? seriesRepo.getSeries(id) : null;
+  if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json({ people: surveyCandidates(id), max: MAX_PEOPLE, latest: series.latestTranslated });
+});
+// body: { ids: [id ตัวละคร] } · 1 คำขอ · ผลเป็นข้อเสนอรอผู้ใช้กดรับ
+router.post('/series/:id/characters/survey', (req, res) => {
+  const id = toId(req.params.id);
+  const series = id ? seriesRepo.getSeries(id) : null;
+  if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter(Number.isInteger) : [];
+  if (!ids.length) return res.status(400).json({ error: 'เลือกตัวละครอย่างน้อยหนึ่งคน' });
+  const modelId = pickModel(req.query.model, series);
+  if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
+  return streamNdjson(res, (send, signal) => surveyCharacters({ series, ids, modelId, signal, onEvent: send }));
 });
 
 const refining = new Set();

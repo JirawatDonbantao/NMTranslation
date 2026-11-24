@@ -1,5 +1,6 @@
 const db = require('./database');
 const { parseProfile, serializeProfile } = require('../services/characterProfile');
+const { parseRule, serializeRule } = require('../services/pronounRule');
 
 // ---------- เรื่อง (series) ----------
 const parseGenres = (raw) => {
@@ -14,12 +15,13 @@ const parseGenres = (raw) => {
 // แถวจาก DB → object ที่ส่งให้หน้าเว็บ
 function toSeries(row) {
   if (!row) return null;
-  const { genresRaw, styleSuggestedRaw, lastReadChapterId, lastReadPercent, lastReadTitle, lastReadPosition, lastReadAt, ...rest } =
+  const { genresRaw, styleSuggestedRaw, pronounRuleRaw, lastReadChapterId, lastReadPercent, lastReadTitle, lastReadPosition, lastReadAt, ...rest } =
     row;
   return {
     ...rest,
     styleSuggested: Boolean(styleSuggestedRaw),
     genres: parseGenres(genresRaw),
+    pronounRule: parseRule(pronounRuleRaw),
     lastRead: lastReadChapterId
       ? { chapterId: lastReadChapterId, percent: lastReadPercent, title: lastReadTitle, position: lastReadPosition, at: lastReadAt }
       : null,
@@ -29,7 +31,7 @@ function toSeries(row) {
 // ตัวนับต่อเรื่อง: จำนวนศัพท์, ตอนทั้งหมด, แปลแล้ว, แปลแล้วยังไม่อ่าน, ล้ม, ศัพท์ทดลอง
 const SERIES_SELECT = `
   SELECT s.id, s.name, s.style_note AS styleNote, s.synopsis, s.genres AS genresRaw,
-    s.style_suggestion AS styleSuggestion, s.style_suggested AS styleSuggestedRaw, s.model_pref AS modelPref, s.rights,
+    s.style_suggestion AS styleSuggestion, s.style_suggested AS styleSuggestedRaw, s.model_pref AS modelPref, s.rights, s.pronoun_rule AS pronounRuleRaw,
     CASE WHEN s.cover IS NULL THEN NULL ELSE s.cover_updated_at END AS coverVersion,
     s.last_read_chapter_id AS lastReadChapterId, s.last_read_percent AS lastReadPercent, s.last_read_at AS lastReadAt,
     COALESCE(lc.title_th, lc.title) AS lastReadTitle, lc.position AS lastReadPosition,
@@ -54,20 +56,21 @@ function getSeries(id) {
   return toSeries(db.prepare(`${SERIES_SELECT} WHERE s.id = ?`).get(id));
 }
 
-function createSeries(name, styleNote = '', genres = [], synopsis = '', modelPref = '', rights = 'private') {
+function createSeries(name, styleNote = '', genres = [], synopsis = '', modelPref = '', rights = 'private', pronounRule = null) {
   const info = db
-    .prepare('INSERT INTO series (name, style_note, genres, synopsis, model_pref, rights) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(name, styleNote, JSON.stringify(genres), synopsis, modelPref, rights);
+    .prepare('INSERT INTO series (name, style_note, genres, synopsis, model_pref, rights, pronoun_rule) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(name, styleNote, JSON.stringify(genres), synopsis, modelPref, rights, serializeRule(pronounRule));
   return getSeries(info.lastInsertRowid);
 }
 
 // modelPref: '' = อัตโนมัติ (สลับโมเดลสำรองเอง) · id โมเดล = ใช้ตัวนั้นตัวเดียว (เฟส 3 ก้อน D)
 // rights: ดู config/rights.js (เฟส 3.7)
-function updateSeries(id, { name, styleNote, genres, synopsis, modelPref, rights }) {
+function updateSeries(id, { name, styleNote, genres, synopsis, modelPref, rights, pronounRule }) {
   db.prepare(
     `UPDATE series SET name = COALESCE(?, name), style_note = COALESCE(?, style_note), genres = COALESCE(?, genres),
-       synopsis = COALESCE(?, synopsis), model_pref = COALESCE(?, model_pref), rights = COALESCE(?, rights) WHERE id = ?`
-  ).run(name ?? null, styleNote ?? null, genres ? JSON.stringify(genres) : null, synopsis ?? null, modelPref ?? null, rights ?? null, id);
+       synopsis = COALESCE(?, synopsis), model_pref = COALESCE(?, model_pref), rights = COALESCE(?, rights),
+       pronoun_rule = COALESCE(?, pronoun_rule) WHERE id = ?`
+  ).run(name ?? null, styleNote ?? null, genres ? JSON.stringify(genres) : null, synopsis ?? null, modelPref ?? null, rights ?? null, pronounRule === undefined ? null : serializeRule(pronounRule), id);
   return getSeries(id);
 }
 

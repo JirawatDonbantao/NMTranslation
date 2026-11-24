@@ -41,7 +41,7 @@ function buildRefineRequest({ pairs, series, previousSummary = '', chapterNumber
   const sourceText = pairs.map((p) => p.source).join('\n');
   const entries = series ? matchEntries(sourceText, entriesAt(glossaryRepo.listEntries(series.id), chapterNumber)) : [];
   const parts = [REFINE_RULES];
-  const block = buildGlossaryBlock(entries, series?.styleNote ?? '', series?.genres ?? []);
+  const block = buildGlossaryBlock(entries, series?.styleNote ?? '', series?.genres ?? [], series?.pronounRule ?? null);
   if (block) parts.push(block);
   if (previousSummary.trim()) parts.push(`${PREVIOUS_SUMMARY_LABEL}\n${previousSummary.trim()}`);
   const text = pairs.map((p) => `[${p.index}]\nSRC: ${p.source}\nTH: ${p.thai}`).join('\n\n');

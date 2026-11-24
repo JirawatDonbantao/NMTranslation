@@ -5,6 +5,7 @@
 // กู/มึง: ถ้าไม่มีตัวละครในตารางของบทนี้ที่ใช้คำนี้ = เตือนแม้ไม่รู้ว่าใครพูด
 const { splitParagraphs } = require('./paragraphs');
 const { aliasNames } = require('../services/characterProfile');
+const { ruleFor } = require('../services/pronounRule');
 
 // คำที่คนโลกนั้นไม่พูด (เว้นแต่ตารางของตัวละครอนุญาต) · ตัดคำด้วย Intl.Segmenter ไม่งั้น "ข้าง" จะถูกนับเป็น "ข้า"
 const FOREIGN = {
@@ -25,13 +26,15 @@ const segmenter = new Intl.Segmenter('th', { granularity: 'word' });
 const words = (text) => [...segmenter.segment(text)].filter((s) => s.isWordLike).map((s) => s.segment);
 
 // คำที่ตารางของตัวละครอนุญาต (แทนตัว/เรียกคนอื่น/พูดกับบางคน) เช่น "นาย/แก" → นาย, แก
-function allowedWords(profile) {
-  const parts = [profile.self, profile.others, ...(profile.special ?? []).map((s) => s.use)];
+// + คำตามกฎของเรื่อง (ใช้กับคนที่ยังไม่ได้กรอกสรรพนามเอง)
+function allowedWords(profile, rule) {
+  const byRule = profile.self || profile.others ? {} : ruleFor(rule, profile.world);
+  const parts = [byRule.self, byRule.others, profile.self, profile.others, ...(profile.special ?? []).map((s) => s.use)];
   return new Set(parts.flatMap((p) => (p ?? '').split(/[\s/,·]+/)).filter(Boolean));
 }
 
 // ตัวละครที่ตรวจได้: มีโลก · names = คำแปลชื่อ + คำแปลของชื่อเรียกอื่น
-function checkable(entries) {
+function checkable(entries, rule) {
   const targetOf = new Map(entries.map((e) => [e.source.toLowerCase(), e.target]));
   const owned = new Set(entries.flatMap(aliasNames).map((n) => n.toLowerCase()));
   return entries
@@ -39,7 +42,7 @@ function checkable(entries) {
     .map((e) => ({
       entry: e,
       names: [e.target, ...aliasNames(e).map((a) => targetOf.get(a.toLowerCase())).filter(Boolean)],
-      allowed: allowedWords(e.profile),
+      allowed: allowedWords(e.profile, rule),
     }));
 }
 
@@ -52,9 +55,9 @@ function speaksIn(narration, name) {
 }
 
 // คืน [{ index, name, word, count, expected }] · expected = ข้อความบอกว่าตารางให้ใช้อะไร
-function findPronounHits(text, entries) {
+function findPronounHits(text, entries, rule = null) {
   if (!text || !entries?.length) return [];
-  const characters = checkable(entries);
+  const characters = checkable(entries, rule);
   if (!characters.length) return [];
   const allNames = entries.filter((e) => e.kind === 'character').map((e) => e.target);
   const hits = [];
@@ -79,7 +82,9 @@ function findPronounHits(text, entries) {
     // มีชื่อตัวละครอื่นเป็นประธานอยู่ด้วย = ไม่แน่ใจว่าใครพูด
     const [speaker] = speakers;
     if (allNames.some((n) => !speaker.names.some((own) => own.includes(n) || n.includes(own)) && speaksIn(narration, n))) return;
-    const { world, self, others } = speaker.entry.profile;
+    const { world } = speaker.entry.profile;
+    const own = speaker.entry.profile;
+    const { self, others } = own.self || own.others ? own : ruleFor(rule, world);
     for (const word of FOREIGN[world]) {
       if (speaker.allowed.has(word) || rude.includes(word)) continue;
       const count = countOf(word);

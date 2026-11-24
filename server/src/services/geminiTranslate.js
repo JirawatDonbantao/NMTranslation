@@ -65,6 +65,7 @@ function buildSystemInstruction(
     glossaryEntries = [],
     styleNote = '',
     genres = [],
+    pronounRule = null, // กฎสรรพนามของเรื่อง
     collectTerms = false,
     profileWanted = [], // เฟส 3.10 E: ตัวละครที่อยากให้เสนอข้อมูล (ว่าง = prompt ไม่มีบรรทัดนี้)
     previousSummary = '',
@@ -74,7 +75,7 @@ function buildSystemInstruction(
   } = {}
 ) {
   const parts = [PROFILES[profile] || PROFILES.novel];
-  const block = buildGlossaryBlock(glossaryEntries, styleNote, genres);
+  const block = buildGlossaryBlock(glossaryEntries, styleNote, genres, pronounRule);
   if (block) parts.push(block);
   if (previousSummary.trim()) parts.push(`${PREVIOUS_SUMMARY_LABEL}\n${previousSummary.trim()}`);
   if (continuationOf.trim()) parts.push(`${CONTINUATION_LABEL}\n${continuationOf.trim()}`);
