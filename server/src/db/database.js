@@ -96,6 +96,16 @@ if (!cacheColumns.includes('model')) {
   db.exec('ALTER TABLE translation_cache ADD COLUMN model TEXT');
 }
 
+// รูปตัวละคร (24 พ.ย. 2026): แยกตาราง รายการศัพท์จะได้ไม่ต้องโหลดรูป · ลบตัวละคร = รูปหายตาม
+db.exec(`
+  CREATE TABLE IF NOT EXISTS character_images (
+    entry_id INTEGER PRIMARY KEY REFERENCES glossary_entries(id) ON DELETE CASCADE,
+    data BLOB NOT NULL,
+    type TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )
+`);
+
 // คำที่ผู้ใช้ลบทิ้ง → ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก (เก็บเป็นตัวพิมพ์เล็ก)
 db.exec(`
   CREATE TABLE IF NOT EXISTS glossary_rejections (

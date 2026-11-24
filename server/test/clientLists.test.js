@@ -93,3 +93,35 @@ test('งานในห้องสมุด: แยกทีละงาน �
   assert.equal(tasks[4].title, 'ยังไม่แปล 2 ตอน');
   assert.equal(tasks[2].href, '#/s/2/glossary?status=trial');
 });
+
+test('ลากเลือกคำ: ขยายให้ครบคำ ตัดเครื่องหมาย/’s · ไทยตัดตามที่ลาก · ยาวเกิน/ว่าง = ใช้ไม่ได้ · หาคำที่มีอยู่', async () => {
+  const { pickedText, sentenceWords, findTerm } = await load('pickText.js');
+  const s = 'He saw "Bright Castle\'s" gate, near well-known Han Li.';
+  const pick = (part, side = 'source') => pickedText(s, s.indexOf(part), s.indexOf(part) + part.length, side);
+  assert.equal(pick('right Cas'), 'Bright Castle');
+  assert.equal(pick('"Bright Castle\'s" '), 'Bright Castle');
+  assert.equal(pick('ell-kn'), 'well-known');
+  assert.equal(pick(' Han Li.'), 'Han Li');
+  assert.equal(pick(', '), '');
+  assert.equal(pickedText('x'.repeat(200), 0, 200, 'source'), '');
+  const th = '“ซันนี่ เดินไปที่ปราสาทเจิดจ้า”';
+  assert.equal(pickedText(th, th.indexOf('ปราสาท'), th.length, 'target'), 'ปราสาทเจิดจ้า');
+  assert.equal(pickedText(th, 0, th.indexOf('ซันนี่') + 6, 'target'), 'ซันนี่');
+  assert.deepEqual(sentenceWords('Han Li, the well-known one').map((w) => w.text), ['Han', 'Li', 'the', 'well-known', 'one']);
+  const list = [{ source: 'monster' }, { source: 'Monster' }, { source: 'Echo' }];
+  assert.deepEqual([findTerm(list, 'Monster')?.source, findTerm(list, 'MONSTER')?.source, findTerm(list, 'Echoes')?.source, findTerm(list, 'x')], ['Monster', 'monster', 'Echo', null]);
+});
+
+test('มีผลตั้งแต่บทที่ (หน้าเว็บ): ซ่อน/แสดงตามบท · บทของตอนไม่มีเลข · รายชื่อตระกูล', async () => {
+  const { profileAt, hiddenAt, numberAt, groupsOf } = await load('characterProfile.js');
+  const c = { id: 1, source: 'Sunny', profile: { aliases: [{ name: 'A' }, { name: 'B', from: 5 }], groups: ['Han Li', 'Night'], groupFrom: { night: 9 } } };
+  assert.deepEqual(profileAt(c, 4).profile.aliases.map((a) => a.name), ['A']);
+  assert.deepEqual(profileAt(c, 5).profile.groups, ['Han Li']);
+  assert.equal(profileAt(c, 9), c);
+  assert.equal(profileAt(c, null), c);
+  assert.deepEqual([hiddenAt(c, 4), hiddenAt(c, 5), hiddenAt(c, 9)], [{ count: 2, next: 5 }, { count: 1, next: 9 }, null]);
+  const chapters = [{ id: 1, number: null }, { id: 2, number: 1 }, { id: 3, number: null }, { id: 4, number: 2 }];
+  assert.deepEqual([1, 2, 3, 4].map((id) => numberAt(chapters, id)), [0, 1, 1, 2]);
+  const entries = [{ source: 'Han Li', target: 'ฮันหลี', kind: 'term' }, { source: 'Guild', target: 'กิลด์', kind: 'group' }];
+  assert.deepEqual(groupsOf([c], entries, 4).map((g) => [g.name, g.entry?.target, g.members.length]), [['Han Li', 'ฮันหลี', 1], ['Guild', 'กิลด์', 0]]);
+});

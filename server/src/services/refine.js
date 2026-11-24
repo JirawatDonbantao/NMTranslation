@@ -4,6 +4,7 @@
 const gemini = require('./geminiTranslate');
 const glossaryRepo = require('../db/glossaryRepo');
 const { matchEntries, buildGlossaryBlock } = require('./glossary');
+const { entriesAt } = require('./characterProfile');
 const { PREVIOUS_SUMMARY_LABEL } = require('./termExtraction');
 const { splitParagraphs } = require('../utils/paragraphs');
 const { postprocessTranslation } = require('../utils/postprocess');
@@ -36,9 +37,9 @@ function pairParagraphs(sourceText, translation) {
   return source.map((s, i) => ({ index: i, source: s.text.trim(), thai: target[i].text.trim() }));
 }
 
-function buildRefineRequest({ pairs, series, previousSummary = '' }) {
+function buildRefineRequest({ pairs, series, previousSummary = '', chapterNumber = null }) {
   const sourceText = pairs.map((p) => p.source).join('\n');
-  const entries = series ? matchEntries(sourceText, glossaryRepo.listEntries(series.id)) : [];
+  const entries = series ? matchEntries(sourceText, entriesAt(glossaryRepo.listEntries(series.id), chapterNumber)) : [];
   const parts = [REFINE_RULES];
   const block = buildGlossaryBlock(entries, series?.styleNote ?? '', series?.genres ?? []);
   if (block) parts.push(block);
@@ -82,7 +83,7 @@ function parseRefineResponse(raw, pairs) {
 }
 
 // เกลาหนึ่งตอน · chapter = getChapter() · คืน { createdAt, model, items }
-async function refineChapter({ chapter, series, previousSummary = '', modelId = null, signal, onEvent }) {
+async function refineChapter({ chapter, series, previousSummary = '', chapterNumber = null, modelId = null, signal, onEvent }) {
   const current = chapter.editedTranslation ?? chapter.aiTranslation;
   if (!current) throw makeError('ตอนนี้ยังไม่มีคำแปลให้เกลา', 'NO_TRANSLATION', { status: 409 });
   const pairs = pairParagraphs(chapter.sourceText, current);
@@ -91,7 +92,7 @@ async function refineChapter({ chapter, series, previousSummary = '', modelId = 
       status: 409,
     });
   }
-  const { systemInstruction, text, glossaryCount } = buildRefineRequest({ pairs, series, previousSummary });
+  const { systemInstruction, text, glossaryCount } = buildRefineRequest({ pairs, series, previousSummary, chapterNumber });
   console.log(`🪄 เกลาตอน ${chapter.id} (${pairs.length} ย่อหน้า, Glossary ${glossaryCount} คำ)`);
   let usedModel = null;
   const raw = await gemini.translateText(text, 'novel', {

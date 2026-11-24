@@ -8,13 +8,12 @@ const MAX_SOURCE_BYTES = 15 * 1024 * 1024
 export const coverUrl = (series) =>
   series?.coverVersion ? `${API_BASE}/series/${series.id}/cover?v=${series.coverVersion}` : null
 
-function loadImage(file) {
+export function loadImage(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file)
     const image = new Image()
     image.onload = () => {
-      URL.revokeObjectURL(url)
-      resolve(image)
+      resolve(image) // ไม่ปล่อยลิงก์ตรงนี้: หน้าจัดรูปยังต้องแสดงรูปจากลิงก์เดิม (ผู้เรียกปล่อยเอง)
     }
     image.onerror = () => {
       URL.revokeObjectURL(url)
@@ -24,10 +23,14 @@ function loadImage(file) {
   })
 }
 
-// คืน data URL ของรูปที่ย่อแล้ว (webp ถ้าเบราว์เซอร์รองรับ ไม่งั้น jpeg)
-export async function resizeCover(file) {
+export function checkImageFile(file) {
   if (!file?.type?.startsWith('image/')) throw new Error('เลือกไฟล์รูปภาพ (.jpg / .png / .webp)')
   if (file.size > MAX_SOURCE_BYTES) throw new Error('ไฟล์รูปใหญ่เกิน 15MB')
+}
+
+// คืน data URL ของรูปที่ย่อแล้ว (webp ถ้าเบราว์เซอร์รองรับ ไม่งั้น jpeg)
+export async function resizeCover(file) {
+  checkImageFile(file)
   const image = await loadImage(file)
   const canvas = document.createElement('canvas')
   canvas.width = WIDTH
@@ -38,6 +41,7 @@ export async function resizeCover(file) {
   const w = image.naturalWidth * scale
   const h = image.naturalHeight * scale
   ctx.drawImage(image, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h)
+  URL.revokeObjectURL(image.src)
   const webp = canvas.toDataURL('image/webp', 0.85)
   return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.85)
 }

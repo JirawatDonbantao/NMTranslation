@@ -77,3 +77,45 @@ export function groupLabels(profile, entries) {
     return { name, label: target ? `${target} (${name})` : name }
   })
 }
+
+// ---------- มีผลตั้งแต่บทที่ (ตรงกับ server/src/services/characterProfile.js) ----------
+export function profileAt(entry, number) {
+  const p = entry.profile
+  if (number === null || number === undefined || !p) return entry
+  const known = (from) => !from || from <= number
+  const aliases = (p.aliases ?? []).filter((a) => known(a.from))
+  const groups = (p.groups ?? []).filter((g) => known(p.groupFrom?.[g.toLowerCase()]))
+  if (aliases.length === (p.aliases ?? []).length && groups.length === (p.groups ?? []).length) return entry
+  return { ...entry, profile: { ...p, aliases, groups } }
+}
+
+// ของที่ยังซ่อนอยู่ ณ บทนี้ → { count, next: บทที่จะเริ่มแสดง } หรือ null
+export function hiddenAt(entry, number) {
+  const p = entry.profile ?? {}
+  const froms = [...(p.aliases ?? []).map((a) => a.from), ...Object.values(p.groupFrom ?? {})].filter((from) => from > number)
+  return froms.length ? { count: froms.length, next: Math.min(...froms) } : null
+}
+
+// บทที่ตอนนี้อยู่: เลขของตัวเอง · ตอนไม่มีเลข = บทก่อนหน้าที่มีเลข · ตอนนำ = 0 (chapters เรียงตามลำดับ)
+export function numberAt(chapters, id) {
+  let number = 0
+  for (const c of chapters) {
+    if (c.number != null) number = c.number
+    if (c.id === id) return number
+  }
+  return number
+}
+
+// ตระกูล/สังกัดทั้งหมดที่รู้แล้ว: จากตัวละคร + ศัพท์ประเภทตระกูล → [{ key, name, entry, members }] คนเยอะก่อน
+export function groupsOf(people, entries, latest) {
+  const bySource = new Map(entries.map((e) => [e.source.toLowerCase(), e]))
+  const groups = new Map()
+  const ensure = (name) => {
+    const key = name.toLowerCase()
+    if (!groups.has(key)) groups.set(key, { key, name: bySource.get(key)?.source ?? name, entry: bySource.get(key) ?? null, members: [] })
+    return groups.get(key)
+  }
+  for (const c of people) for (const g of profileAt(c, latest).profile?.groups ?? []) ensure(g).members.push(c)
+  for (const e of entries) if (e.kind === 'group') ensure(e.source)
+  return [...groups.values()].sort((a, b) => b.members.length - a.members.length || a.name.localeCompare(b.name))
+}

@@ -9,6 +9,7 @@ const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { findAvoidHits } = require('../services/glossary');
 const { findStyleHits } = require('../utils/styleCheck');
+const { entriesAt } = require('../services/characterProfile');
 const { findPronounHits } = require('../utils/pronounCheck');
 const { streamNdjson } = require('../utils/ndjson');
 const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
@@ -133,7 +134,7 @@ function chapterView(chapter) {
   // แปลเอง: ย่อหน้าที่ยังไม่แปลยังเป็นอังกฤษ → ตัวตรวจ (คำหลุด/สำนวน/คำต้องห้าม) ดูเฉพาะย่อหน้าที่แปลแล้ว
   const progress = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation) : null;
   const checked = progress && text ? translatedOnly(text, progress.untranslated) : text;
-  const entries = checked ? seriesRepo.listEntries(chapter.seriesId) : [];
+  const entries = checked ? entriesAt(seriesRepo.listEntries(chapter.seriesId), chapterRepo.numberAt(chapter.id)) : [];
   return {
     ...chapter,
     text,
@@ -479,6 +480,7 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
           series,
           force: req.query.force === '1',
           previousSummary: chapterRepo.previousSummaryFor(id),
+        chapterNumber: chapterRepo.numberAt(id),
           resume: resume ? { ...resume, skip: req.query.skip === '1' } : null,
           modelId,
         },
@@ -515,7 +517,7 @@ router.post('/chapters/:id/paragraphs/:index/suggest', (req, res) => {
   if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
   const untranslated = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation).untranslated : [];
   return streamNdjson(res, (send, signal) =>
-    suggestParagraph({ chapter, series, index, untranslated, previousSummary: chapterRepo.previousSummaryFor(id), modelId, signal, onEvent: send })
+    suggestParagraph({ chapter, series, index, untranslated, previousSummary: chapterRepo.previousSummaryFor(id), chapterNumber: chapterRepo.numberAt(id), modelId, signal, onEvent: send })
   );
 });
 
@@ -550,6 +552,7 @@ router.post('/chapters/:id/refine', (req, res) => {
         chapter,
         series,
         previousSummary: chapterRepo.previousSummaryFor(id),
+          chapterNumber: chapterRepo.numberAt(id),
         modelId,
         signal,
         onEvent: send,

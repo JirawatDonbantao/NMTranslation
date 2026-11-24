@@ -1,10 +1,11 @@
 // เฟส 3.10 F: ปุ่ม "ให้ AI หาตัวละคร/ศัพท์ในบทนี้" (+1 คำขอ) ใช้ตอนแปลเอง ซึ่งไม่มีการจดศัพท์อัตโนมัติ
 // ส่งต้นฉบับ + คำแปลที่พิมพ์แล้ว → ได้รายการศัพท์/ข้อมูลตัวละคร เข้าเป็น "รอตรวจ" ไม่แตะคำแปล
 const gemini = require('./geminiTranslate');
+const chapterRepo = require('../db/chapterRepo');
 const glossaryRepo = require('../db/glossaryRepo');
 const { matchEntries, buildGlossaryBlock } = require('./glossary');
 const { TERMS_MARKER, TERMS_INSTRUCTION, profileWantedInstruction } = require('./termExtraction');
-const { wantedProfiles } = require('./characterProfile');
+const { wantedProfiles, entriesAt } = require('./characterProfile');
 const { collectTerms } = require('./termCollector');
 const { splitParagraphs } = require('../utils/paragraphs');
 
@@ -21,7 +22,7 @@ function buildRequest({ chapter, series, untranslated = [] }) {
   const skip = new Set(untranslated);
   const aligned = typed.length === source.length;
   const thai = source.map((_, i) => (aligned && !skip.has(i) ? typed[i].text.trim() : ''));
-  const entries = matchEntries(chapter.sourceText, glossaryRepo.listEntries(series.id));
+  const entries = matchEntries(chapter.sourceText, entriesAt(glossaryRepo.listEntries(series.id), chapter.id ? chapterRepo.numberAt(chapter.id) : null));
   const wanted = wantedProfiles(entries);
   const parts = [FIND_RULE];
   const block = buildGlossaryBlock(entries, series.styleNote ?? '', series.genres ?? []);

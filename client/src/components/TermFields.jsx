@@ -4,19 +4,19 @@ import { inputClass } from '../lib/styles'
 
 const label = 'mb-1 block text-sm text-text-muted'
 
-function TermFields({ form, onChange, withSource = false, autoFocus = false }) {
+function TermFields({ form, onChange, withSource = false, focus = null }) {
   const set = (patch) => onChange({ ...form, ...patch })
   return (
     <div className="space-y-4">
       {withSource && (
         <label className="block">
           <span className={label}>คำต้นฉบับ</span>
-          <input autoFocus={autoFocus} className={inputClass} lang="en" value={form.source} placeholder="เช่น Aspect" onChange={(e) => set({ source: e.target.value })} />
+          <input autoFocus={focus === 'source'} className={inputClass} lang="en" value={form.source} placeholder="เช่น Aspect" onChange={(e) => set({ source: e.target.value })} />
         </label>
       )}
       <label className="block">
         <span className={label}>คำแปล</span>
-        <input autoFocus={autoFocus && !withSource} className={inputClass} value={form.target} placeholder="เช่น แอสเปกต์" onChange={(e) => set({ target: e.target.value })} />
+        <input autoFocus={focus === 'target'} className={inputClass} value={form.target} placeholder="เช่น แอสเปกต์" onChange={(e) => set({ target: e.target.value })} />
       </label>
       <label className="block">
         <span className={label}>ประเภท</span>

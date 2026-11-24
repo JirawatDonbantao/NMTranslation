@@ -41,7 +41,7 @@ function AddTerms({ entries, drafts, initialSource = '', busy, error, onCloseErr
         >
           <TermFields
             withSource
-            autoFocus
+            focus={form.source ? 'target' : 'source'}
             form={form}
             onChange={(next) => drafts.set('new', { form: next, dirty: Boolean(next.source.trim() || next.target.trim() || next.note.trim()) })}
           />

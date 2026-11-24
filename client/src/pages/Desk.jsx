@@ -5,6 +5,8 @@ import { AlertTriangle, BookOpen, ArrowLeft, Check, CheckCircle2, Combine, Keybo
 import { apiRequest, streamRequest } from '../api'
 import { refreshQuota } from '../lib/quota'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
+import Avatar from '../components/Avatar'
+import TermPicker from '../components/TermPicker'
 import DeskChapters from '../components/DeskChapters'
 import Menu from '../components/Menu'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
@@ -20,7 +22,7 @@ import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
-import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, chapterCharacters, groupLabels, hasPronouns } from '../lib/characterProfile'
+import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, chapterCharacters, groupLabels, hasPronouns, numberAt, profileAt } from '../lib/characterProfile'
 import { trialCount } from '../lib/glossaryList'
 import { flagLabel } from '../lib/flags'
 import { navigate, readPath } from '../lib/router'
@@ -105,21 +107,29 @@ function Desk({ seriesId, route }) {
     }
   }, [chapterId])
 
+  // กันสปอยล์: ชื่ออื่น/สังกัดที่ยังไม่รู้ ณ บทที่เปิด ไม่แสดง
+  const known = useMemo(() => {
+    if (!chapter || !chapters) return entries
+    const number = numberAt(chapters, chapter.id)
+    return entries.map((e) => profileAt(e, number))
+  }, [entries, chapter, chapters])
+
   const terms = useMemo(() => {
     if (!chapter) return []
     const translation = chapter.text ?? ''
-    return entries
+    return known
       .filter((e) => termInSource(e, chapter.sourceText))
       .map((e) => ({ ...e, used: translation.includes(e.target) }))
       .sort((a, b) => Number(a.used) - Number(b.used) || a.source.localeCompare(b.source))
-  }, [chapter, entries])
+  }, [chapter, known])
 
-  const cast = useMemo(() => chapterCharacters(terms, entries, chapter?.sourceText), [terms, entries, chapter])
+  const cast = useMemo(() => chapterCharacters(terms, known, chapter?.sourceText), [terms, known, chapter])
   const reloadEntries = async () => setEntries(await apiRequest(`/series/${seriesId}/glossary`))
 
   // เฟส 3.10 C: กดชื่อในต้นฉบับ → กางแผงขวา เลื่อนไปการ์ดตัวละครนั้น (ชื่อเรียกอื่น = การ์ดตัวหลัก)
   const showCharacter = (term) => {
-    const main = chapterCharacters([term], entries)[0]
+    if (!window.getSelection()?.isCollapsed) return // ลากเลือกคำอยู่ ไม่ใช่การกด
+    const main = chapterCharacters([term], known)[0]
     if (!main) return
     setPanels({ ...panels, right: true })
     setOpenCharacter(main.id)
@@ -551,7 +561,13 @@ function Desk({ seriesId, route }) {
                       >
                         <p lang="en" className="text-sm text-text-muted" style={{ lineHeight: 1.6 }}>
                           <span className="mr-1 font-mono text-xs opacity-60">{i}</span>
-                          {pair.source ? <HighlightedSource text={pair.source} terms={terms} onCharacter={showCharacter} /> : '—'}
+                          {pair.source ? (
+                            <span data-pick="source" data-para={i}>
+                              <HighlightedSource text={pair.source} terms={terms} onCharacter={showCharacter} />
+                            </span>
+                          ) : (
+                            '—'
+                          )}
                         </p>
                         <div lang="th" className="min-w-0">
                           {isEditing ? (
@@ -575,15 +591,28 @@ function Desk({ seriesId, route }) {
                               onCancel={() => setEditing(null)}
                             />
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => setEditing(i)}
+                            <div
+                              role="button"
+                              tabIndex={0}
                               title="คลิกเพื่อแก้"
+                              // ลากเลือกคำ (เพิ่มเป็นศัพท์) ไม่เปิดกล่องแก้
+                              onClick={() => window.getSelection()?.isCollapsed !== false && setEditing(i)}
+                              onKeyDown={(e) => {
+                                if (e.target !== e.currentTarget || !['Enter', ' '].includes(e.key)) return
+                                e.preventDefault()
+                                setEditing(i)
+                              }}
                               className="min-h-11 w-full cursor-text rounded text-left font-reading"
                               style={{ lineHeight: 1.7 }}
                             >
-                              {untranslated.has(i) ? <span className="italic text-text-muted">— ยังไม่แปล คลิกเพื่อพิมพ์ —</span> : pair.translation}
-                            </button>
+                              {untranslated.has(i) ? (
+                                <span className="text-text-muted italic">— ยังไม่แปล คลิกเพื่อพิมพ์ —</span>
+                              ) : (
+                                <span data-pick="target" data-para={i}>
+                                  {pair.translation}
+                                </span>
+                              )}
+                            </div>
                           )}
                           <ParagraphBadges edited={edited.has(i) && !untranslated.has(i)} flags={flags} />
                           {refineAt.has(i) && <RefineSuggestion item={refineAt.get(i)} current={pair.translation} r={refine} />}
@@ -675,6 +704,9 @@ function Desk({ seriesId, route }) {
               <ul className="space-y-2">
                 {cast.map((c) => (
                   <li key={c.id} id={`cast-${c.id}`} className={`rounded-md border p-2 ${openCharacter === c.id ? 'border-translator bg-translator-soft' : 'border-border'}`}>
+                    <div className="float-right ml-2">
+                      <Avatar entry={c} size="sm" />
+                    </div>
                     <p className="font-medium">
                       {c.target} <span className="font-normal text-text-muted">{[{ name: c.source, type: c.profile?.nameType }, ...(c.profile?.aliases ?? [])].map((a) => (a.type ? `${a.name} (${NAME_TYPE_LABEL[a.type]})` : a.name)).join(' / ')}</span>
                     </p>
@@ -772,6 +804,9 @@ function Desk({ seriesId, route }) {
           </div>
         )}
       </aside>
+      {chapter?.hasTranslation && (
+        <TermPicker seriesId={seriesId} pairs={pairs} showToast={showToast} onSaved={reloadEntries} onReplaced={() => apiRequest(`/chapters/${chapter.id}`).then(applyChapter)} />
+      )}
       {dialog}
       {toast}
     </div>

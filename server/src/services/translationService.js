@@ -7,7 +7,7 @@ const glossaryRepo = require('../db/glossaryRepo');
 const { matchEntries, findMissingTerms, findAvoidHits } = require('./glossary');
 const { createTermsSplitter } = require('./termExtraction');
 const { collectTerms } = require('./termCollector');
-const { wantedProfiles } = require('./characterProfile');
+const { wantedProfiles, entriesAt } = require('./characterProfile');
 const { postprocessTranslation } = require('../utils/postprocess');
 const { findStyleHits } = require('../utils/styleCheck');
 const { splitParagraphs } = require('../utils/paragraphs');
@@ -38,9 +38,9 @@ function validateTranslateRequest(body) {
 // systemInstruction + คีย์แคช จากสถานะ Glossary ตอนนี้
 // previousSummary = สรุปของตอนก่อนหน้า (เฟส 3) แนบเป็นบริบท · ขอสรุปตอนนี้ + โน้ตสไตล์ (ครั้งแรก) เฉพาะตอนเลือกเรื่อง
 // continuationOf = คำแปลส่วนต้นของตอนเดียวกัน (แปลต่อ/บทยาว) · wantSummary = ขอสรุป (ส่วนกลางของบทยาวไม่ขอ) · allowStyle = ขอโน้ตสไตล์ได้ (ส่วนแรกเท่านั้น)
-function buildContext({ text, profile, series, previousSummary = '', continuationOf = '', wantSummary = true, allowStyle = true }) {
+function buildContext({ text, profile, series, previousSummary = '', continuationOf = '', wantSummary = true, allowStyle = true, chapterNumber = null }) {
   const allEntries = series ? glossaryRepo.listEntries(series.id) : [];
-  const glossaryEntries = matchEntries(text, allEntries);
+  const glossaryEntries = matchEntries(text, entriesAt(allEntries, chapterNumber)); // กันสปอยล์ตามบทที่แปล
   const collectStyle = allowStyle && wantsStyleSuggestion(series);
   const systemInstruction = gemini.buildSystemInstruction(profile, {
     glossaryEntries,

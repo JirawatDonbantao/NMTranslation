@@ -6,6 +6,8 @@ import { NAME_TYPES, WORLD_LABEL, groupLabels } from '../lib/characterProfile'
 // special เก็บเป็น [{ to, use }] · ในฟอร์มพิมพ์บรรทัดละคู่ "ผู้ฟัง = สรรพนาม"
 const field = 'min-h-11 w-full rounded-md border border-control bg-bg px-3 py-1.5 text-base text-text focus:border-translator'
 
+const chapterFrom = (value) => (Number(value) > 0 ? Number(value) : null)
+
 const toLines = (special) => (special ?? []).map((s) => `${s.to} = ${s.use}`).join('\n')
 const fromLines = (text) =>
   text
@@ -15,10 +17,10 @@ const fromLines = (text) =>
     .map(([to, ...rest]) => ({ to: to.trim(), use: rest.join(' ').trim() }))
 
 // entries = ศัพท์ทั้งเรื่อง (ใช้แนะนำชื่อเรียกอื่น)
-// onDirty = เริ่มแก้แล้ว (ให้หน้าที่ครอบถามก่อนปิด)
-function CharacterProfileForm({ entry, entries = [], onSave, onCancel, onDirty }) {
+// draft/onDraft = ที่พิมพ์ค้างไว้ (หน้าที่ครอบเก็บให้ ปิดแผ่นหรือไปหน้าอื่นแล้วกลับมายังอยู่)
+function CharacterProfileForm({ entry, entries = [], draft, onDraft, onSave, onCancel }) {
   const p = entry.profile ?? {}
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => draft?.form ?? {
     gender: p.gender ?? '',
     world: p.world ?? '',
     role: p.role ?? '',
@@ -29,6 +31,7 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel, onDirty }
     nameType: p.nameType ?? '',
     aliases: p.aliases ?? [],
     groups: p.groups ?? [],
+    groupFrom: p.groupFrom ?? {},
     newGroup: '',
   })
   const setAlias = (i, patch) => set({ aliases: form.aliases.map((a, k) => (k === i ? { ...a, ...patch } : a)) })
@@ -54,8 +57,9 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel, onDirty }
     if (ok) save(true)
   }
   const set = (patch) => {
-    onDirty?.()
-    setForm((f) => ({ ...f, ...patch }))
+    const next = { ...form, ...patch }
+    setForm(next)
+    onDraft?.({ form: next, dirty: true })
   }
 
   const save = async (clear = false) => {
@@ -76,8 +80,9 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel, onDirty }
                 special: fromLines(form.special),
                 firstChapter: Number.isInteger(firstChapter) ? firstChapter : null,
                 nameType: form.nameType,
-                aliases: form.aliases.filter((a) => a.name.trim()),
+                aliases: form.aliases.filter((a) => a.name.trim()).map((a) => ({ ...a, from: chapterFrom(a.from) })),
                 groups: [...form.groups, form.newGroup].map((g) => g.trim()).filter(Boolean),
+                groupFrom: Object.fromEntries(Object.entries(form.groupFrom).map(([g, n]) => [g, chapterFrom(n)])),
                 notSame: p.notSame,
                 noSuggest: p.noSuggest, // ผู้ใช้เคยทิ้งข้อเสนอแล้ว ไม่ต้องเสนออีก
               },
@@ -138,8 +143,13 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel, onDirty }
       <fieldset className="space-y-2">
         <legend className="mb-1 text-text-muted">ตระกูล/สังกัด (ชื่อในต้นฉบับ) · คำแปลดึงจากคลังศัพท์</legend>
         {groupLabels({ groups: form.groups }, entries).map((g, i) => (
-          <div key={g.name} className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 break-words">{g.label}</span>
+          <div key={g.name} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-32 flex-1 break-words">{g.label}</span>
+            <FromChapter
+              label={`รู้สังกัด ${g.name} ตั้งแต่บท`}
+              value={form.groupFrom[g.name.toLowerCase()]}
+              onChange={(n) => set({ groupFrom: { ...form.groupFrom, [g.name.toLowerCase()]: n } })}
+            />
             <button type="button" aria-label={`เอา ${g.name} ออก`} className="min-h-11 cursor-pointer rounded px-3 text-danger hover:bg-surface-2" onClick={() => set({ groups: form.groups.filter((_, k) => k !== i) })}>
               เอาออก
             </button>
@@ -184,6 +194,7 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel, onDirty }
               onChange={(e) => setAlias(i, { name: e.target.value })}
             />
             <TypeSelect label={`ชนิดของ ${a.name || `ชื่อที่ ${i + 1}`}`} value={a.type ?? ''} onChange={(type) => setAlias(i, { type })} />
+            <FromChapter label={`รู้ว่า ${a.name || `ชื่อที่ ${i + 1}`} คือคนนี้ตั้งแต่บท`} value={a.from} onChange={(from) => setAlias(i, { from })} />
             <button type="button" className="min-h-11 cursor-pointer rounded px-3 text-danger hover:bg-surface-2" onClick={() => set({ aliases: form.aliases.filter((_, k) => k !== i) })}>
               เอาออก
             </button>
@@ -200,6 +211,7 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel, onDirty }
           + เพิ่มชื่อ
         </button>
       </fieldset>
+      <p className="rounded-md bg-surface-2 p-3 text-text-muted">“ตั้งแต่บท” ใช้กันสปอยล์: ก่อนถึงบทนั้นจะไม่แสดงและไม่ส่งให้ AI ว่าง = รู้ตั้งแต่ต้น</p>
       <label className="block">
         <span className="mb-1 block text-text-muted">พูดกับบางคนต่างออกไป (บรรทัดละคู่ “ผู้ฟัง = สรรพนาม”)</span>
         <textarea
@@ -228,6 +240,15 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel, onDirty }
         )}
       </div>
     </div>
+  )
+}
+
+function FromChapter({ label, value, onChange }) {
+  return (
+    <label className="flex items-center gap-2 text-text-muted">
+      <span className="whitespace-nowrap">ตั้งแต่บท</span>
+      <input aria-label={label} type="number" min="1" inputMode="numeric" className={`${field} w-20`} value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} />
+    </label>
   )
 }
 

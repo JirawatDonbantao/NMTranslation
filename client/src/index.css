@@ -139,7 +139,6 @@ body {
 @keyframes nmt-sheet-up {
   from {
     transform: translateY(24px);
-    opacity: 0;
   }
 }
 @media (min-width: 640px) {
@@ -150,7 +149,6 @@ body {
 @keyframes nmt-sheet-side {
   from {
     transform: translateX(24px);
-    opacity: 0;
   }
 }
 

@@ -6,21 +6,24 @@ import PageHead from '../components/PageHead'
 import { Button, LoadError, Notice, Spinner } from '../components/ui'
 import { CHAPTERS_PER_REQUEST, formatNumber, inputClass, requestsFor } from '../lib/styles'
 import { timeTH } from '../lib/quota'
+import { useTermDrafts } from '../lib/useTermDrafts'
 import { navigate } from '../lib/router'
 
 // 08 เพิ่มตอน: ลากวางไฟล์ .txt หลายไฟล์ หรือวางข้อความยาว → ระบบแบ่งตอนให้ดูก่อน → บันทึก (แล้วแปลเลย/เก็บไว้ก่อน)
 function AddChapters({ seriesId }) {
   const [series, setSeries] = useState(null)
   const [quota, setQuota] = useState(null)
-  const [tab, setTab] = useState('files')
-  const [files, setFiles] = useState([]) // [{ name, text }]
-  const [pasted, setPasted] = useState('')
+  const drafts = useTermDrafts(seriesId)
+  const [kept] = useState(() => drafts.get('chapters')?.form ?? {}) // ใส่ค้างไว้ก่อนไปหน้าอื่น
+  const [tab, setTab] = useState(kept.tab ?? 'files')
+  const [files, setFiles] = useState(kept.files ?? []) // [{ name, text }]
+  const [pasted, setPasted] = useState(kept.pasted ?? '')
   const [preview, setPreview] = useState(null) // [{ title, words, number, duplicate }]
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [linkImport, setLinkImport] = useState(false) // เฟส 3.7 C: เปิดด้วย NMT_LINK_IMPORT=1 ที่ server
-  const [links, setLinks] = useState('')
+  const [links, setLinks] = useState(kept.links ?? '')
   const [linkResults, setLinkResults] = useState(null) // [{ url, text } | { url, error }]
   const inputRef = useRef(null)
   const previewRun = useRef(0) // กันคำตอบเก่าที่มาช้าทับรายการไฟล์ล่าสุด
@@ -32,6 +35,15 @@ function AddChapters({ seriesId }) {
       .then((f) => setLinkImport(Boolean(f?.linkImport)))
       .catch(() => setLinkImport(false))
   }, [seriesId])
+
+  // เก็บที่ใส่ค้างไว้ (บันทึกแล้วล้าง)
+  const saved = useRef(false)
+  const setDraft = drafts.set
+  useEffect(() => {
+    if (saved.current) return
+    const any = Boolean(files.length || pasted.trim() || links.trim())
+    setDraft('chapters', any ? { form: { tab, files, pasted, links }, dirty: true } : null)
+  }, [tab, files, pasted, links, setDraft])
 
   // ไม่ส่งลิงก์เป็นชื่อไฟล์ (ไม่งั้นชื่อตอนกลายเป็น URL) · ชื่อตอนมาจากหัวตอนในเนื้อหา
   const fetchedItems = (linkResults ?? []).filter((r) => r.text).map((r) => ({ text: r.text }))
@@ -116,12 +128,23 @@ function AddChapters({ seriesId }) {
     setError('')
     try {
       await apiRequest(`/series/${seriesId}/chapters`, { method: 'POST', body: { items, skipSameNumber: true } })
+      saved.current = true
+      drafts.set('chapters', null)
       navigate(`/s/${seriesId}${translateNow ? '?translate=1' : ''}`, { replace: true })
     } catch (err) {
       setError(err.message)
       setBusy(false)
     }
   }
+
+  // กลับมาพร้อมของค้าง → แบ่งตอนให้ดูเลย
+  const resumed = useRef(false)
+  useEffect(() => {
+    if (resumed.current) return
+    resumed.current = true
+    const list = kept.tab === 'paste' ? (kept.pasted?.trim() ? [{ text: kept.pasted }] : []) : kept.tab === 'files' ? (kept.files ?? []) : []
+    if (list.length) runPreview(list)
+  })
 
   if (!series) return error ? <LoadError message={error} /> : <Spinner />
 

@@ -3,13 +3,13 @@ import { useEffect, useState } from 'react'
 import { BookOpen, Check, ChevronRight, Pencil, Trash2, UserRound } from 'lucide-react'
 import { apiRequest } from '../api'
 import { KIND_LABEL, glossaryStatus } from '../glossaryKinds'
-import { profileSummary } from '../lib/characterProfile'
+import { profileAt, profileSummary } from '../lib/characterProfile'
 import { termFormOf } from '../lib/glossaryList'
 import { readPath } from '../lib/router'
 import TermFields from './TermFields'
 import { Button, Notice } from './ui'
 
-function TermDetail({ entry, entries, duplicates = [], draft, onDraft, onSave, onConfirm, onDelete, onSelect, busy, error, onCloseError }) {
+function TermDetail({ entry, entries, latest, duplicates = [], draft, onDraft, onSave, onConfirm, onDelete, onSelect, busy, error, onCloseError }) {
   const status = glossaryStatus(entry)
   const startEdit = () => onDraft({ form: termFormOf(entry), dirty: false })
   const errorBox = error && (
@@ -30,7 +30,7 @@ function TermDetail({ entry, entries, duplicates = [], draft, onDraft, onSave, o
         <p lang="en" className="text-lg font-medium break-words">
           {entry.source}
         </p>
-        <TermFields form={form} autoFocus onChange={(next) => onDraft({ form: next, dirty: JSON.stringify(next) !== JSON.stringify(termFormOf(entry)) })} />
+        <TermFields form={form} focus="target" onChange={(next) => onDraft({ form: next, dirty: JSON.stringify(next) !== JSON.stringify(termFormOf(entry)) })} />
         {errorBox}
         <div className="flex gap-2">
           <Button type="submit" variant="translator" className="flex-1" disabled={busy || !form.target.trim()}>
@@ -44,7 +44,7 @@ function TermDetail({ entry, entries, duplicates = [], draft, onDraft, onSave, o
     )
   }
 
-  const members = entry.kind === 'group' ? entries.filter((e) => e.profile?.groups?.some((g) => g.toLowerCase() === entry.source.toLowerCase())) : []
+  const members = entry.kind === 'group' ? entries.filter((e) => profileAt(e, latest).profile?.groups?.some((g) => g.toLowerCase() === entry.source.toLowerCase())) : []
   return (
     <div className="space-y-4">
       <div>
@@ -103,7 +103,10 @@ function TermDetail({ entry, entries, duplicates = [], draft, onDraft, onSave, o
       {members.length > 0 && (
         <p className="text-sm">
           <span className="text-text-muted">คนในสังกัดนี้ </span>
-          {members.map((m) => m.target).join(', ')}
+          {members.map((m) => m.target).join(', ')}{' '}
+          <a className="inline-flex min-h-11 items-center text-translator underline" href={`#/s/${entry.seriesId}/characters?view=groups&focus=${encodeURIComponent(entry.source)}`}>
+            ดูหน้าตระกูล
+          </a>
         </p>
       )}
       <Usage key={entry.id} entry={entry} />

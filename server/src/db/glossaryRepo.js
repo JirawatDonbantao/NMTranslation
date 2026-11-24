@@ -36,6 +36,7 @@ const SERIES_SELECT = `
     (SELECT COUNT(*) FROM glossary_entries g WHERE g.series_id = s.id) AS entryCount,
     (SELECT COUNT(*) FROM glossary_entries g WHERE g.series_id = s.id AND g.status = 'trial') AS trialCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id) AS chapterCount,
+    COALESCE((SELECT MAX(c.number) FROM chapters c WHERE c.series_id = s.id AND COALESCE(c.edited_translation, c.ai_translation) IS NOT NULL), 0) AS latestTranslated,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND (c.ai_translation IS NOT NULL OR c.manual = 1)) AS doneCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND (c.ai_translation IS NOT NULL OR c.manual = 1) AND c.read_at IS NULL) AS unreadCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.status = 'failed') AS failedCount,
@@ -120,7 +121,7 @@ function deleteSeries(id) {
 }
 
 // ---------- ศัพท์ (glossary entries) ----------
-const ENTRY_COLUMNS = 'id, series_id AS seriesId, source, target, kind, note, avoid, origin, status, profile AS profileRaw';
+const ENTRY_COLUMNS = 'id, series_id AS seriesId, source, target, kind, note, avoid, origin, status, profile AS profileRaw, (SELECT updated_at FROM character_images i WHERE i.entry_id = glossary_entries.id) AS imageVersion';
 // แถว DB → object (profile เป็น object หรือ null · เฟส 3.8 A)
 const toEntry = (row) => {
   if (!row) return null;
@@ -229,7 +230,39 @@ function setProfile(id, profile) {
 }
 
 // ตั้งข้อมูลตัวละครสองตัวพร้อมกัน (สลับชื่อหลัก / ผูกชื่อ) สำเร็จทั้งคู่หรือไม่เปลี่ยนเลย
-const setProfiles = db.transaction((pairs) => pairs.map(([id, profile]) => setProfile(id, profile)));
+// images(fn) = ย้าย/คัดลอกรูปในธุรกรรมเดียวกัน
+const setProfiles = db.transaction((pairs, images) => {
+  images?.();
+  return pairs.map(([id, profile]) => setProfile(id, profile));
+});
+
+// ---------- รูปตัวละคร ----------
+// updated_at ใช้เป็นเลขรุ่นในลิงก์รูป: ต้องไม่ซ้ำของเดิมแม้เปลี่ยนในมิลลิวินาทีเดียวกัน
+const putImage = (entryId, image) => {
+  const old = db.prepare('SELECT updated_at AS at FROM character_images WHERE entry_id = ?').get(entryId)?.at ?? 0;
+  db.prepare(
+    `INSERT INTO character_images (entry_id, data, type, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (entry_id) DO UPDATE SET data = excluded.data, type = excluded.type, updated_at = excluded.updated_at`
+  ).run(entryId, image.data, image.type, Math.max(Date.now(), old + 1));
+};
+const getImage = (entryId) => db.prepare('SELECT data, type FROM character_images WHERE entry_id = ?').get(entryId) ?? null;
+function setImage(entryId, image) {
+  if (image) putImage(entryId, image);
+  else db.prepare('DELETE FROM character_images WHERE entry_id = ?').run(entryId);
+  return getEntry(entryId);
+}
+// รวมชื่อ: ตัวหลักยังไม่มีรูป → ใช้รูปของชื่อที่รวมเข้ามา (ของเดิมยังเก็บไว้ แยกออกแล้วกลับมา)
+function copyImageIfMissing(fromId, toId) {
+  const image = getImage(fromId);
+  if (image && !getImage(toId)) putImage(toId, image);
+}
+// สลับชื่อหลัก: รูปของคนนี้ย้ายตามไปชื่อใหม่ · ชื่อใหม่มีรูปอยู่แล้ว = สลับกัน ไม่มีรูปไหนหาย
+function moveImage(fromId, toId) {
+  const [from, to] = [getImage(fromId), getImage(toId)];
+  if (!from) return;
+  putImage(toId, from);
+  setImage(fromId, to);
+}
 
 // แก้โน้ตอย่างเดียว ไม่เปลี่ยนสถานะ/ที่มาของศัพท์ (ค้น-แทนที่ชื่อ)
 function setNote(id, note) {
@@ -272,5 +305,9 @@ module.exports = {
   setNote,
   setProfile,
   setProfiles,
+  getImage,
+  setImage,
+  copyImageIfMissing,
+  moveImage,
   deleteEntry,
 };

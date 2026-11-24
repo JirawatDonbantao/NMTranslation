@@ -5,12 +5,29 @@ import SeriesForm from '../components/SeriesForm'
 import { Button, Notice } from '../components/ui'
 import { inputClass } from '../lib/styles'
 import { navigate } from '../lib/router'
+import { useTermDrafts } from '../lib/useTermDrafts'
 import { saveCoverChange } from '../lib/cover'
 
 // 07 เพิ่มเรื่องใหม่: ชื่อ + แนวเรื่อง + น้ำเสียง + ศัพท์เริ่มต้น (ไม่บังคับ) → ไปหน้าเพิ่มตอนต่อ
 function NewSeries() {
-  const [form, setForm] = useState({ name: '', genres: [], styleNote: '', synopsis: '', modelPref: '', rights: 'private' })
-  const [terms, setTerms] = useState('')
+  const drafts = useTermDrafts('new-series')
+  const kept = drafts.get('form')?.form // พิมพ์ค้างไว้ก่อนไปหน้าอื่น
+  const [form, setFormState] = useState(kept?.form ?? { name: '', genres: [], styleNote: '', synopsis: '', modelPref: '', rights: 'private' })
+  const [terms, setTermsState] = useState(kept?.terms ?? '')
+  const keep = (next) => {
+    const value = { form, terms, ...next }
+    const f = value.form
+    const any = f.name.trim() || f.genres.length || f.styleNote.trim() || f.synopsis.trim() || f.cover || value.terms.trim()
+    drafts.set('form', any ? { form: value, dirty: true } : null)
+  }
+  const setForm = (next) => {
+    setFormState(next)
+    keep({ form: next })
+  }
+  const setTerms = (next) => {
+    setTermsState(next)
+    keep({ terms: next })
+  }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -24,13 +41,15 @@ function NewSeries() {
       created = await apiRequest('/series', { method: 'POST', body: { ...fields, name: form.name.trim() } })
       await saveCoverChange(created.id, cover)
       if (terms.trim()) await apiRequest(`/series/${created.id}/glossary/import`, { method: 'POST', body: { text: terms } })
+      drafts.set('form', null)
       navigate(`/s/${created.id}/add`, { replace: true })
     } catch (err) {
       const lines = err.details?.map((d) => `บรรทัด ${d.line}: ${d.message}`).join(', ')
       if (created) {
         // สร้างเรื่องแล้ว แต่ศัพท์มีบรรทัดผิด → ไปแก้ศัพท์ทีหลังในหน้า Glossary ได้
         setError(`สร้างเรื่องแล้ว แต่ยังบันทึกไม่ครบ — ${lines || err.message}`)
-        setForm((f) => ({ ...f, createdId: created.id }))
+        drafts.set('form', null) // สร้างแล้ว กลับมาหน้านี้ต้องไม่เผลอสร้างซ้ำ
+        setFormState((f) => ({ ...f, createdId: created.id }))
       } else setError(err.message)
     } finally {
       setSaving(false)

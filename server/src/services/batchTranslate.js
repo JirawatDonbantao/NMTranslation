@@ -7,6 +7,7 @@ const gemini = require('./geminiTranslate');
 const glossaryRepo = require('../db/glossaryRepo');
 const chapterRepo = require('../db/chapterRepo');
 const { matchEntries } = require('./glossary');
+const { entriesAt } = require('./characterProfile');
 const { createTermsSplitter } = require('./termExtraction');
 const { collectTerms } = require('./termCollector');
 const { wantedProfiles } = require('./characterProfile');
@@ -49,7 +50,8 @@ function splitParts(translation) {
 async function translateBatch(chapters, series, signal) {
   const text = buildBatchInput(chapters);
   const allEntries = glossaryRepo.listEntries(series.id);
-  const glossaryEntries = matchEntries(text, allEntries);
+  // รวดหลายตอน: ใช้ความรู้ ณ ตอนแรกของรวด (ตอนหลังรู้ช้าไปหน่อย ดีกว่าตอนแรกรู้ก่อนเวลา)
+  const glossaryEntries = matchEntries(text, entriesAt(allEntries, chapters[0].id ? chapterRepo.numberAt(chapters[0].id) : null));
   const collectStyle = wantsStyleSuggestion(series);
   const systemInstruction = [
     gemini.buildSystemInstruction('novel', {

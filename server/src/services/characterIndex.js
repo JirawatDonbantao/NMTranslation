@@ -4,7 +4,7 @@
 const chapterRepo = require('../db/chapterRepo');
 const glossaryRepo = require('../db/glossaryRepo');
 const { parseHeading } = require('../utils/chapterTitle');
-const { aliasNames } = require('./characterProfile');
+const { aliasNames, entriesAt } = require('./characterProfile');
 
 const statsCache = new Map(); // seriesId → { key, stats }
 const mergeCache = new Map();
@@ -32,7 +32,7 @@ function bodyLines(text) {
 
 function keyOf(seriesId, entries) {
   const hashes = chapterRepo.listHashes(seriesId);
-  return JSON.stringify([hashes, chapterRepo.listNumbers(seriesId), chapterRepo.listTranslatedIds(seriesId), entries.map((e) => [e.id, e.source, e.kind, e.kind === 'character' ? [e.note, aliasNames(e), e.profile?.notSame] : 0])]);
+  return JSON.stringify([hashes, chapterRepo.listNumbers(seriesId), chapterRepo.listTranslatedIds(seriesId), entries.map((e) => [e.id, e.source, e.kind, e.kind === 'character' ? [e.note, e.profile?.aliases, e.profile?.notSame] : 0])]);
 }
 
 function cached(cache, seriesId, key, compute) {
@@ -81,10 +81,12 @@ function computeStats(seriesId, characters) {
 // mention = พูดถึงครั้งแรก · appearance = ปรากฏตัวครั้งแรกที่ระบบเดา (null = ยังไม่เจอว่าอยู่ในฉาก) · ผู้ใช้ยืนยันเก็บใน profile.firstChapter
 function listCharacters(seriesId) {
   const entries = glossaryRepo.listEntries(seriesId);
+  // ชื่ออื่นที่ยังไม่ถึงบทที่รู้ = ยังเป็นคนละการ์ด
+  const known = entriesAt(entries, chapterRepo.latestTranslated(seriesId));
   const characters = entries.filter((e) => e.kind === 'character');
-  const stats = cached(statsCache, seriesId, keyOf(seriesId, entries), () => computeStats(seriesId, characters));
+  const stats = cached(statsCache, seriesId, keyOf(seriesId, entries), () => computeStats(seriesId, known.filter((e) => e.kind === 'character')));
   const owner = new Map();
-  for (const e of entries) for (const a of aliasNames(e)) owner.set(a.toLowerCase(), e.id);
+  for (const e of known) for (const a of aliasNames(e)) owner.set(a.toLowerCase(), e.id);
   return characters.map((e) => ({ ...e, ...stats.get(e.id), aliasOf: owner.get(e.source.toLowerCase()) ?? null }));
 }
 
@@ -118,6 +120,9 @@ function computeMerges(seriesId, entries) {
   const pairs = new Map();
   const add = (a, b, type, reason) => {
     if (a.id === b.id) return;
+    // ผูกไว้แล้วแต่ยังไม่ถึงบทที่รู้ → ไม่ถามซ้ำ (ถามแล้วเท่ากับสปอยล์)
+    const linked = (x, y) => aliasNames(x).some((n) => n.toLowerCase() === y.source.toLowerCase());
+    if (linked(a, b) || linked(b, a)) return;
     const refused = (x, y) => (x.profile?.notSame ?? []).some((n) => n.toLowerCase() === y.source.toLowerCase());
     if (refused(a, b) || refused(b, a)) return;
     // ชื่อหลัก = ชื่อที่มีคนผูกอยู่แล้ว หรือเจอบ่อยกว่า

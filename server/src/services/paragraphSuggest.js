@@ -4,6 +4,7 @@
 const gemini = require('./geminiTranslate');
 const glossaryRepo = require('../db/glossaryRepo');
 const { matchEntries } = require('./glossary');
+const { entriesAt } = require('./characterProfile');
 const { splitParagraphs } = require('../utils/paragraphs');
 const { postprocessTranslation } = require('../utils/postprocess');
 
@@ -15,7 +16,7 @@ const SINGLE_RULE =
   'Do not translate or repeat the context, do not add a chapter title, terms list, or summary.';
 
 // untranslated = เลขย่อหน้าที่ยังไม่ได้แปล (ตอนแปลเอง) → ไม่ใช้เป็นตัวอย่างคำแปล
-function buildRequest({ chapter, series, index, untranslated = [], previousSummary = '' }) {
+function buildRequest({ chapter, series, index, untranslated = [], previousSummary = '', chapterNumber = null }) {
   const source = splitParagraphs(chapter.sourceText);
   if (!source[index]) throw makeError('ไม่พบย่อหน้านี้', 'BAD_INDEX', { status: 400 });
   const current = splitParagraphs(chapter.editedTranslation ?? chapter.aiTranslation ?? '');
@@ -26,7 +27,7 @@ function buildRequest({ chapter, series, index, untranslated = [], previousSumma
     context.push(`SRC: ${source[i].text.trim()}${thai ? `\nTH: ${thai}` : ''}`);
   }
   const paragraph = source[index].text.trim();
-  const entries = series ? matchEntries(`${context.join('\n')}\n${paragraph}`, glossaryRepo.listEntries(series.id)) : [];
+  const entries = series ? matchEntries(`${context.join('\n')}\n${paragraph}`, entriesAt(glossaryRepo.listEntries(series.id), chapterNumber)) : [];
   const parts = [
     gemini.buildSystemInstruction('novel', {
       glossaryEntries: entries,
@@ -42,8 +43,8 @@ function buildRequest({ chapter, series, index, untranslated = [], previousSumma
   return { systemInstruction: parts.join('\n\n'), text: paragraph };
 }
 
-async function suggestParagraph({ chapter, series, index, untranslated, previousSummary, modelId = null, signal, onEvent }) {
-  const { systemInstruction, text } = buildRequest({ chapter, series, index, untranslated, previousSummary });
+async function suggestParagraph({ chapter, series, index, untranslated, previousSummary, chapterNumber = null, modelId = null, signal, onEvent }) {
+  const { systemInstruction, text } = buildRequest({ chapter, series, index, untranslated, previousSummary, chapterNumber });
   let usedModel = null;
   const raw = await gemini.translateText(text, 'novel', {
     systemInstruction,

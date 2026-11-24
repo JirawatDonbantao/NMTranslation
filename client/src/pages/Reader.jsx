@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Flag, Languages, List, Pencil, PanelsTopLeft } from 'lucide-react'
 import { API_BASE, apiRequest } from '../api'
 import ReaderChapters from '../components/ReaderChapters'
+import TermPicker from '../components/TermPicker'
 import ReaderSettings from '../components/ReaderSettings'
 import { FlagForm, ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
 import { Notice, Spinner } from '../components/ui'
@@ -294,7 +295,9 @@ function Reader({ chapterId, mode }) {
             return (
               <div key={i} className="mb-[0.9em]">
                 <p
+                  {...(translator ? { 'data-pick': 'target', 'data-para': i } : {})}
                   onClick={() => {
+                    if (window.getSelection()?.isCollapsed === false) return // ลากเลือกข้อความ ไม่ใช่การแตะ
                     if (isSelected && tool) return // กำลังแก้/แจ้งอยู่ แตะซ้ำไม่ปิด
                     setTool(null)
                     setSelected(isSelected ? null : i)
@@ -306,6 +309,7 @@ function Reader({ chapterId, mode }) {
                 {sourceShown && (
                   <p
                     lang="en"
+                    {...(translator ? { 'data-pick': 'source', 'data-para': i } : {})}
                     className="mt-1 border-l-2 border-border pl-3 font-ui text-text-muted"
                     style={{ fontSize: '0.8em', lineHeight: 1.6 }}
                   >
@@ -416,6 +420,9 @@ function Reader({ chapterId, mode }) {
             </p>
           )}
         </article>
+      )}
+      {translator && chapter.hasTranslation && (
+        <TermPicker seriesId={chapter.seriesId} pairs={pairs} showToast={showToast} onReplaced={() => apiRequest(`/chapters/${chapter.id}`).then(setChapter)} />
       )}
       {toast}
     </div>

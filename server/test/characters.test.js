@@ -381,3 +381,92 @@ test('กันสปอยล์: ตอนที่ยังไม่แปล
   assert.ok(!JSON.stringify([await effie(), await usage('Aspect')]).includes('died'));
   assert.equal((await call('GET', '/glossary/99999/usage')).status, 404);
 });
+
+// ---------- รูปตัวละคร ----------
+const PNG = 'data:image/png;base64,' + Buffer.from('fake-image-1').toString('base64');
+const PNG2 = 'data:image/png;base64,' + Buffer.from('fake-image-2').toString('base64');
+test('รูปตัวละคร: ใส่/เปลี่ยน/เอาออก ไม่เปลี่ยนสถานะชื่อ · รวมชื่อ/สลับชื่อหลักรูปไม่หาย · ลบตัวละครรูปหายตาม', async () => {
+  const series = await seriesWith('Pics', [{ source: 'Nephis', target: 'เนฟิส' }, { source: 'Changing Star', target: 'ดารา' }, { source: 'Rune', target: 'รูน', kind: 'term' }]);
+  glossaryRepo.addAutoEntries(series.id, [{ source: 'Effie', target: 'เอฟฟี่', kind: 'character', note: '' }]);
+  const find = (s) => glossaryRepo.listEntries(series.id).find((e) => e.source === s);
+  const img = async (s) => {
+    const r = await fetch(`${base}/glossary/${find(s).id}/image`);
+    return r.status === 200 ? Buffer.from(await r.arrayBuffer()).toString() : null;
+  };
+  assert.equal(find('Nephis').imageVersion, null);
+  const put = (s, dataUrl) => call('PUT', `/glossary/${find(s).id}/image`, { dataUrl });
+  const v1 = (await put('Nephis', PNG)).data.imageVersion;
+  const v2 = (await put('Nephis', PNG2)).data.imageVersion;
+  assert.ok(v1 && v2 > v1, 'เลขรุ่นเปลี่ยนทุกครั้ง');
+  assert.equal(await img('Nephis'), 'fake-image-2');
+  assert.equal((await put('Rune', PNG)).status, 404, 'ไม่ใช่ตัวละคร');
+  assert.equal((await put('Nephis', 'data:text/html;base64,PGI+')).status, 400);
+  await put('Effie', PNG);
+  assert.deepEqual([find('Effie').status, find('Effie').origin], ['trial', 'auto'], 'ใส่รูปไม่ใช่การยืนยันชื่อ');
+
+  await call('POST', `/glossary/${find('Changing Star').id}/merge`, { otherId: find('Nephis').id });
+  assert.equal(await img('Changing Star'), 'fake-image-2', 'ตัวหลักไม่มีรูป ใช้รูปของชื่อที่รวมเข้ามา');
+  await put('Changing Star', PNG);
+  await call('POST', `/glossary/${find('Changing Star').id}/make-main`, { name: 'Nephis' });
+  assert.deepEqual([await img('Nephis'), await img('Changing Star')], ['fake-image-1', 'fake-image-2'], 'รูปของการ์ดย้ายตามชื่อหลัก ไม่มีรูปไหนหาย');
+
+  assert.equal((await call('DELETE', `/glossary/${find('Nephis').id}/image`)).data.imageVersion, null);
+  const effie = find('Effie').id;
+  await call('DELETE', `/glossary/${effie}`);
+  assert.equal(glossaryRepo.getImage(effie), null);
+});
+
+// ---------- มีผลตั้งแต่บทที่ ----------
+test('มีผลตั้งแต่บทที่: ชื่ออื่น/สังกัดไม่เข้า prompt ของบทก่อนหน้า · ตอนไม่มีเลขใช้บทก่อนหน้า · ไม่ตั้ง = เหมือนเดิมทุกตัวอักษร', async () => {
+  const { entriesAt, normalizeProfile } = require('../src/services/characterProfile');
+  const { matchEntries } = require('../src/services/glossary');
+  const series = await seriesWith('From', [{ source: 'Sunny', target: 'ซันนี่' }, { source: 'Lost', target: 'ผู้สูญหาย' }]);
+  const find = (s) => glossaryRepo.listEntries(series.id).find((e) => e.source === s);
+  const saved = await call('PUT', `/glossary/${find('Sunny').id}`, {
+    profile: { self: 'ฉัน', aliases: [{ name: 'Lost', type: 'true', from: 3 }, { name: 'Sunless' }], groups: ['Han Li', 'Academy'], groupFrom: { 'han li': 2, nothing: 5, academy: -1 } },
+  });
+  assert.deepEqual(saved.data.profile.aliases, [{ name: 'Lost', type: 'true', from: 3 }, { name: 'Sunless', type: '' }]);
+  assert.deepEqual(saved.data.profile.groupFrom, { 'han li': 2 });
+  const block = (n) => buildGlossaryBlock(matchEntries('Sunny met Lost.', entriesAt(glossaryRepo.listEntries(series.id), n)));
+  assert.ok(!/Lost \[True/.test(block(1)) && !block(1).includes('Han Li') && block(1).includes('Academy') && block(1).includes('Sunless'));
+  assert.ok(block(2).includes('Han Li') && !block(2).includes('same person as Lost'));
+  assert.ok(block(3).includes('same person as Lost [True Name]'));
+  assert.equal(block(null), block(3), 'แปลด่วน (ไม่รู้บท) ไม่ตัด');
+  const plain = normalizeProfile({ self: 'ผม', aliases: ['A'], groups: ['B'] });
+  assert.deepEqual(plain.aliases, [{ name: 'A', type: '' }]);
+  assert.equal('groupFrom' in plain, false);
+
+  const items = ['Prologue\n\nSunny.', 'Chapter 1: A\n\nLost ran.', 'Chapter 3: C\n\nLost ran to Sunny.'].map((text) => ({ text }));
+  const { data } = await call('POST', `/series/${series.id}/chapters`, { items });
+  const ids = data.added.map((c) => c.id);
+  assert.deepEqual(ids.map((id) => chapterRepo2.numberAt(id)), [0, 1, 3]);
+
+  // หน้าตัวละคร: แปลถึงบท 1 → ยังเป็นคนละการ์ด และไม่ถามรวม (ถาม = สปอยล์) · แปลถึงบท 3 → รวมการ์ด
+  const list = async () => (await call('GET', `/series/${series.id}/characters`)).data;
+  chapterRepo2.saveTranslation(ids[1], 'ก', 'm');
+  assert.equal((await list()).find((c) => c.source === 'Lost').aliasOf, null);
+  assert.deepEqual((await call('GET', `/series/${series.id}/characters/merge-suggestions`)).data, []);
+  chapterRepo2.saveTranslation(ids[2], 'ข', 'm');
+  assert.equal((await list()).find((c) => c.source === 'Lost').aliasOf, find('Sunny').id);
+});
+test('มีผลตั้งแต่บทที่: คำขอแปลจริงของบทนั้นใช้ข้อมูล ณ บทนั้น', async () => {
+  const series = await seriesWith('From2', [{ source: 'Jet', target: 'เจ็ท' }]);
+  await call('PUT', `/glossary/${glossaryRepo.listEntries(series.id)[0].id}`, { profile: { self: 'ฉัน', groups: ['Night House'], groupFrom: { 'night house': 2 } } });
+  const { data } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: A\n\nJet ran.' }, { text: 'Chapter 2: B\n\nJet sat.' }] });
+  const seen = [];
+  const original = gemini.translateText;
+  gemini.translateText = async (text, _p, options) => {
+    seen.push(options.systemInstruction.includes('Night House'));
+    options.onChunk?.('บทที่ 1: ก\n\nเจ็ทวิ่ง');
+    return 'บทที่ 1: ก\n\nเจ็ทวิ่ง';
+  };
+  try {
+    for (const c of data.added) {
+      const r = await fetch(`${base}/chapters/${c.id}/translate/stream`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      await r.text();
+    }
+  } finally {
+    gemini.translateText = original;
+  }
+  assert.deepEqual(seen, [false, true]);
+});

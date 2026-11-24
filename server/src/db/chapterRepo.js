@@ -146,6 +146,25 @@ function listTranslatedSources(seriesId) {
     )
     .all(seriesId);
 }
+// บทที่ตอนนี้อยู่ (กันสปอยล์): เลขบทของตัวเอง · ตอนไม่มีเลข = บทก่อนหน้าที่มีเลข · ตอนนำ = 0
+function numberAt(id) {
+  const row = db.prepare('SELECT series_id AS seriesId, position, number FROM chapters WHERE id = ?').get(id);
+  if (!row) return null;
+  if (row.number !== null) return row.number;
+  return (
+    db
+      .prepare('SELECT number FROM chapters WHERE series_id = ? AND number IS NOT NULL AND (position < ? OR (position = ? AND id < ?)) ORDER BY position DESC, id DESC LIMIT 1')
+      .get(row.seriesId, row.position, row.position, id)?.number ?? 0
+  );
+}
+// บทล่าสุดที่แปลแล้ว (0 = ยังไม่มี)
+function latestTranslated(seriesId) {
+  return (
+    db
+      .prepare('SELECT MAX(number) AS n FROM chapters WHERE series_id = ? AND COALESCE(edited_translation, ai_translation) IS NOT NULL')
+      .get(seriesId)?.n ?? 0
+  );
+}
 function listTranslatedIds(seriesId) {
   return db
     .prepare(`SELECT id FROM chapters WHERE series_id = ? AND COALESCE(edited_translation, ai_translation) IS NOT NULL ORDER BY position, id`)
@@ -577,6 +596,8 @@ module.exports = {
   listSources,
   listTranslatedSources,
   listTranslatedIds,
+  numberAt,
+  latestTranslated,
   listExtras,
   setCustomTitle,
   inTransaction,

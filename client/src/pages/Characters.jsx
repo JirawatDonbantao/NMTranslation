@@ -1,19 +1,25 @@
 // เฟส 3.10 B: ตัวละครของเรื่อง (โหมดนักแปลเท่านั้น กันสปอยล์) — ข้อมูลชุดเดียวกับคลังศัพท์ แก้ที่ไหนก็ได้ ไม่ขัดกัน
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, BookA, Check, Link2, Pencil, Plus, Search, SearchX, Star, Unlink, Users } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, BookA, Check, ImagePlus, Link2, Pencil, Plus, Search, SearchX, Star, Trash2, Unlink, Users } from 'lucide-react'
 import { apiRequest } from '../api'
 import { MergeDialog, MergeSuggestions } from '../components/MergeCharacters'
+import Avatar from '../components/Avatar'
 import CharacterProfileForm from '../components/CharacterProfileForm'
 import ProfileSuggestion from '../components/ProfileSuggestion'
+import GroupsView from '../components/GroupsView'
+import ImageCropper from '../components/ImageCropper'
 import PageHead from '../components/PageHead'
 import Sheet from '../components/Sheet'
 import SeriesNav from '../components/SeriesNav'
-import { Button, Chip, EmptyState, LoadError, Notice, Spinner } from '../components/ui'
+import { Button, Chip, EmptyState, LoadError, Notice, Segmented, Spinner } from '../components/ui'
 import { glossaryStatus } from '../glossaryKinds'
-import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, groupLabels, hasPronouns, sameThaiName } from '../lib/characterProfile'
+import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, groupLabels, hasPronouns, hiddenAt, profileAt, sameThaiName } from '../lib/characterProfile'
 import { paginate } from '../lib/glossaryList'
 import { navigate, readPath } from '../lib/router'
 import { inputClass } from '../lib/styles'
+import { checkImageFile, loadImage } from '../lib/cover'
+import { saveImage } from '../lib/characterImage'
+import { useTermDrafts } from '../lib/useTermDrafts'
 import { useConfirm } from '../lib/useConfirm'
 import { useToast } from '../lib/useToast'
 
@@ -28,13 +34,17 @@ const FILTERS = [
 
 const fetchAll = (id) => Promise.all([apiRequest(`/series/${id}`), apiRequest(`/series/${id}/characters`), apiRequest(`/series/${id}/characters/merge-suggestions`).catch(() => []), apiRequest(`/series/${id}/glossary`)]) // หาคู่ไม่ได้ ก็ยังดูตัวละครได้
 
-function Characters({ seriesId, initialQuery = '' }) {
+function Characters({ seriesId, route }) {
+  const initialQuery = route.query.get('q') ?? ''
+  const view = route.query.get('view') === 'groups' ? 'groups' : 'people'
+  const focusGroup = route.query.get('focus')
+  const drafts = useTermDrafts(seriesId) // ฟอร์มที่แก้ค้าง key = profile:<id>
+  const [cropping, setCropping] = useState(null) // { entry, image } กำลังจัดรูป
   const [series, setSeries] = useState(null)
   const [characters, setCharacters] = useState(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState(null) // การ์ดที่เปิดดู
-  const [dirty, setDirty] = useState(false) // ฟอร์มในแผ่นแก้ค้าง
   const [dialog, confirm] = useConfirm()
   const [filter, setFilter] = useState('all')
   const [pageNo, setPageNo] = useState(1)
@@ -76,13 +86,6 @@ function Characters({ seriesId, initialQuery = '' }) {
     }
   }, [seriesId, initialQuery])
 
-  useEffect(() => {
-    if (!dirty) return
-    const onLeave = (e) => e.preventDefault()
-    window.addEventListener('beforeunload', onLeave)
-    return () => window.removeEventListener('beforeunload', onLeave)
-  }, [dirty])
-
   // ชื่อเรียกอื่นไม่มีการ์ดของตัวเอง (อยู่ในการ์ดตัวหลัก) · ตัวที่เจอบ่อยขึ้นก่อน
   const mains = useMemo(
     () => (characters ?? []).filter((c) => c.aliasOf === null).map((c) => ({ ...c, sameThai: sameThaiName(c, characters) })).sort((a, b) => b.chapterCount - a.chapterCount || a.source.localeCompare(b.source)),
@@ -108,8 +111,8 @@ function Characters({ seriesId, initialQuery = '' }) {
   }
   const saveProfile = async (id, changes) => {
     if (await run(() => apiRequest(`/glossary/${id}`, { method: 'PUT', body: changes }), 'บันทึกแล้ว')) {
+      drafts.set(`profile:${id}`, null)
       setEditingId(null)
-      setDirty(false)
     }
   }
   const setAliases = (c, aliases, message) =>
@@ -120,29 +123,50 @@ function Characters({ seriesId, initialQuery = '' }) {
   const refuse = (main, other) => run(() => apiRequest(`/glossary/${main.id}/not-same`, { method: 'POST', body: { otherId: other.id } }), 'ไม่เสนอคู่นี้อีก')
 
   const opened = mains.find((c) => c.id === openId) ?? null
-  // ปิดแผ่น/เลิกแก้ ทั้งที่แก้ค้าง → ถามก่อน
-  const leaveForm = async () => {
-    if (dirty && !(await confirm({ title: 'ทิ้งที่แก้ไว้?', lines: ['ข้อมูลที่พิมพ์ในฟอร์มนี้ยังไม่ได้บันทึก'], confirmLabel: 'ทิ้งที่แก้', cancelLabel: 'กลับไปแก้ต่อ', tone: 'danger' }))) return false
-    setDirty(false)
-    setEditingId(null)
-    return true
+  const latest = series.latestTranslated
+  const openCard = (id) => {
+    setError('')
+    setOpenId(id)
+    setEditingId(drafts.get(`profile:${id}`)?.dirty ? id : null) // แก้ค้างไว้ → กลับเข้าฟอร์มเลย
   }
-  const closeSheet = async () => {
-    if (await leaveForm()) {
-      setOpenId(null)
-      setError('')
+  const closeSheet = () => {
+    setOpenId(null)
+    setEditingId(null)
+    setError('')
+  }
+  const cancelForm = async () => {
+    const key = `profile:${openId}`
+    if (drafts.get(key)?.dirty && !(await confirm({ title: 'ทิ้งที่แก้ไว้?', lines: ['ข้อมูลที่พิมพ์ในฟอร์มนี้ยังไม่ได้บันทึก'], confirmLabel: 'ทิ้งที่แก้', cancelLabel: 'กลับไปแก้ต่อ', tone: 'danger' }))) return
+    drafts.set(key, null)
+    setEditingId(null)
+  }
+  const pickImage = async (entry, file) => {
+    try {
+      checkImageFile(file)
+      setCropping({ entry, image: await loadImage(file) })
+    } catch (err) {
+      setError(err.message)
     }
   }
+  const closeCropper = () => {
+    URL.revokeObjectURL(cropping.image.src)
+    setCropping(null)
+  }
+  const removeImage = async (entry) => {
+    if (!(await confirm({ title: `เอารูปของ ${entry.target} ออก?`, lines: ['รูปนี้หายจากเว็บ ใส่ใหม่ได้ · ข้อมูลอื่นไม่เปลี่ยน'], confirmLabel: 'เอาออก', cancelLabel: 'เก็บไว้', tone: 'danger' }))) return
+    run(() => saveImage(entry.id, null), 'เอารูปออกแล้ว')
+  }
+  const showView = (next, focus) => navigate(`/s/${seriesId}/characters${next === 'groups' ? `?view=groups${focus ? `&focus=${encodeURIComponent(focus)}` : ''}` : ''}`, { replace: !focus })
 
   const test = FILTERS.find(([key]) => key === filter)[2]
   const q = query.trim().toLowerCase()
   const matches = (c) =>
     !q ||
-    [c.source, c.target, c.note, c.profile?.role, ...groupLabels(c.profile, entries).map((g) => g.label), ...(c.profile?.aliases ?? []).flatMap((a) => [a.name, byAlias.get(a.name.toLowerCase())?.target])].some((t) =>
+    [c.source, c.target, c.note, c.profile?.role, ...groupLabels(profileAt(c, latest).profile, entries).map((g) => g.label), ...(profileAt(c, latest).profile?.aliases ?? []).flatMap((a) => [a.name, byAlias.get(a.name.toLowerCase())?.target])].some((t) =>
       t?.toLowerCase().includes(q)
     )
-  const inGroup = (c, name) => (c.profile?.groups ?? []).some((g) => g.toLowerCase() === name.toLowerCase())
-  const groupNames = [...new Map(mains.flatMap((c) => groupLabels(c.profile, entries)).map((g) => [g.name.toLowerCase(), g])).values()]
+  const inGroup = (c, name) => (profileAt(c, latest).profile?.groups ?? []).some((g) => g.toLowerCase() === name.toLowerCase())
+  const groupNames = [...new Map(mains.flatMap((c) => groupLabels(profileAt(c, latest).profile, entries)).map((g) => [g.name.toLowerCase(), g])).values()]
   const found = mains.filter((c) => test(c) && matches(c) && (!group || inGroup(c, group)))
   const { page, pages, items } = paginate(found, pageNo, PAGE)
   const change = (fn) => {
@@ -154,9 +178,11 @@ function Characters({ seriesId, initialQuery = '' }) {
     <div className="space-y-4">
       {dialog}
       <PageHead series={series} title="ตัวละคร">
-        <Button icon={Plus} onClick={() => setAdding(adding ? null : { source: '', target: '' })} aria-expanded={Boolean(adding)}>
-          เพิ่มตัวละคร
-        </Button>
+        {view === 'people' && (
+          <Button icon={Plus} onClick={() => setAdding(adding ? null : { source: '', target: '' })} aria-expanded={Boolean(adding)}>
+            เพิ่มตัวละคร
+          </Button>
+        )}
       </PageHead>
       <SeriesNav seriesId={seriesId} active="characters" chapterCount={series.chapterCount} trialCount={series.trialCount} />
       {error && !opened && (
@@ -165,9 +191,22 @@ function Characters({ seriesId, initialQuery = '' }) {
         </Notice>
       )}
 
-      <MergeSuggestions pairs={pairs} characters={characters} onMerge={merge} onRefuse={refuse} />
+      <div className="max-w-sm">
+        <Segmented
+          label="มุมมอง"
+          value={view}
+          onChange={(v) => showView(v)}
+          options={[
+            ['people', 'ตัวละคร'],
+            ['groups', 'ตระกูล/สังกัด'],
+          ]}
+        />
+      </div>
+      {view === 'groups' && <GroupsView seriesId={seriesId} people={mains} entries={entries} latest={latest} focus={focusGroup} onOpen={(c) => openCard(c.id)} run={run} />}
 
-      {adding && (
+      {view === 'people' && <MergeSuggestions pairs={pairs} characters={characters} onMerge={merge} onRefuse={refuse} />}
+
+      {view === 'people' && adding && (
         <form
           className="grid gap-2 rounded-lg border border-border bg-surface p-4 sm:grid-cols-[1fr_1fr_auto]"
           onSubmit={async (e) => {
@@ -185,7 +224,7 @@ function Characters({ seriesId, initialQuery = '' }) {
         </form>
       )}
 
-      {mains.length === 0 ? (
+      {view === 'groups' ? null : mains.length === 0 ? (
         <EmptyState
           icon={Users}
           title="ยังไม่มีตัวละคร"
@@ -252,42 +291,10 @@ function Characters({ seriesId, initialQuery = '' }) {
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((c) => (
               <li key={c.id} className="min-w-0">
-                <PersonTile c={c} byAlias={byAlias} groups={groupLabels(c.profile, entries)} onOpen={() => setOpenId(c.id)} />
+                <PersonTile c={profileAt(c, latest)} byAlias={byAlias} groups={groupLabels(profileAt(c, latest).profile, entries)} unsaved={Boolean(drafts.get(`profile:${c.id}`)?.dirty)} onOpen={() => openCard(c.id)} />
               </li>
             ))}
           </ul>
-          {opened && (
-            <Sheet title="ตัวละคร" onClose={closeSheet}>
-              {error && (
-                <div className="mb-4">
-                  <Notice type="error" onClose={() => setError('')}>
-                    {error}
-                  </Notice>
-                </div>
-              )}
-              {editingId === opened.id ? (
-                <CharacterProfileForm key={opened.id} entry={opened} entries={entries} onCancel={leaveForm} onSave={saveProfile} onDirty={() => setDirty(true)} />
-              ) : (
-                <Card
-                  c={opened}
-                  byAlias={byAlias}
-                  groups={groupLabels(opened.profile, entries)}
-                  onGroup={(name) => {
-                    setOpenId(null)
-                    change(() => setGroup(name))
-                  }}
-                  onEdit={() => setEditingId(opened.id)}
-                  onConfirm={() => run(() => apiRequest(`/glossary/${opened.id}`, { method: 'PUT', body: {} }), 'ยืนยันชื่อแล้ว')}
-                  onMerge={() => setMerging(opened)}
-                  onFirst={(number) => run(() => apiRequest(`/glossary/${opened.id}/first-chapter`, { method: 'PUT', body: { number } }), 'บันทึกบทที่ปรากฏตัวแล้ว')}
-                  onUnlink={(alias) => setAliases(opened, opened.profile.aliases.filter((a) => a !== alias), `แยก ${alias.name} ออกแล้ว`)}
-                  onMakeMain={(alias) => run(() => apiRequest(`/glossary/${opened.id}/make-main`, { method: 'POST', body: { name: alias.name } }), `ใช้ ${alias.name} เป็นชื่อหลักแล้ว`)}
-                  onChanged={load}
-                  onError={fail}
-                />
-              )}
-            </Sheet>
-          )}
           {pages > 1 && (
             <nav aria-label="หน้าของตัวละคร" className="flex items-center justify-end gap-2 text-sm">
               <Button disabled={page <= 1} onClick={() => setPageNo(page - 1)}>
@@ -301,6 +308,54 @@ function Characters({ seriesId, initialQuery = '' }) {
           )}
         </>
       )}
+      {opened && (
+        <Sheet title="ตัวละคร" onClose={closeSheet}>
+          {error && (
+            <div className="mb-4">
+              <Notice type="error" onClose={() => setError('')}>
+                {error}
+              </Notice>
+            </div>
+          )}
+          {editingId === opened.id ? (
+            <CharacterProfileForm key={opened.id} entry={opened} entries={entries} draft={drafts.get(`profile:${opened.id}`)} onDraft={(value) => drafts.set(`profile:${opened.id}`, value)} onCancel={cancelForm} onSave={saveProfile} />
+          ) : (
+            <Card
+              c={profileAt(opened, latest)}
+            hidden={hiddenAt(opened, latest)}
+            onPickImage={(file) => pickImage(opened, file)}
+            onRemoveImage={() => removeImage(opened)}
+              byAlias={byAlias}
+              groups={groupLabels(profileAt(opened, latest).profile, entries)}
+              onGroup={(name) => {
+                closeSheet()
+                showView('groups', name)
+              }}
+              onEdit={() => setEditingId(opened.id)}
+              onConfirm={() => run(() => apiRequest(`/glossary/${opened.id}`, { method: 'PUT', body: {} }), 'ยืนยันชื่อแล้ว')}
+              onMerge={() => setMerging(opened)}
+              onFirst={(number) => run(() => apiRequest(`/glossary/${opened.id}/first-chapter`, { method: 'PUT', body: { number } }), 'บันทึกบทที่ปรากฏตัวแล้ว')}
+              onUnlink={(alias) => setAliases(opened, opened.profile.aliases.filter((a) => a !== alias), `แยก ${alias.name} ออกแล้ว`)}
+              onMakeMain={(alias) => run(() => apiRequest(`/glossary/${opened.id}/make-main`, { method: 'POST', body: { name: alias.name } }), `ใช้ ${alias.name} เป็นชื่อหลักแล้ว`)}
+              onChanged={load}
+              onError={fail}
+            />
+          )}
+        </Sheet>
+      )}
+      {cropping && (
+        <ImageCropper
+          image={cropping.image}
+          name={cropping.entry.target}
+          onClose={closeCropper}
+          onSave={async (dataUrl) => {
+            await saveImage(cropping.entry.id, dataUrl)
+            closeCropper()
+            showToast('บันทึกรูปแล้ว')
+            await load().catch((err) => setError(err.message))
+          }}
+        />
+      )}
       {merging && <MergeDialog entry={merging} mains={mains} onMerge={merge} onClose={() => setMerging(null)} />}
       {toast}
     </div>
@@ -308,15 +363,13 @@ function Characters({ seriesId, initialQuery = '' }) {
 }
 
 // การ์ดย่อ: ชื่อ + สิ่งที่ต้องใช้ตอนแปล (สรรพนาม) · กดดูรายละเอียดทั้งหมด
-function PersonTile({ c, byAlias, groups, onOpen }) {
+function PersonTile({ c, byAlias, groups, unsaved, onOpen }) {
   const p = c.profile ?? {}
   const aliases = (p.aliases ?? []).map((a) => byAlias.get(a.name.toLowerCase())?.target ?? a.name)
-  const tag = p.suggested ? 'ระบบเสนอข้อมูล' : glossaryStatus(c).key === 'trial' ? 'ชื่อรอตรวจ' : c.sameThai.length ? 'ชื่อไทยซ้ำ' : ''
+  const tag = unsaved ? 'ยังไม่บันทึก' : p.suggested ? 'ระบบเสนอข้อมูล' : glossaryStatus(c).key === 'trial' ? 'ชื่อรอตรวจ' : c.sameThai.length ? 'ชื่อไทยซ้ำ' : ''
   return (
-    <button type="button" onClick={onOpen} className="flex h-full w-full cursor-pointer items-start gap-3 rounded-lg border border-border bg-surface p-4 text-left transition-colors hover:border-control">
-      <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center rounded-full bg-translator-soft font-reading text-xl font-semibold text-translator">
-        {Array.from(c.target.replace(/^[เแโใไ]+/, ''))[0] ?? '?'}
-      </span>
+    <button type="button" onClick={onOpen} className="flex h-full w-full cursor-pointer items-start gap-3 rounded-lg border border-control bg-surface p-4 text-left transition-colors hover:bg-surface-2">
+      <Avatar entry={c} />
       <span className="min-w-0 flex-1">
         <span className="block text-lg leading-snug font-semibold break-words">{c.target}</span>
         <span lang="en" className="block text-sm break-words text-text-muted">
@@ -337,14 +390,15 @@ function PersonTile({ c, byAlias, groups, onOpen }) {
   )
 }
 
-function Card({ c, byAlias, groups, onGroup, onEdit, onConfirm, onMerge, onFirst, onUnlink, onMakeMain, onChanged, onError }) {
+function Card({ c, hidden, onPickImage, onRemoveImage, byAlias, groups, onGroup, onEdit, onConfirm, onMerge, onFirst, onUnlink, onMakeMain, onChanged, onError }) {
   const p = c.profile ?? {}
   const status = glossaryStatus(c)
   const facts = [GENDER_LABEL[p.gender], WORLD_LABEL[p.world], p.role].filter(Boolean)
   return (
     <article className="space-y-3">
-      <header className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
+      <header className="flex flex-wrap items-center gap-4">
+        <CardImage c={c} onPick={onPickImage} onRemove={onRemoveImage} />
+        <div className="min-w-0 flex-1 basis-40">
           <h3 className="font-reading text-2xl leading-snug font-semibold break-words">{c.target}</h3>
           <p className="text-sm break-words text-text-muted">
             {c.source}
@@ -418,6 +472,7 @@ function Card({ c, byAlias, groups, onGroup, onEdit, onConfirm, onMerge, onFirst
         </p>
       )}
       {c.note && <p className="text-sm text-text-muted">{c.note}</p>}
+      {hidden && <p className="rounded-md bg-surface-2 p-2 text-sm text-text-muted">ซ่อนกันสปอยล์ {hidden.count} อย่าง จะแสดงเมื่อแปลถึงบทที่ {hidden.next}</p>}
       <ProfileSuggestion entry={c} onChanged={onChanged} onError={onError} />
 
       <div className="flex flex-wrap gap-2">
@@ -437,6 +492,39 @@ function Card({ c, byAlias, groups, onGroup, onEdit, onConfirm, onMerge, onFirst
         </Button>
       </div>
     </article>
+  )
+}
+
+// รูปในการ์ด: กดรูปหรือปุ่มเพื่อเลือกไฟล์
+function CardImage({ c, onPick, onRemove }) {
+  const input = useRef(null)
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-1">
+      <button type="button" onClick={() => input.current?.click()} aria-label={c.imageVersion ? `เปลี่ยนรูป ${c.target}` : `ใส่รูป ${c.target}`} className="cursor-pointer rounded-full">
+        <Avatar entry={c} size="lg" />
+      </button>
+      <div className="flex">
+        <button type="button" onClick={() => input.current?.click()} className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md px-2 text-sm text-translator hover:bg-surface-2">
+          <ImagePlus size={15} aria-hidden="true" /> {c.imageVersion ? 'เปลี่ยน' : 'ใส่รูป'}
+        </button>
+        {c.imageVersion && (
+          <button type="button" onClick={onRemove} aria-label={`เอารูป ${c.target} ออก`} title="เอารูปออก" className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md text-text-muted hover:bg-surface-2 hover:text-danger">
+            <Trash2 size={15} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) onPick(file)
+        }}
+      />
+    </div>
   )
 }
 

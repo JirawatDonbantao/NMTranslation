@@ -15,6 +15,9 @@ const NAME_TYPES = ['real', 'nick', 'true', 'rank'];
 const NAME_TYPE_PROMPT = { real: 'real name', nick: 'nickname', true: 'True Name', rank: 'rank + name' };
 const nameType = (value) => (NAME_TYPES.includes(value) ? value : '');
 
+// เลขบทที่เริ่มมีผล (1 ขึ้นไป) หรือ null = ตั้งแต่ต้น
+const fromChapter = (value) => (Number.isInteger(value) && value > 0 ? value : null);
+
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 // รับค่าจากหน้าเว็บ/JSON → object ที่สะอาด หรือ null ถ้าไม่มีอะไรเลย
@@ -41,6 +44,11 @@ function normalizeProfile(input) {
   // ตระกูล/สังกัด: ชื่อต้นฉบับของศัพท์ (คำแปลดูจากคลังศัพท์ เปลี่ยนชื่อที่เดียว) · ไม่มี = ไม่มีคีย์นี้
   const groups = normalizeGroups(input.groups);
   if (groups.length) profile.groups = groups;
+  // รู้สังกัดนี้ตั้งแต่บทไหน { ชื่อสังกัดตัวเล็ก: เลขบท } · ไม่ตั้ง = รู้ตั้งแต่ต้น
+  const groupFrom = Object.fromEntries(
+    groups.map((g) => [g.toLowerCase(), fromChapter(input.groupFrom?.[g.toLowerCase()])]).filter(([, n]) => n !== null)
+  );
+  if (Object.keys(groupFrom).length) profile.groupFrom = groupFrom;
   // เฟส 3.10 E: ข้อเสนอจาก AI รอผู้ใช้กดใช้/ทิ้ง (ไม่เข้า prompt) · noSuggest = ผู้ใช้ทิ้งแล้ว ไม่ต้องเสนออีก
   const suggested = normalizeSuggestion(input.suggested);
   if (suggested) profile.suggested = suggested;
@@ -109,10 +117,12 @@ function normalizeGroups(input) {
     .slice(0, MAX_GROUPS);
 }
 
+const withFrom = (alias, from) => (fromChapter(from) === null ? alias : { ...alias, from });
+
 function normalizeAliases(input) {
   const seen = new Set();
   return (Array.isArray(input) ? input : [])
-    .map((a) => (typeof a === 'string' ? { name: text(a, 60), type: '' } : { name: text(a?.name, 60), type: nameType(a?.type) }))
+    .map((a) => (typeof a === 'string' ? { name: text(a, 60), type: '' } : withFrom({ name: text(a?.name, 60), type: nameType(a?.type) }, a?.from)))
     .filter((a) => a.name && !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()))
     .slice(0, MAX_ALIASES);
 }
@@ -144,6 +154,23 @@ function profilePromptLine(entry) {
   return `- ${entry.target} (${withType(entry.source, p.nameType)}${also}): ${[...facts, ...speech].join(' · ')}`;
 }
 
+// กันสปอยล์: ตัดชื่ออื่น/สังกัดที่ยังไม่รู้ ณ บทนี้ · number null = ไม่รู้บท (ไม่ตัด) · ไม่มีอะไรต้องตัด = คืนตัวเดิม
+function profileAt(entry, number) {
+  const p = entry.profile;
+  if (number === null || number === undefined || !p) return entry;
+  const known = (from) => !from || from <= number;
+  const aliases = (p.aliases ?? []).filter((a) => known(a.from));
+  const groups = (p.groups ?? []).filter((g) => known(p.groupFrom?.[g.toLowerCase()]));
+  if (aliases.length === (p.aliases ?? []).length && groups.length === (p.groups ?? []).length) return entry;
+  const profile = { ...p };
+  if (aliases.length) profile.aliases = aliases;
+  else delete profile.aliases;
+  if (groups.length) profile.groups = groups;
+  else delete profile.groups;
+  return { ...entry, profile };
+}
+const entriesAt = (entries, number) => entries.map((e) => profileAt(e, number));
+
 const aliasNames = (entry) => (entry.profile?.aliases ?? []).map((a) => a.name);
 
-module.exports = { MAX_ALIASES, aliasNames, GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };
+module.exports = { MAX_ALIASES, entriesAt, profileAt, aliasNames, GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };

@@ -244,6 +244,28 @@ router.get('/glossary/:entryId/usage', (req, res) => {
   return res.json(termUsage(entry));
 });
 
+// รูปตัวละคร: GET = ไฟล์รูป (?v=imageVersion แคชได้นาน) · PUT { dataUrl } · DELETE · ไม่เปลี่ยนสถานะ/ที่มาของชื่อ
+router.get('/glossary/:entryId/image', (req, res) => {
+  const image = repo.getImage(toId(req.params.entryId));
+  if (!image) return res.status(404).json({ error: 'ตัวละครนี้ไม่มีรูป' });
+  res.setHeader('Content-Type', image.type);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  return res.send(image.data);
+});
+router.put('/glossary/:entryId/image', (req, res) => {
+  const entry = repo.getEntry(toId(req.params.entryId));
+  if (!entry || entry.kind !== 'character') return res.status(404).json({ error: 'ไม่พบตัวละครนี้' });
+  const { cover, error } = parseCover(req.body?.dataUrl);
+  if (error) return res.status(400).json({ error: error.replace('รูปปก', 'รูปตัวละคร') });
+  return res.json(repo.setImage(entry.id, cover));
+});
+router.delete('/glossary/:entryId/image', (req, res) => {
+  const entry = repo.getEntry(toId(req.params.entryId));
+  if (!entry) return res.status(404).json({ error: 'ไม่พบตัวละครนี้' });
+  return res.json(repo.setImage(entry.id, null));
+});
+
 router.put('/glossary/:entryId', (req, res) => {
   const entryId = toId(req.params.entryId);
   if (!entryId || !repo.getEntry(entryId)) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
@@ -301,11 +323,12 @@ router.post('/glossary/:entryId/merge', (req, res) => {
   if (aliases.length > MAX_ALIASES) return res.status(400).json({ error: `หนึ่งคนมีได้ไม่เกิน ${MAX_ALIASES} ชื่อ` });
   const filled = applySuggestion({ ...mainProfile, suggested: normalizeSuggestion(rest) }) ?? {};
   const groups = [...(mainProfile.groups ?? []), ...(rest.groups ?? [])];
+  const groupFrom = { ...rest.groupFrom, ...mainProfile.groupFrom };
   const drop = (list, name) => (list ?? []).filter((n) => n.toLowerCase() !== name.toLowerCase());
   const [updated] = repo.setProfiles([
-    [main.id, normalizeProfile({ ...filled, suggested: mainProfile.suggested, aliases, groups, notSame: drop(mainProfile.notSame, other.source) })],
+    [main.id, normalizeProfile({ ...filled, suggested: mainProfile.suggested, aliases, groups, groupFrom, notSame: drop(mainProfile.notSame, other.source) })],
     [other.id, normalizeProfile({ ...rest, nameType, notSame: drop(rest.notSame, main.source) })],
-  ]);
+  ], () => repo.copyImageIfMissing(other.id, main.id));
   return res.json(updated);
 });
 
@@ -340,7 +363,7 @@ router.post('/glossary/:entryId/make-main', (req, res) => {
   const [, updated] = repo.setProfiles([
     [entry.id, null],
     [next.id, normalizeProfile({ ...entry.profile, aliases, nameType: alias.type })],
-  ]);
+  ], () => repo.moveImage(entry.id, next.id));
   return res.json(updated);
 });
 

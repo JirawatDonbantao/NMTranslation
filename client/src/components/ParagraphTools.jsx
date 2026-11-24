@@ -119,7 +119,7 @@ export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, sou
   )
 }
 
-// ป้ายของย่อหน้า (เฉพาะนักแปล): แก้แล้ว (ม่วง) / นักอ่านแจ้ง (เหลือง) · สี + ข้อความเสมอ
+// ป้ายของย่อหน้า (เฉพาะนักแปล): แก้แล้ว (ฟ้า) / นักอ่านแจ้ง (เหลือง) · สี + ข้อความเสมอ
 export function ParagraphBadges({ edited, flags = [] }) {
   if (!edited && !flags.length) return null
   return (

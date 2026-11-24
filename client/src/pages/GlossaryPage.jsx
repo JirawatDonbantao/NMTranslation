@@ -5,7 +5,6 @@ import { apiRequest } from '../api'
 import AddTerms from '../components/AddTerms'
 import Menu from '../components/Menu'
 import PageHead from '../components/PageHead'
-import ReplaceDialog from '../components/ReplaceDialog'
 import SeriesNav from '../components/SeriesNav'
 import Sheet from '../components/Sheet'
 import TermDetail from '../components/TermDetail'
@@ -16,6 +15,7 @@ import { GLOSSARY_PAGE_SIZE, countBy, duplicateTargets, filterEntries } from '..
 import { inputClass } from '../lib/styles'
 import { useConfirm } from '../lib/useConfirm'
 import { useMedia } from '../lib/useMedia'
+import { useReplaceAll } from '../lib/useReplaceAll'
 import { useTermDrafts } from '../lib/useTermDrafts'
 import { useToast } from '../lib/useToast'
 
@@ -50,7 +50,6 @@ function GlossaryPage({ seriesId, route }) {
   const [panel, setPanel] = useState(saved?.panel ?? null) // { type: 'term', id } | { type: 'add', source } | { type: 'replace' } | null
   const [error, setError] = useState('') // ข้อผิดพลาดของงานในแผง
   const [busy, setBusy] = useState(false)
-  const [preview, setPreview] = useState(null) // ผลนับก่อนค้น-แทนที่ทุกตอน
   const [replaceForm, setReplaceForm] = useState({ from: '', to: '' })
   const drafts = useTermDrafts(seriesId)
   const wide = useMedia('(min-width: 1024px)')
@@ -84,6 +83,8 @@ function GlossaryPage({ seriesId, route }) {
     setSeries(s)
     setEntries(list)
   }, [seriesId])
+
+  const [replaceDialog, previewReplace] = useReplaceAll(seriesId, { showToast, onApplied: reload })
 
   const dups = useMemo(() => duplicateTargets(entries ?? []), [entries])
   const found = useMemo(() => {
@@ -144,13 +145,6 @@ function GlossaryPage({ seriesId, route }) {
       setFilter('all')
       showToast('ตรวจศัพท์ครบแล้ว')
     }
-  }
-
-  // นับก่อนว่าคำเดิมอยู่ในตอนที่แปลแล้วกี่จุด · ไม่เจอเลย = ไม่ต้องถาม
-  const previewReplace = async (from, to, tellIfNone) => {
-    const result = await apiRequest(`/series/${seriesId}/replace`, { method: 'POST', body: { from, to, dryRun: true } })
-    if (result.total > 0 || Object.values(result.extras ?? {}).some(Boolean)) setPreview(result)
-    else if (tellIfNone) showToast(`ไม่พบ “${from}” ในตอนที่แปลแล้ว`)
   }
 
   const save = (entry, form) =>
@@ -243,22 +237,6 @@ function GlossaryPage({ seriesId, route }) {
       await reload()
     })
 
-  const applyReplace = async () => {
-    setBusy(true)
-    try {
-      const { from, to } = preview
-      const result = await apiRequest(`/series/${seriesId}/replace`, { method: 'POST', body: { from, to } })
-      setPreview(null)
-      const others = Object.values(result.extras ?? {}).reduce((n, c) => n + c, 0)
-      showToast(`แทนที่แล้ว ${result.total} จุดใน ${result.chapters.length} ตอน${others ? ` และที่อื่นอีก ${others} จุด` : ''}`)
-      await reload() // โน้ต/ข้อมูลตัวละครเปลี่ยนตาม
-    } catch (err) {
-      showToast(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const filters = [
     ['all', 'ทั้งหมด', entries.length],
     (trials > 0 || filter === 'trial') && ['trial', 'รอตรวจ', trials],
@@ -318,6 +296,7 @@ function GlossaryPage({ seriesId, route }) {
         key={selected.id}
         entry={selected}
         entries={entries}
+        latest={series.latestTranslated}
         duplicates={dups.get(selected.id)}
         draft={drafts.get(selected.id)}
         onDraft={(value) => {
@@ -480,7 +459,7 @@ function GlossaryPage({ seriesId, route }) {
           {body}
         </Sheet>
       )}
-      {preview && <ReplaceDialog preview={preview} busy={busy} onApply={applyReplace} onClose={() => setPreview(null)} />}
+      {replaceDialog}
       {dialog}
       {toast}
     </div>

@@ -105,6 +105,7 @@ async function runOnce(seriesId) {
           series,
           hiddenStream: true,
           previousSummary: chapterRepo.previousSummaryFor(chapter.id),
+          chapterNumber: chapterRepo.numberAt(chapter.id),
           resume: chapter.hasPartial ? chapterRepo.getPartial(chapter.id) : null, // แปลต่อจากที่ค้าง
           modelId: series.modelPref || null,
         },
