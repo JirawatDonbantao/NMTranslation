@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Flag, Languages, Pencil, PanelsTopLeft } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Flag, Languages, List, Pencil, PanelsTopLeft } from 'lucide-react'
 import { API_BASE, apiRequest } from '../api'
+import ReaderChapters from '../components/ReaderChapters'
 import ReaderSettings from '../components/ReaderSettings'
 import { FlagForm, ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
 import { Notice, Spinner } from '../components/ui'
@@ -36,6 +37,9 @@ function Reader({ chapterId, mode }) {
   const [error, setError] = useState('')
   const [settings, setSettings] = useReaderSettings()
   const [showSettings, setShowSettings] = useState(false)
+  const [readyChapters, setReadyChapters] = useState([]) // ตอนที่อ่านได้ (รายการตอน)
+  const [showChapters, setShowChapters] = useState(false)
+  const [barHidden, setBarHidden] = useState(false) // แถบบนซ่อนเพราะเลื่อนลง
   const [selected, setSelected] = useState(null) // ย่อหน้าที่แตะ
   const [openSource, setOpenSource] = useState(new Set()) // ย่อหน้าที่เปิดดูต้นฉบับ
   const [progress, setProgress] = useState(0)
@@ -58,6 +62,7 @@ function Reader({ chapterId, mode }) {
         if (cancelled) return
         // ก่อน/ถัดไป = ตอนที่แปลแล้วเท่านั้น
         const ready = list.filter((c) => c.hasTranslation)
+        setReadyChapters(ready)
         const index = ready.findIndex((c) => c.id === data.id)
         setNeighbours({ prev: ready[index - 1] ?? null, next: ready[index + 1] ?? null })
         setSeries(s)
@@ -118,6 +123,22 @@ function Reader({ chapterId, mode }) {
     }
   }, [chapter, flush])
 
+  // แถบบน: เลื่อนลง = ซ่อน · เลื่อนขึ้น = กลับมา (ไม่ใช้การแตะ จึงไม่ชนกับการแตะย่อหน้าดูต้นฉบับ)
+  const { autoHide } = settings
+  useEffect(() => {
+    let last = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      const moved = y - last
+      if (Math.abs(moved) < 8) return
+      last = y
+      // กระโดดไกล (เลื่อนไปจุดที่อ่านค้างเอง) ไม่นับเป็นการเลื่อนของผู้ใช้
+      setBarHidden(autoHide && moved > 0 && moved < 600 && y > 80)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [autoHide])
+
   const closeSettings = useCallback(() => setShowSettings(false), [])
 
   if (error) {
@@ -166,6 +187,7 @@ function Reader({ chapterId, mode }) {
       setBusy(false)
     }
   }
+  const refineActive = Boolean(refine.running || refine.failure || chapter.refine)
   const fontFamily = settings.font === 'sans' ? 'var(--font-reading-sans)' : 'var(--font-reading)'
   const toggleSource = (i) =>
     setOpenSource((set) => {
@@ -177,7 +199,9 @@ function Reader({ chapterId, mode }) {
 
   return (
     <div className="min-h-dvh bg-bg text-text">
-      <header className="sticky top-0 z-20 border-b border-border bg-bg/95 backdrop-blur">
+      <header
+        className={`sticky top-0 z-20 border-b border-border bg-bg transition-transform duration-200 has-[:focus-visible]:translate-y-0 ${barHidden && autoHide && !showSettings && !showChapters ? '-translate-y-full' : ''}`}
+      >
         <div className="relative mx-auto flex h-14 max-w-5xl items-center gap-1 px-2">
           <a
             href={`#/s/${series.id}`}
@@ -204,6 +228,16 @@ function Reader({ chapterId, mode }) {
           )}
           <button
             type="button"
+            aria-label="รายการตอน"
+            title="รายการตอน"
+            aria-haspopup="dialog"
+            onClick={() => setShowChapters(true)}
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-surface-2"
+          >
+            <List size={20} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             aria-label="ตั้งค่าการอ่าน"
             aria-expanded={showSettings}
             onClick={() => setShowSettings(!showSettings)}
@@ -216,7 +250,8 @@ function Reader({ chapterId, mode }) {
           <div className="h-full bg-brand transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
         </div>
       </header>
-      {/* อยู่นอก header: backdrop-blur ของ header ทำให้ fixed ข้างในถูกขังอยู่ในแถบ */}
+      {/* อยู่นอก header: transform ของ header ทำให้ fixed ข้างในถูกขังอยู่ในแถบ */}
+      {showChapters && <ReaderChapters chapters={readyChapters} currentId={chapter.id} onClose={() => setShowChapters(false)} />}
       {showSettings && <ReaderSettings settings={settings} onChange={setSettings} onClose={closeSettings} />}
 
       {!chapter.hasTranslation ? (
@@ -232,7 +267,8 @@ function Reader({ chapterId, mode }) {
           style={{ fontFamily, fontSize: `${settings.size}px`, lineHeight: settings.lineHeight }}
           lang="th"
         >
-          {translator && <RefineBar refine={chapter.refine} r={refine} className="mb-6 font-ui" />}
+          {/* ปุ่มเกลาอยู่ท้ายบท (ไม่กวนตอนเริ่มอ่าน) · มีงาน/ข้อเสนอค้าง = ขึ้นบนสุด */}
+          {translator && refineActive && <RefineBar refine={chapter.refine} r={refine} className="mb-6 font-ui" />}
           {chapter.manualProgress && chapter.manualProgress.done < chapter.manualProgress.total && (
             <div className="mb-6 font-ui" style={{ fontSize: '0.875rem', lineHeight: 1.5 }}>
               <Notice type="warn">
@@ -353,6 +389,7 @@ function Reader({ chapterId, mode }) {
             </div>
           )}
 
+          {translator && !refineActive && <RefineBar refine={chapter.refine} r={refine} className="mt-8 font-ui" />}
           <nav className="mt-10 flex gap-2 font-ui" style={{ lineHeight: 1.4 }} aria-label="เปลี่ยนตอน">
             <button
               type="button"

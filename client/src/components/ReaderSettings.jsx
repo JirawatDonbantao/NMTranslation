@@ -7,6 +7,7 @@ const THEMES = [
   ['paper', 'กระดาษ', ScrollText],
   ['dark', 'กลางคืน', Moon],
 ]
+const LINE_HEIGHTS = [1.6, 1.85, 2]
 const WIDTHS = [
   ['narrow', 'แคบ'],
   ['medium', 'กลาง'],
@@ -24,7 +25,7 @@ function Segmented({ label, options, value, onChange }) {
             type="button"
             aria-pressed={value === key}
             onClick={() => onChange(key)}
-            className={`inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md text-sm ${value === key ? 'bg-surface font-medium shadow-sm' : 'text-text-muted'}`}
+            className={`inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md text-sm ${value === key ? 'border border-control bg-surface font-medium' : 'border border-transparent text-text-muted'}`}
           >
             {Icon && <Icon size={16} strokeWidth={1.75} aria-hidden="true" />}
             {text}
@@ -51,7 +52,7 @@ function ReaderSettings({ settings, onChange, onClose }) {
       <div
         role="dialog"
         aria-label="ตั้งค่าการอ่าน"
-        className="fixed inset-x-0 bottom-0 z-40 max-h-[85dvh] space-y-4 overflow-y-auto rounded-t-xl border border-border bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] font-ui text-text shadow-xl md:inset-x-auto md:top-16 md:right-[max(1rem,calc((100vw-64rem)/2+1rem))] md:bottom-auto md:w-80 md:rounded-xl"
+        className="fixed inset-x-0 bottom-0 z-40 max-h-[85dvh] space-y-4 overflow-y-auto rounded-t-xl border border-control bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] font-ui text-text shadow-xl md:inset-x-auto md:top-16 md:right-[max(1rem,calc((100vw-64rem)/2+1rem))] md:bottom-auto md:w-80 md:rounded-xl"
       >
         <div className="mx-auto h-1 w-10 rounded-full bg-border md:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between">
@@ -106,11 +107,7 @@ function ReaderSettings({ settings, onChange, onClose }) {
 
         <Segmented
           label="ระยะบรรทัด"
-          options={[
-            [1.6, '1.6'],
-            [1.8, '1.8'],
-            [2, '2.0'],
-          ]}
+          options={[...new Set([...LINE_HEIGHTS, settings.lineHeight])].sort((a, b) => a - b).map((v) => [v, v === 2 ? '2.0' : String(v)])}
           value={settings.lineHeight}
           onChange={(lineHeight) => set({ lineHeight })}
         />
@@ -125,6 +122,16 @@ function ReaderSettings({ settings, onChange, onClose }) {
             className="size-5 accent-[var(--color-brand)]"
             checked={settings.showSource}
             onChange={(e) => set({ showSource: e.target.checked })}
+          />
+        </label>
+
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
+          <span>ซ่อนแถบบนเมื่อเลื่อนลง</span>
+          <input
+            type="checkbox"
+            className="size-5 accent-[var(--color-brand)]"
+            checked={settings.autoHide}
+            onChange={(e) => set({ autoHide: e.target.checked })}
           />
         </label>
 

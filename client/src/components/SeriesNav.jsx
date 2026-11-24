@@ -12,7 +12,7 @@ function SeriesNav({ seriesId, active, chapterCount, trialCount }) {
           key={key}
           href={href}
           aria-current={active === key ? 'page' : undefined}
-          className={`inline-flex min-h-12 shrink-0 items-center gap-2 border-b-[3px] px-3 whitespace-nowrap outline-offset-[-3px] ${active === key ? 'border-translator font-semibold text-text' : 'border-transparent text-text-muted hover:text-text'}`}
+          className={`inline-flex min-h-12 shrink-0 items-center gap-1.5 border-b-[3px] px-2 text-sm whitespace-nowrap sm:px-3 sm:text-base outline-offset-[-3px] ${active === key ? 'border-translator font-semibold text-text' : 'border-transparent text-text-muted hover:text-text'}`}
         >
           {label}
           {note != null && <span className="rounded-full bg-surface-2 px-2 text-xs font-medium text-text">{note}</span>}
