@@ -19,7 +19,8 @@ const toListItem = (row) =>
     partialCount: row.partialCount ?? null, // เฟส 3 ก้อน C: แปลค้างไว้กี่ย่อหน้า (null = ไม่มีคำแปลค้าง)
     hasTranslation: Boolean(row.hasTranslation),
     hasEdit: Boolean(row.hasEdit),
-    manual: Boolean(row.manual), // เฟส 3.8 B: แปลเอง
+    manual: row.manual === 1, // เฟส 3.8 B: แปลเอง
+    merged: row.manual === 2, // เฟส 3.9 A: แปลเองแล้วรวมกับฉบับ AI (แยกกลับได้)
     titleCustom: Boolean(row.titleCustom),
     name: nameOf(row.title),
     nameTh: nameOf(row.titleTh),
@@ -32,6 +33,39 @@ function manualCounts(id) {
   const edited = splitParagraphs(row?.edited ?? '');
   const done = source.filter((p, i) => edited[i] && edited[i].text.trim() !== p.text.trim()).length;
   return { done, total: source.length };
+}
+
+// เฟส 3.9 A: รวมย่อหน้าที่พิมพ์เองเข้ากับฉบับ AI · ย่อหน้าที่ยังเหมือนต้นฉบับ = ยังไม่แปล → ใช้ของ AI
+// จำนวนย่อหน้าไม่ตรงกันทั้งสามฉบับ = รวมไม่ได้ (คืน null ห้ามเดา)
+function mergeManual(sourceText, typedText, aiText) {
+  const source = splitParagraphs(sourceText);
+  const typed = splitParagraphs(typedText);
+  const ai = splitParagraphs(aiText);
+  if (!source.length || source.length !== typed.length || source.length !== ai.length) return null;
+  const lines = aiText.split(/\r?\n/);
+  source.forEach((p, i) => {
+    if (typed[i].text.trim() !== p.text.trim()) lines[ai[i].index] = typed[i].text.trim();
+  });
+  return lines.join('\n');
+}
+
+// ย้อนการรวม: ย่อหน้าที่ต่างจาก AI (พิมพ์เอง/แก้หลังรวม) คงไว้ ที่เหลือกลับเป็นต้นฉบับ (= ยังไม่แปล) · จำนวนไม่ตรง = null
+function splitMerged(sourceText, editedText, aiText) {
+  const source = splitParagraphs(sourceText);
+  const edited = splitParagraphs(editedText);
+  const ai = splitParagraphs(aiText);
+  if (!source.length || source.length !== edited.length || source.length !== ai.length) return null;
+  const lines = sourceText.split(/\r?\n/);
+  source.forEach((p, i) => {
+    if (edited[i].text.trim() !== ai[i].text.trim()) lines[p.index] = edited[i].text.trim();
+  });
+  return lines.join('\n');
+}
+
+const MERGE_FAILED = 'รวมกับที่แปลเองไม่ได้';
+function mergeWarning(sourceText, typedText, aiText) {
+  const count = (text) => splitParagraphs(text).length;
+  return `${MERGE_FAILED}: จำนวนย่อหน้าไม่ตรงกัน (ต้นฉบับ ${count(sourceText)} · แปลเอง ${count(typedText)} · AI ${count(aiText)}) ระบบเก็บที่พิมพ์เองไว้ครบ`;
 }
 
 function listChapters(seriesId) {
@@ -256,16 +290,32 @@ function paragraphWarning(source, translation) {
 // บรรทัดหัวตอนของคำแปลถูกจัดเป็น "บทที่ N: ชื่อ" ก่อนเก็บ · ชื่อไทยที่ผู้ใช้ตั้งเอง (title_custom) ไม่ถูกทับ
 function saveTranslation(id, raw, model) {
   const row = db
-    .prepare('SELECT source_text AS text, number, title_th AS titleTh, title_custom AS custom FROM chapters WHERE id = ?')
+    .prepare(
+      `SELECT source_text AS text, number, title_th AS titleTh, title_custom AS custom, manual,
+         edited_translation AS edited, ai_translation AS previousAi FROM chapters WHERE id = ?`
+    )
     .get(id);
   const source = row?.text ?? '';
   const translation = normalizeTranslatedHeading(source, raw, row?.number ?? null);
-  const titleTh = row?.custom ? row.titleTh : translatedTitleOf(source, translation, row?.number ?? null);
+  // เฟส 3.9 A: ตอนที่แปลเองค้างอยู่ → รวมกัน (อ่านจาก DB ตอนบันทึก จึงรวมย่อหน้าที่พิมพ์ระหว่าง AI ทำงานด้วย)
+  // เคยรวมแล้วแปลใหม่ → แยกส่วนที่พิมพ์เองออกมาก่อน แล้วรวมกับฉบับ AI ใหม่ (ไม่งั้นย่อหน้า AI เก่าค้างปนอยู่)
+  const typed =
+    row?.manual === 1 ? row.edited : row?.manual === 2 && row.edited && row.previousAi ? splitMerged(source, row.edited, row.previousAi) : null;
+  const isManual = typed !== null;
+  const merged = isManual ? mergeManual(source, typed, translation) : null;
+  const mergeFailed = isManual && merged === null;
+  if (merged !== null) {
+    const same = merged === translation; // ไม่ได้พิมพ์อะไรไว้เลย = ใช้ฉบับ AI ล้วน
+    db.prepare('UPDATE chapters SET edited_translation = ?, manual = ? WHERE id = ?').run(same ? null : merged, same ? 0 : 2, id);
+  }
+  const shown = merged ?? (mergeFailed ? row.edited : translation);
+  const titleTh = row?.custom ? row.titleTh : translatedTitleOf(source, shown, row?.number ?? null);
+  const warning = mergeFailed ? mergeWarning(source, row.edited, translation) : paragraphWarning(source, translation);
   db.prepare(
     `UPDATE chapters SET status = 'done', error = ?, ai_translation = ?, model = ?, translated_at = ?,
        title_th = ?, queued_at = NULL, partial_translation = NULL, partial_count = NULL, partial_skipped = '[]',
        refine_json = NULL WHERE id = ?`
-  ).run(paragraphWarning(source, translation), translation, model ?? null, Date.now(), titleTh, id);
+  ).run(warning, translation, model ?? null, Date.now(), titleTh, id);
 }
 
 // ฉบับที่ผู้ใช้แก้ (null = ทิ้งฉบับแก้ กลับไปใช้ฉบับ AI) · ฉบับ AI ไม่ถูกแตะ
@@ -283,7 +333,8 @@ function saveEdited(id, text) {
   if (edited === null) db.prepare('UPDATE chapters SET manual = 0 WHERE id = ?').run(id);
   const shown = edited ?? row.ai ?? '';
   // คำเตือน "ย่อหน้าหาย" คิดจากฉบับที่ใช้แสดง (แก้ครบแล้ว = หายเตือน, ทิ้งฉบับแก้ = เตือนตามฉบับ AI) · ข้อความ error แบบอื่นไม่แตะ
-  const isWarning = row.error === null || row.error.startsWith('ย่อหน้าหาย');
+  const isWarning =
+    row.error === null || row.error.startsWith('ย่อหน้าหาย') || (edited === null && row.error.startsWith(MERGE_FAILED));
   const error = row.status === 'done' && isWarning && shown ? paragraphWarning(row.source, shown) : row.error;
   db.prepare('UPDATE chapters SET edited_translation = ?, title_th = ?, error = ? WHERE id = ?').run(
     edited,
@@ -303,6 +354,33 @@ function startManual(id) {
     )
     .run(id);
   return info.changes > 0 ? getChapter(id) : null;
+}
+
+// เฟส 3.9 A: รวมตอนที่แปลเองกับฉบับ AI ที่มีอยู่แล้ว (0 คำขอ) · คืน { chapter } | { error }
+function mergeWithAi(id) {
+  const row = db
+    .prepare('SELECT source_text AS source, edited_translation AS edited, ai_translation AS ai, manual, status, error FROM chapters WHERE id = ?')
+    .get(id);
+  if (!row || row.manual !== 1 || row.edited === null || row.ai === null) return { error: 'ตอนนี้ไม่มีทั้งฉบับแปลเองและฉบับ AI ให้รวม' };
+  const merged = mergeManual(row.source, row.edited, row.ai);
+  if (merged === null) return { error: mergeWarning(row.source, row.edited, row.ai) };
+  db.prepare('UPDATE chapters SET manual = 2, error = ? WHERE id = ?').run(
+    row.error?.startsWith(MERGE_FAILED) ? null : row.error,
+    id
+  );
+  return { chapter: saveEdited(id, merged) };
+}
+
+// เฟส 3.9 A: ย้อนการรวม → กลับเป็นแปลเอง · ย่อหน้าที่ต่างจาก AI (พิมพ์เอง/แก้หลังรวม) คงไว้ ที่เหลือกลับเป็นยังไม่แปล · ฉบับ AI ยังเก็บอยู่
+function unmerge(id) {
+  const row = db
+    .prepare('SELECT source_text AS source, edited_translation AS edited, ai_translation AS ai, manual FROM chapters WHERE id = ?')
+    .get(id);
+  if (!row || row.manual !== 2 || row.edited === null || row.ai === null) return { error: 'ตอนนี้ไม่ได้รวมกับฉบับ AI ไว้' };
+  const typed = splitMerged(row.source, row.edited, row.ai);
+  if (typed === null) return { error: 'ย้อนการรวมไม่ได้ เพราะจำนวนย่อหน้าไม่ตรงกัน' };
+  db.prepare('UPDATE chapters SET manual = 1 WHERE id = ?').run(id);
+  return { chapter: saveEdited(id, typed) };
 }
 
 // เฟส 3 ก้อน C: เก็บคำแปลค้าง { text, count, skipped } · เก็บเฉพาะตอนที่ยังไม่มีคำแปล AI (แปลใหม่ทับของเดิมแล้วล้ม = ของเดิมยังอยู่ ไม่ต้องเก็บ)
@@ -358,16 +436,17 @@ function saveRefine(id, refine) {
 
 // ---------- คิวแปล (Q2) ----------
 // เข้าคิวได้เฉพาะตอนที่ยังไม่มีคำแปล AI และไม่ได้กำลังแปล/อยู่ในคิวแล้ว · ids = null → ทุกตอนที่เข้าเงื่อนไข
+// ตอนที่แปลเองอยู่เข้าคิวเฉพาะเมื่อเลือกมาเอง (เฟส 3.9 A: ห้ามให้ AI แตะโดยผู้ใช้ไม่ได้สั่ง)
 // คืนจำนวนตอนที่เพิ่งเข้าคิว
 function enqueue(seriesId, ids = null) {
   const now = Date.now();
   const rows = db
     .prepare(
-      `SELECT id FROM chapters WHERE series_id = ? AND ai_translation IS NULL AND status IN ('draft', 'failed')
+      `SELECT id, manual FROM chapters WHERE series_id = ? AND ai_translation IS NULL AND status IN ('draft', 'failed')
        ORDER BY position, id`
     )
     .all(seriesId)
-    .filter((row) => !ids || ids.includes(row.id));
+    .filter((row) => (ids ? ids.includes(row.id) : row.manual !== 1));
   const update = db.prepare("UPDATE chapters SET status = 'queued', queued_at = ?, error = NULL WHERE id = ?");
   db.transaction(() => rows.forEach((row) => update.run(now, row.id)))();
   return rows.length;
@@ -422,7 +501,7 @@ function listUntranslated(seriesId) {
   return db
     .prepare(
       `SELECT id, LENGTH(source_text) AS sourceLength FROM chapters
-       WHERE series_id = ? AND ai_translation IS NULL AND status IN ('draft', 'failed') ORDER BY position, id`
+       WHERE series_id = ? AND ai_translation IS NULL AND manual <> 1 AND status IN ('draft', 'failed') ORDER BY position, id`
     )
     .all(seriesId);
 }
@@ -452,6 +531,8 @@ module.exports = {
   listHashes,
   listNumbers,
   startManual,
+  mergeWithAi,
+  unmerge,
   addChapters,
   sortByNumber,
   ensureChapter,

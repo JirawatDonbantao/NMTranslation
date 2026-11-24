@@ -197,6 +197,17 @@ router.post('/chapters/:id/manual', (req, res) => {
   return res.json(chapterView(started));
 });
 
+// เฟส 3.9 A: รวมที่แปลเองกับฉบับ AI ที่มีอยู่ (0 คำขอ) / ย้อนการรวม
+for (const [path, action] of [['merge', chapterRepo.mergeWithAi], ['unmerge', chapterRepo.unmerge]]) {
+  router.post(`/chapters/:id/${path}`, (req, res) => {
+    const id = toId(req.params.id);
+    if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+    const result = action(id);
+    if (result.error) return res.status(409).json({ error: result.error });
+    return res.json(chapterView(result.chapter));
+  });
+}
+
 router.delete('/chapters/:id/translation', (req, res) => {
   const id = toId(req.params.id);
   if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
@@ -218,7 +229,7 @@ router.put('/chapters/:id/paragraphs/:index', (req, res) => {
   }
 
   let next;
-  if (req.body?.revert && chapter.manual && !chapter.aiTranslation) {
+  if (req.body?.revert && chapter.manual) {
     // เฟส 3.8 B แปลเอง: ย้อน = ล้างย่อหน้านี้กลับเป็นต้นฉบับ (นับเป็น "ยังไม่แปล" อีกครั้ง)
     const source = splitParagraphs(chapter.sourceText);
     if (!source[index]) return res.status(409).json({ error: 'ย้อนย่อหน้านี้ไม่ได้' });
@@ -383,8 +394,11 @@ router.delete('/chapters/:id', (req, res) => {
 // ย่อหน้าที่ข้ามไปตอนแปลต่อ (แปลไม่ได้ เก็บต้นฉบับไว้) → แจ้งเตือนในตอน ให้ผู้ใช้แก้เอง
 function flagSkipped(chapterId, skipped, translation) {
   const paragraphs = splitParagraphs(translation);
+  const saved = chapterRepo.getChapter(chapterId);
+  const current = splitParagraphs(saved?.editedTranslation ?? saved?.aiTranslation ?? '');
   for (const index of skipped ?? []) {
     if (!paragraphs[index]) continue;
+    if (saved?.merged && current[index]?.text.trim() !== paragraphs[index].text.trim()) continue; // ผู้ใช้พิมพ์เองไว้แล้ว ไม่ต้องเตือน
     flagRepo.addFlag({
       chapterId,
       paragraphIndex: index,
