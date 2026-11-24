@@ -1,5 +1,5 @@
 // เครื่องมือรายย่อหน้า ใช้ร่วมกันในห้องอ่านและโต๊ะนักแปล: ฟอร์มแจ้งว่าแปลแปลก + กล่องแก้คำแปล
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Flag, RotateCcw, Sparkles } from 'lucide-react'
 import { Button, Chip } from './ui'
 import { FLAG_REASONS, flagLabel } from '../lib/flags'
@@ -45,6 +45,13 @@ export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, sou
   const [asking, setAsking] = useState(false)
   const [askError, setAskError] = useState('')
   const box = useRef(null)
+  // มือถือ: แป้นพิมพ์ขึ้นแล้วเลื่อนให้เห็นทั้งช่องและปุ่มบันทึก
+  useEffect(() => {
+    const show = () => box.current?.scrollIntoView({ block: 'nearest' })
+    show()
+    window.visualViewport?.addEventListener('resize', show)
+    return () => window.visualViewport?.removeEventListener('resize', show)
+  }, [])
   const askAi = async () => {
     setAsking(true)
     setAskError('')
@@ -61,7 +68,7 @@ export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, sou
   return (
     <div
       ref={box}
-      className="mt-2 w-full space-y-2 font-ui text-sm"
+      className="mt-2 w-full scroll-mt-32 scroll-mb-3 space-y-2 font-ui text-sm"
       style={{ lineHeight: 1.5 }}
       onBlur={(e) => {
         if (autosave && !box.current?.contains(e.relatedTarget)) save()
@@ -85,7 +92,7 @@ export function ParagraphEditor({ initial, onSave, onCancel, onRevert, busy, sou
         rows={Math.min(10, Math.max(3, Math.ceil(Math.max(initial.length, (source ?? '').length) / 60)))}
         placeholder={placeholder}
         aria-label="แก้คำแปลย่อหน้านี้"
-        className="w-full rounded-md border border-translator bg-surface p-3 text-base"
+        className="max-h-[35dvh] w-full rounded-md border border-translator bg-surface p-3 text-base sm:max-h-none"
         style={{ lineHeight: 1.7 }}
       />
       <div className="flex flex-wrap items-center gap-2">

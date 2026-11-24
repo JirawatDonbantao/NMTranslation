@@ -1,14 +1,16 @@
 // 05 โต๊ะนักแปล (คอม): ซ้าย = รายการตอน · กลาง = ต้นฉบับคู่คำแปลทีละย่อหน้า คลิกแก้ได้ · ขวา = ศัพท์ในตอน + จุดที่ต้องตรวจ + ข้อมูลโมเดล
-// จอแคบกว่า 1024px: ซ่อนคอลัมน์ซ้าย/ขวา แสดงป้ายแนะนำให้ใช้คอม หรือแก้รายย่อหน้าในห้องอ่านแทน
-import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, BookOpen, Check, CheckCircle2, Circle, Combine, Flag, Keyboard, Loader2, Monitor, Pencil, RotateCcw, Sparkles, Square, Undo2 } from 'lucide-react'
+// แผงซ้าย/ขวาพับได้ (จำไว้ในเครื่อง) · จอแคบกว่า 1024px: คอลัมน์เดียว เลือกตอนจากเมนู ข้อมูลประกอบอยู่ท้ายหน้า
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, BookOpen, ArrowLeft, Check, CheckCircle2, Combine, Keyboard, Loader2, PanelLeft, PanelRight, Pencil, RotateCcw, Sparkles, Square, Undo2 } from 'lucide-react'
 import { apiRequest, streamRequest } from '../api'
 import { refreshQuota } from '../lib/quota'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
+import DeskChapters from '../components/DeskChapters'
+import Menu from '../components/Menu'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
 import HighlightedSource from '../components/HighlightedSource'
 import SummaryEditor from '../components/SummaryEditor'
-import { Button, Notice, Spinner } from '../components/ui'
+import { Button, IconButton, Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useConfirm } from '../lib/useConfirm'
 import { mergeQuestion } from '../lib/merge'
@@ -16,46 +18,16 @@ import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { glossaryStatus, termInSource } from '../glossaryKinds'
+import { trialCount } from '../lib/glossaryList'
 import { flagLabel } from '../lib/flags'
 import { navigate, readPath } from '../lib/router'
+import { useDeskPanels } from '../lib/prefs'
 
-const COLUMN = 'lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto'
+const COLUMN = 'lg:h-[calc(100dvh-60px)] lg:overflow-y-auto'
+const timeNow = () => new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 
 function chapterLabel(c) {
   return c.titleTh ?? c.title
-}
-
-function ChapterItem({ chapter, active }) {
-  const icon = chapter.flagCount ? (
-    <Flag size={14} className="text-accent" aria-hidden="true" />
-  ) : chapter.status === 'failed' || chapter.error ? (
-    <AlertTriangle size={14} className="text-danger" aria-hidden="true" />
-  ) : chapter.hasTranslation ? (
-    <CheckCircle2 size={14} className="text-brand" aria-hidden="true" />
-  ) : (
-    <Circle size={14} className="text-text-muted" aria-hidden="true" />
-  )
-  const manual = chapter.manualCounts
-  const note = [
-    !chapter.hasTranslation && 'ยังไม่แปล',
-    manual && manual.done < manual.total && `แปลเองยังไม่ครบ ${manual.done}/${manual.total}`,
-    chapter.hasEdit && (chapter.manual ? 'แปลเอง' : 'แก้แล้ว'),
-    chapter.flagCount > 0 && `แจ้ง ${chapter.flagCount}`,
-    chapter.error && (chapter.status === 'failed' ? 'แปลไม่สำเร็จ' : 'ย่อหน้าหาย'),
-  ].filter(Boolean)
-  return (
-    <a
-      href={`#/s/${chapter.seriesId}/desk?ch=${chapter.id}`}
-      aria-current={active ? 'page' : undefined}
-      className={`flex items-start gap-2 rounded-md px-2 py-2 text-sm ${active ? 'bg-translator-soft font-medium' : 'hover:bg-surface-2'}`}
-    >
-      <span className="mt-0.5 shrink-0">{icon}</span>
-      <span className="min-w-0">
-        <span className="block truncate">{chapterLabel(chapter)}</span>
-        {note.length > 0 && <span className="block text-xs text-text-muted">{note.join(' · ')}</span>}
-      </span>
-    </a>
-  )
 }
 
 function Desk({ seriesId, route }) {
@@ -66,6 +38,10 @@ function Desk({ seriesId, route }) {
   const [editingTitle, setEditingTitle] = useState(false) // เปิดฟอร์มแก้ชื่อตอนอยู่ไหม
   const [editing, setEditing] = useState(null) // เลขย่อหน้าที่กำลังแก้
   const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(null) // { at } | { error } สถานะบันทึกล่าสุดของตอนที่เปิดอยู่
+  const [panels, setPanels] = useDeskPanels()
+  const rightOpen = panels.right ?? window.innerWidth >= 1280
+  const center = useRef(null)
   const [error, setError] = useState('')
   const [toast, showToast] = useToast()
   // ย้อนการบันทึก: [{ index, before }] ของตอนที่เปิดอยู่ (ล่าสุดอยู่ท้าย) · เปลี่ยนตอน = ล้าง
@@ -108,7 +84,9 @@ function Desk({ seriesId, route }) {
         if (cancelled) return
         setEditing(null)
         setUndoStack([])
+        setSaved(null)
         setChapter(data)
+        if (center.current) center.current.scrollTop = 0
       },
       (err) => !cancelled && setError(err.message)
     )
@@ -176,9 +154,10 @@ function Desk({ seriesId, route }) {
     setBusy(true)
     try {
       await task()
+      setSaved({ at: timeNow() })
       if (message) showToast(message)
     } catch (err) {
-      showToast(err.message)
+      setSaved({ error: err.message }) // ค้างบนแถบหัวจนกว่าจะบันทึกได้ (ข้อความในกล่องยังอยู่)
     } finally {
       setBusy(false)
     }
@@ -194,7 +173,7 @@ function Desk({ seriesId, route }) {
       // เฟส 3.8 B แปลเอง: บันทึกแล้วไปย่อหน้าที่ยังไม่แปลถัดไปเลย (พิมพ์ต่อเนื่องได้)
       const next = saved.manualProgress?.untranslated?.find((n) => n > i)
       setEditing(saved.manual && !body.revert && next !== undefined ? next : null)
-    }, body.revert ? 'ย้อนเป็นฉบับ AI แล้ว' : 'บันทึกแล้ว')
+    }, body.revert && 'ย้อนย่อหน้านี้แล้ว')
 
   // เฟส 3.8 C: ขอ AI ช่วยย่อหน้านี้ (+1 คำขอ) → คืนข้อความให้กล่องแก้ ไม่บันทึกเอง
   const suggestParagraph = async (i) => {
@@ -229,6 +208,7 @@ function Desk({ seriesId, route }) {
     const onKey = (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return
       if (['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName)) return
+      if (document.querySelector('dialog[open]')) return // กล่องยืนยันเปิดอยู่ ห้ามย้อนข้างหลัง
       e.preventDefault()
       undo()
     }
@@ -266,6 +246,7 @@ function Desk({ seriesId, route }) {
   if (error && !series) return <div className="p-4"><Notice type="error">{error}</Notice></div>
   if (!series || !chapters) return <div className="p-4"><Spinner /></div>
 
+  const trials = trialCount(entries)
   const pairs = chapter?.paragraphs?.pairs ?? []
   const aligned = chapter?.paragraphs?.aligned
   const edited = new Set(chapter?.editedParagraphs ?? [])
@@ -275,26 +256,31 @@ function Desk({ seriesId, route }) {
   const progress = chapter?.manualProgress
 
   return (
-    <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)_320px]">
+    <div
+      className="lg:grid lg:grid-cols-[var(--desk)]"
+      style={{ '--desk': `${panels.left ? '250px ' : ''}minmax(0,1fr)${rightOpen ? ' 300px' : ''}` }}
+    >
       {/* ซ้าย: รายการตอน */}
-      <nav aria-label="ตอนทั้งหมด" className={`hidden border-r border-border p-2 lg:block ${COLUMN}`}>
-        <a href={`#/s/${series.id}`} className="mb-2 block truncate px-2 py-1 text-sm font-semibold hover:underline">
-          {series.name}
-        </a>
-        {chapters.map((c) => (
-          <ChapterItem key={c.id} chapter={c} active={c.id === chapter?.id} />
-        ))}
-      </nav>
+      {panels.left && (
+        <nav aria-label="ตอนทั้งหมด" className="hidden flex-col border-r border-border p-2 lg:flex lg:h-[calc(100dvh-60px)]">
+          <a href={`#/s/${series.id}`} className="mb-1 flex min-h-11 items-center gap-1 px-2 text-sm font-semibold hover:underline">
+            <ArrowLeft size={16} className="shrink-0" aria-hidden="true" /> <span className="truncate">{series.name}</span>
+          </a>
+          <DeskChapters chapters={chapters} activeId={chapter?.id ?? null} />
+        </nav>
+      )}
 
       {/* กลาง: ต้นฉบับ ↔ คำแปล */}
-      <section aria-label="ต้นฉบับคู่คำแปล" className={`min-w-0 px-4 pb-16 ${COLUMN}`}>
-        <div className="mb-3 flex items-start gap-2 rounded-md border border-border bg-surface-2 p-3 text-sm lg:hidden">
-          <Monitor size={18} className="mt-0.5 shrink-0 text-translator" aria-hidden="true" />
-          <p>
-            โต๊ะนักแปลออกแบบไว้สำหรับจอคอม (กว้าง 1024px ขึ้นไป) · บนมือถือแตะย่อหน้าในห้องอ่านแล้วกด “แก้คำแปล” ได้เหมือนกัน
-          </p>
+      <section ref={center} aria-label="ต้นฉบับคู่คำแปล" className={`min-w-0 px-4 pb-16 ${COLUMN}`}>
+        <div className="flex items-center justify-between gap-2 pt-2 lg:hidden">
+          <a href={`#/s/${series.id}`} className="inline-flex min-h-11 min-w-0 items-center gap-1 text-text-muted">
+            <ArrowLeft size={18} className="shrink-0" aria-hidden="true" /> <span className="truncate">{series.name}</span>
+          </a>
+          <button type="button" className="min-h-11 shrink-0 cursor-pointer text-sm text-translator underline" onClick={() => document.getElementById('desk-info')?.scrollIntoView()}>
+            จุดตรวจ/ศัพท์
+          </button>
         </div>
-        <label className="mb-3 block lg:hidden">
+        <label className="mb-2 block lg:hidden">
           <span className="sr-only">เลือกตอน</span>
           <select
             value={chapter?.id ?? ''}
@@ -315,11 +301,17 @@ function Desk({ seriesId, route }) {
           <Spinner />
         ) : (
           <>
-            <header className="sticky top-0 z-10 -mx-4 mb-3 flex flex-wrap items-center gap-2 border-b border-border bg-bg/95 px-4 py-3 backdrop-blur">
-              <h1 className="mr-auto min-w-0 truncate text-lg font-semibold">{chapterLabel(chapter)}</h1>
-              <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditingTitle(!editingTitle)} aria-expanded={editingTitle}>
-                แก้ชื่อ
-              </Button>
+            <header className="sticky top-[59px] z-10 -mx-4 mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-bg px-4 py-2 lg:top-0">
+              <span className="hidden lg:block"><IconButton
+                label={panels.left ? 'พับรายการตอน' : 'กางรายการตอน'}
+                aria-pressed={panels.left}
+                icon={PanelLeft}
+                onClick={() => setPanels({ ...panels, left: !panels.left })}
+              /></span>
+              <div className="min-w-0 flex-1 basis-40">
+                <h1 className="truncate text-lg font-semibold">{chapterLabel(chapter)}</h1>
+                <SaveStatus busy={busy} saved={saved} />
+              </div>
               {chapter.hasTranslation && (
                 <Button size="sm" icon={BookOpen} onClick={() => navigate(readPath(chapter))}>
                   ห้องอ่าน
@@ -334,14 +326,23 @@ function Desk({ seriesId, route }) {
                   onClick={undo}
                   title={`ย้อนการบันทึกล่าสุด (ย่อหน้า ${undoStack.at(-1).index}) · Ctrl+Z`}
                 >
-                  ย้อนการบันทึก ({undoStack.length})
+                  <span>ย้อน<span className="hidden sm:inline">การบันทึก</span> ({undoStack.length})</span>
                 </Button>
               )}
-              {chapter.hasEdit && (
-                <Button size="sm" variant="ghost" icon={RotateCcw} disabled={busy} onClick={revertChapter}>
-                  ทิ้งที่แก้ทั้งตอน
-                </Button>
-              )}
+              <Menu
+                label="คำสั่งของตอนนี้"
+                items={[
+                  { label: 'แก้ชื่อตอน', icon: Pencil, onSelect: () => setEditingTitle(true) },
+                  chapter.hasEdit && 'line',
+                  chapter.hasEdit && { label: 'ทิ้งที่แก้ทั้งตอน…', icon: RotateCcw, danger: true, disabled: busy, onSelect: revertChapter },
+                ]}
+              />
+              <span className="hidden lg:block"><IconButton
+                label={rightOpen ? 'พับข้อมูลประกอบ' : 'กางข้อมูลประกอบ'}
+                aria-pressed={rightOpen}
+                icon={PanelRight}
+                onClick={() => setPanels({ ...panels, right: !rightOpen })}
+              /></span>
             </header>
             {editingTitle && (
               <div className="mb-3">
@@ -492,7 +493,7 @@ function Desk({ seriesId, route }) {
                               {untranslated.has(i) ? <span className="italic text-text-muted">— ยังไม่แปล คลิกเพื่อพิมพ์ —</span> : pair.translation}
                             </button>
                           )}
-                          <ParagraphBadges edited={edited.has(i)} flags={flags} />
+                          <ParagraphBadges edited={edited.has(i) && !untranslated.has(i)} flags={flags} />
                           {refineAt.has(i) && <RefineSuggestion item={refineAt.get(i)} current={pair.translation} r={refine} />}
                         </div>
                       </li>
@@ -506,7 +507,11 @@ function Desk({ seriesId, route }) {
       </section>
 
       {/* ขวา: ศัพท์ · จุดที่ต้องตรวจ · โมเดล */}
-      <aside aria-label="ข้อมูลประกอบ" className={`border-t border-border p-4 text-sm lg:border-t-0 lg:border-l ${COLUMN}`}>
+      <aside
+        id="desk-info"
+        aria-label="ข้อมูลประกอบ"
+        className={`scroll-mt-16 border-t border-border p-4 text-sm lg:border-t-0 lg:border-l ${COLUMN} ${rightOpen ? '' : 'lg:hidden'}`}
+      >
         {chapter && (
           <div className="space-y-5">
             <section>
@@ -583,8 +588,16 @@ function Desk({ seriesId, route }) {
                 })}
               </ul>
               <a href={`#/s/${series.id}/glossary`} className="mt-2 inline-block text-translator underline">
-                เปิดตาราง Glossary
+                เปิดคลังศัพท์
               </a>
+              {trials > 0 && (
+                <a
+                  href={`#/s/${series.id}/glossary?status=trial`}
+                  className="mt-2 flex min-h-11 items-center rounded-md border border-control px-3 hover:bg-surface-2"
+                >
+                  รอตรวจ {trials} คำ
+                </a>
+              )}
             </section>
 
             <SummaryEditor
@@ -608,6 +621,32 @@ function Desk({ seriesId, route }) {
       {dialog}
       {toast}
     </div>
+  )
+}
+
+// สถานะบันทึก: เห็นตลอดบนแถบหัว · บันทึกไม่ได้ = ข้อความค้างอยู่ (ไม่หายเองแบบ toast)
+function SaveStatus({ busy, saved }) {
+  if (saved?.error && !busy) {
+    return (
+      <p role="alert" className="flex items-start gap-1 text-sm text-danger">
+        <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> บันทึกไม่สำเร็จ: {saved.error}
+      </p>
+    )
+  }
+  return (
+    <p role="status" className="flex min-h-5 items-center gap-1 text-xs text-text-muted">
+      {busy ? (
+        <>
+          <Loader2 size={13} className="animate-spin" aria-hidden="true" /> กำลังบันทึก…
+        </>
+      ) : saved?.at ? (
+        <>
+          <CheckCircle2 size={13} className="text-brand" aria-hidden="true" /> บันทึกแล้ว {saved.at}
+        </>
+      ) : (
+        'ยังไม่มีการแก้ในรอบนี้'
+      )}
+    </p>
   )
 }
 

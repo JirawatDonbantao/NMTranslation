@@ -53,6 +53,9 @@ export const DEFAULT_READER = {
 
 export const useMode = () => usePref('mode', 'reader') // reader | translator
 export const useAppTheme = () => usePref('appTheme', 'light') // light | dark
+// โต๊ะนักแปล: กาง/พับแผงซ้าย-ขวา (null = ตามความกว้างจอ: ขวากางเมื่อจอ ≥ 1280px)
+const DEFAULT_DESK = { left: true, right: null }
+export const useDeskPanels = () => usePref('deskPanels', DEFAULT_DESK)
 export function useReaderSettings() {
   const [stored, set] = usePref('reader', DEFAULT_READER)
   return [{ ...DEFAULT_READER, ...stored }, set]
