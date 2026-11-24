@@ -33,7 +33,7 @@ function ReaderChapters({ chapters, currentId, onClose }) {
   const groups = useMemo(() => groupChapters(chapters, visible), [chapters, visible])
   const currentKey = useMemo(() => groupKeys(chapters).get(currentId), [chapters, currentId])
   const searching = query.trim() !== ''
-  const isOpen = (g) => toggled[g.key] ?? (groups.length === 1 || (searching ? visible.length <= 100 : g.key === currentKey))
+  const isOpen = (g) => toggled[g.key] ?? (groups.length === 1 || (searching ? visible.length <= 100 || g === groups[0] : g.key === currentKey))
 
   return (
     <dialog

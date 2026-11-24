@@ -1,4 +1,4 @@
-// รายการตอนยาวๆ (เฟส 3.9 C): กรอง ค้นหา แบ่งช่วงละ 50 ไปบทที่ เลือกเข้าคิว · ฟังก์ชันล้วน ทดสอบใน server/test/clientLists.test.js
+// รายการตอนยาวๆ (เฟส 3.9 C): กรอง ค้นหา แบ่งช่วงละ 50 เลือกเข้าคิว · ฟังก์ชันล้วน ทดสอบใน server/test/clientLists.test.js
 import { hasNumber } from './chapters.js'
 
 export const GROUP_SIZE = 50
@@ -21,11 +21,11 @@ export function countFilters(chapters) {
   return Object.fromEntries(CHAPTER_FILTERS.map(({ key, test }) => [key, chapters.filter(test).length]))
 }
 
-// ค้นชื่อไทย/ต้นฉบับ (ไม่สนตัวพิมพ์) · พิมพ์เลขล้วน = เลขบทที่ขึ้นต้นด้วยเลขนั้น หรือชื่อที่มีเลขนั้น
+// ค้นชื่อไทย/ต้นฉบับ (ไม่สนตัวพิมพ์) · พิมพ์เลขล้วน = เลขตอนที่ขึ้นต้นด้วยเลขนั้น (70 → 70, 700–709)
 export function matchesQuery(chapter, query) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  if (/^\d+$/.test(q) && hasNumber(chapter) && String(chapter.number).startsWith(q)) return true
+  if (/^\d+$/.test(q) && hasNumber(chapter)) return String(chapter.number).startsWith(String(Number(q)))
   return [chapter.titleTh, chapter.title].some((t) => t?.toLowerCase().includes(q))
 }
 
@@ -59,19 +59,6 @@ export function groupChapters(all, visible = all, size = GROUP_SIZE) {
     groups.get(key).chapters.push(c)
   }
   return [...groups.values()]
-}
-
-// "ไปบทที่ N": เจอ = { chapter } · ไม่เจอ = { error, nearest } (บทที่ใกล้ที่สุดให้กดไปแทน)
-export function findByNumber(chapters, input) {
-  const text = String(input).trim()
-  if (!/^\d+$/.test(text)) return { error: 'ใส่เลขบทเป็นตัวเลข' }
-  const number = Number(text)
-  const chapter = chapters.find((c) => c.number === number)
-  if (chapter) return { chapter }
-  const numbered = chapters.filter(hasNumber)
-  if (!numbered.length) return { error: 'เรื่องนี้ยังไม่มีบทที่มีเลข' }
-  const nearest = numbered.reduce((best, c) => (Math.abs(c.number - number) < Math.abs(best.number - number) ? c : best))
-  return { error: `ไม่มีบทที่ ${number}`, nearest }
 }
 
 // ตอนที่เลือกเข้าคิวได้ (ตอนที่แปลเองต้องสั่งรวมทีละตอน จึงไม่อยู่ในการเลือกหลายตอน)

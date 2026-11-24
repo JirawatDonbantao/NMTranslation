@@ -1,9 +1,9 @@
-// รายการตอนของหน้าเรื่อง (เฟส 3.9 C): ข้ามไปตอนด้วยเลข · กรอง · แบ่งช่วง 50 พับได้ · เลือกหลายตอนเข้าคิว
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, BookOpen, ChevronDown, ChevronRight, Flag, ListChecks, PanelsTopLeft, Keyboard, Pencil, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react'
+// รายการตอนของหน้าเรื่อง (เฟส 3.9 C): ค้นหาแล้วขึ้นทันที · กรอง · แบ่งช่วง 50 พับได้ · เลือกหลายตอนเข้าคิว
+import { useMemo, useRef, useState } from 'react'
+import { ArrowUp, BookOpen, ChevronDown, ChevronRight, Flag, ListChecks, PanelsTopLeft, Keyboard, Pencil, Play, RotateCcw, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { navigate, readPath } from '../lib/router'
 import { hasNumber } from '../lib/chapters'
-import { CHAPTER_FILTERS, canQueue, countFilters, filterChapters, findByNumber, groupChapters, groupKeys } from '../lib/chapterList'
+import { CHAPTER_FILTERS, canQueue, countFilters, filterChapters, groupChapters, groupKeys } from '../lib/chapterList'
 import { inputClass, requestsFor } from '../lib/styles'
 import ChapterTitleEditor from './ChapterTitleEditor'
 import Menu from './Menu'
@@ -14,45 +14,34 @@ const titleOf = (c) => c.titleTh ?? c.title
 
 function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRenamed, onQueue, queueBusy, pending }) {
   const translator = mode === 'translator'
+  const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [toggled, setToggled] = useState({}) // ช่วงที่ผู้ใช้พับ/กางเอง { key: เปิดไหม }
-  const [jump, setJump] = useState('')
-  const [jumpMiss, setJumpMiss] = useState(null) // { error, nearest }
-  const [target, setTarget] = useState(null) // { id, at } ตอนที่เพิ่งกระโดดไป
   const [editingId, setEditingId] = useState(null)
   const [selecting, setSelecting] = useState(false)
   const [picked, setPicked] = useState(new Set())
   const root = useRef(null)
 
   const counts = useMemo(() => countFilters(chapters), [chapters])
-  const visible = useMemo(() => filterChapters(chapters, { filter }), [chapters, filter])
+  const visible = useMemo(() => filterChapters(chapters, { filter, query }), [chapters, filter, query])
   const groups = useMemo(() => groupChapters(chapters, visible), [chapters, visible])
   const keys = useMemo(() => groupKeys(chapters), [chapters])
-  const narrowed = filter !== 'all'
+  const searching = query.trim() !== ''
+  const narrowed = filter !== 'all' || searching
   const currentKey = keys.get(currentId) ?? null
-  const homeKey = groups.some((g) => g.key === currentKey) ? currentKey : groups[0]?.key
+  // กำลังค้นแล้วเจอเยอะ → กางช่วงแรก (เลขที่พิมพ์ตรงตัวอยู่ช่วงนี้) · ไม่ได้ค้น → ช่วงที่อ่านค้าง
+  const homeKey = !searching && groups.some((g) => g.key === currentKey) ? currentKey : groups[0]?.key
   const isOpen = (g) => toggled[g.key] ?? ((narrowed && visible.length <= MANY) || groups.length === 1 || g.key === homeKey)
 
   const change = (fn) => {
     setToggled({})
-    setJumpMiss(null)
     fn()
   }
-  const clear = () => change(() => setFilter('all'))
-
-  const goTo = (chapter) => {
-    setFilter('all')
-    setJumpMiss(null)
-    setJump('')
-    setToggled((t) => ({ ...t, [keys.get(chapter.id)]: true }))
-    setTarget({ id: chapter.id, at: Date.now() })
-  }
-  useEffect(() => {
-    if (!target) return
-    const row = document.getElementById(`ch-${target.id}`)
-    row?.scrollIntoView({ block: 'center' })
-    row?.focus({ preventScroll: true })
-  }, [target])
+  const clear = () =>
+    change(() => {
+      setFilter('all')
+      setQuery('')
+    })
 
   // ตอนที่เข้าคิว/แปลไปแล้วระหว่างเลือก ไม่นับ
   const selectable = chapters.filter(canQueue)
@@ -66,7 +55,10 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
   const setSelectMode = (on) => {
     setSelecting(on)
     setPicked(new Set())
-    change(() => setFilter(on ? 'todo' : 'all'))
+    change(() => {
+      setFilter(on ? 'todo' : 'all')
+      setQuery('')
+    })
   }
 
   if (!chapters.length) {
@@ -80,27 +72,11 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
   return (
     <section ref={root} aria-label="รายการตอน" className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <form
-          className="flex w-full gap-2 sm:w-auto"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const found = findByNumber(chapters, jump)
-            if (found.chapter) goTo(found.chapter)
-            else setJumpMiss(found)
-          }}
-        >
-          <input
-            value={jump}
-            onChange={(e) => setJump(e.target.value)}
-            inputMode="numeric"
-            aria-label="เลขตอน"
-            placeholder="เลขตอน"
-            className={`${inputClass} min-h-11 flex-1 sm:w-24 sm:flex-none`}
-          />
-          <Button type="submit" className="shrink-0">
-            ข้ามไปตอน
-          </Button>
-        </form>
+        <label className="relative min-w-full flex-1 sm:min-w-64">
+          <span className="sr-only">ค้นหาตอน</span>
+          <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+          <input type="search" value={query} onChange={(e) => change(() => setQuery(e.target.value))} placeholder="ค้นหาตอน" className={`${inputClass} pl-9`} />
+        </label>
         {translator && (selectable.length > 0 || selecting) && (
           <Button className="whitespace-nowrap max-sm:flex-auto max-sm:px-2" icon={selecting ? X : ListChecks} aria-pressed={selecting} onClick={() => setSelectMode(!selecting)}>
             {selecting ? 'เลิกเลือก' : 'เลือกหลายตอน'}
@@ -112,17 +88,6 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
           </Button>
         )}
       </div>
-
-      {jumpMiss && (
-        <p role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-accent/60 bg-accent-soft p-2 text-sm">
-          {jumpMiss.error}
-          {jumpMiss.nearest && (
-            <Button size="sm" onClick={() => goTo(jumpMiss.nearest)}>
-              ไปบทที่ {jumpMiss.nearest.number} (ใกล้ที่สุด)
-            </Button>
-          )}
-        </p>
-      )}
 
       {translator && (
         <div role="group" aria-label="กรองตอน" className="-mx-1 flex gap-2 overflow-x-auto p-1 [scrollbar-width:none]">
@@ -136,7 +101,7 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
 
       {visible.length === 0 && (
         <div className="rounded-lg border border-dashed border-border p-6 text-center text-text-muted">
-          <p className="mb-3">ไม่พบตอนที่ตรงกับตัวกรอง</p>
+          <p className="mb-3">ไม่พบตอนที่ตรงกับที่ค้นหาหรือกรองไว้</p>
           <Button onClick={clear}>ล้างตัวกรอง</Button>
         </div>
       )}
@@ -188,7 +153,6 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
                       chapter={c}
                       mode={mode}
                       current={c.id === currentId}
-                      highlighted={target?.id === c.id}
                       running={runningId === c.id}
                       busy={busy}
                       actions={actions}
@@ -233,7 +197,7 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
   )
 }
 
-function ChapterRow({ chapter, mode, current, highlighted, running, busy, actions, onEdit, selecting, picked, onPick }) {
+function ChapterRow({ chapter, mode, current, running, busy, actions, onEdit, selecting, picked, onPick }) {
   const translator = mode === 'translator'
   const shown = running ? { ...chapter, status: 'translating' } : chapter
   const locked = running || ['queued', 'translating'].includes(chapter.status)
@@ -247,7 +211,7 @@ function ChapterRow({ chapter, mode, current, highlighted, running, busy, action
   const showPartial = translator && !chapter.hasTranslation && chapter.partialCount > 0 && !running
 
   return (
-    <li className={`flex items-center gap-1 pr-1 pl-3 ${current ? 'bg-brand-soft' : ''} ${highlighted ? 'outline-2 -outline-offset-2 outline-translator' : ''}`}>
+    <li className={`flex items-center gap-1 pr-1 pl-3 ${current ? 'bg-brand-soft' : ''}`}>
       {selecting &&
         (canQueue(chapter) ? (
           <label className="-ml-2 flex size-11 shrink-0 cursor-pointer items-center justify-center">

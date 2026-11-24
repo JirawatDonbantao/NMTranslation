@@ -33,22 +33,12 @@ test('กรองและค้นหา', async () => {
     ch(3, 13, { status: 'failed', error: 'x' }),
     ch(4, 130, { flagCount: 1, hasTranslation: true, status: 'done' }),
     ch(5, 14, { status: 'queued' }),
+    ch(6, 113, { status: 'queued' }), // ลงท้าย 13 ไม่ใช่ขึ้นต้น
   ];
-  assert.deepEqual(countFilters(list), { all: 5, todo: 2, done: 2, manual: 1, flag: 1, problem: 1 });
+  assert.deepEqual(countFilters(list), { all: 6, todo: 3, done: 2, manual: 1, flag: 1, problem: 1 });
   assert.deepEqual(filterChapters(list, { query: '13' }).map((c) => c.id), [3, 4]);
   assert.deepEqual(filterChapters(list, { query: 'เงา', filter: 'done' }).map((c) => c.id), [1]);
   assert.deepEqual(list.filter(canQueue).map((c) => c.id), [3]);
-});
-
-test('ไปบทที่: เจอ / ไม่เจอเสนอบทใกล้สุด / ไม่ใช่ตัวเลข', async () => {
-  const { findByNumber } = await load('chapterList.js');
-  const list = [ch(1, null), ch(2, 1), ch(3, 9)];
-  assert.equal(findByNumber(list, ' 9 ').chapter.id, 3);
-  const miss = findByNumber(list, '7');
-  assert.equal(miss.nearest.id, 3);
-  assert.match(miss.error, /ไม่มีบทที่ 7/);
-  assert.ok(findByNumber(list, 'abc').error);
-  assert.ok(findByNumber([ch(1, null)], '1').error);
 });
 
 test('คลังศัพท์: กรองประเภท+สถานะ+ค้นหา แบ่งหน้า และดึงหน้ากลับเมื่อเกิน', async () => {

@@ -47,7 +47,7 @@ function DeskChapters({ chapters, activeId }) {
   const groups = useMemo(() => groupChapters(chapters, visible), [chapters, visible])
   const activeKey = useMemo(() => groupKeys(chapters).get(activeId), [chapters, activeId])
   const narrowed = filter !== 'all' || query.trim() !== ''
-  const isOpen = (g) => toggled[g.key] ?? (groups.length === 1 || (narrowed && visible.length <= 100) || g.key === activeKey)
+  const isOpen = (g) => toggled[g.key] ?? (groups.length === 1 || (narrowed && visible.length <= 100) || g.key === (query.trim() ? groups[0].key : activeKey))
 
   // เปลี่ยนตอน → เลื่อนรายการให้เห็นตอนที่เปิดอยู่ (เลื่อนเฉพาะรายการนี้)
   useEffect(() => {
