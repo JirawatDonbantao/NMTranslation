@@ -122,6 +122,19 @@ function GlossaryPanel({ seriesList, series, onChanged, onSelectSeries, page = f
   }
 
   const handleDeleteEntry = async (entry) => {
+    const ok = await confirm({
+      title: `ลบศัพท์ “${entry.source}” → “${entry.target}”?`,
+      lines: [
+        'ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก และไม่บังคับใช้คำแปลนี้ในตอนที่แปลหลังจากนี้',
+        'คำแปลในตอนที่แปลไปแล้วไม่เปลี่ยน',
+        entry.profile ? 'โน้ตและข้อมูลตัวละครของคำนี้หายถาวร' : entry.note || entry.avoid ? 'โน้ต/คำห้ามใช้ของคำนี้หายถาวร' : null,
+        'กู้คืนไม่ได้ แต่เพิ่มคำนี้เองใหม่ได้ · ไม่ใช้คำขอ',
+      ],
+      confirmLabel: 'ลบศัพท์นี้',
+      cancelLabel: 'เก็บไว้',
+      tone: 'danger',
+    })
+    if (!ok) return
     try {
       await apiRequest(`/glossary/${entry.id}`, { method: 'DELETE' })
       await reloadEntries()

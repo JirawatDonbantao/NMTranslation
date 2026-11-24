@@ -161,7 +161,7 @@ function AddChapters({ seriesId }) {
               setDragging(false)
               addFiles(e.dataTransfer.files)
             }}
-            className={`flex w-full cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-8 text-center ${dragging ? 'border-translator bg-translator-soft' : 'border-border bg-surface hover:bg-surface-2'}`}
+            className={`flex w-full cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-8 text-center ${dragging ? 'border-translator bg-translator-soft' : 'border-control bg-surface hover:bg-surface-2'}`}
           >
             <Upload size={28} strokeWidth={1.75} className="text-translator" aria-hidden="true" />
             <span className="font-medium">ลากไฟล์มาวาง หรือกดเพื่อเลือก</span>

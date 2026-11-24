@@ -42,7 +42,7 @@ function QuotaBadge() {
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-info/30 bg-info-soft px-2 text-text sm:px-3"
+        className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-info bg-info-soft px-2 text-text sm:px-3"
         title="โควตา Gemini ฟรีของวันนี้ (ตัวหนึ่งหมด ระบบสลับไปตัวถัดไปเอง)"
       >
         <Clock size={15} strokeWidth={1.75} aria-hidden="true" className="text-info" />

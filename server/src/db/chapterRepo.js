@@ -426,8 +426,10 @@ function getPartial(id) {
 
 // ล้ม/ยกเลิก: ถ้าเคยแปลสำเร็จแล้ว ให้กลับเป็น done (คำแปลเดิมยังอยู่) ไม่งั้น failed/draft · partial = คำแปลค้าง (ถ้ามี)
 function markFailed(id, error, partial = null) {
+  // ตอนที่แปลเองอยู่: AI ล้มไม่ใช่ความล้มเหลวของตอน (ที่พิมพ์ไว้ยังใช้ได้) → ไม่ติดป้าย "แปลไม่สำเร็จ" ค้าง (หน้าเว็บแจ้งเหตุตอนนั้นแล้ว)
   db.prepare(
-    "UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'failed' ELSE 'done' END, error = ?, queued_at = NULL WHERE id = ?"
+    `UPDATE chapters SET status = CASE WHEN ai_translation IS NOT NULL THEN 'done' WHEN manual = 1 THEN 'draft' ELSE 'failed' END,
+       error = CASE WHEN manual = 1 AND ai_translation IS NULL THEN NULL ELSE ? END, queued_at = NULL WHERE id = ?`
   ).run(error, id);
   savePartial(id, partial);
 }

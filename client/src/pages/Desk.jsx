@@ -12,6 +12,7 @@ import HighlightedSource from '../components/HighlightedSource'
 import SummaryEditor from '../components/SummaryEditor'
 import { Button, IconButton, Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
+import { useUnsaved } from '../lib/useUnsaved'
 import { useConfirm } from '../lib/useConfirm'
 import { mergeQuestion, unmergeQuestion } from '../lib/merge'
 import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
@@ -39,6 +40,8 @@ function Desk({ seriesId, route }) {
   const [editing, setEditing] = useState(null) // เลขย่อหน้าที่กำลังแก้
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(null) // { at } | { error } สถานะบันทึกล่าสุดของตอนที่เปิดอยู่
+  // บันทึกไม่สำเร็จแล้วกล่องพิมพ์ปิดไปแล้ว (คลิกออก/เปลี่ยนตอน) → เก็บข้อความไว้ให้ลองใหม่ ห้ามหาย · { chapterId, label, index, text }[]
+  const [unsaved, setUnsaved] = useUnsaved()
   const [panels, setPanels] = useDeskPanels()
   const rightOpen = panels.right ?? window.innerWidth >= 1280
   const center = useRef(null)
@@ -172,10 +175,19 @@ function Desk({ seriesId, route }) {
     }
   }
 
+  const sameParagraph = (u, chapterId, index) => u.chapterId === chapterId && u.index === index
   const saveParagraph = (i, body) =>
     run(async () => {
       const before = chapter.paragraphs?.pairs?.[i]?.translation
-      const saved = await apiRequest(`/chapters/${chapter.id}/paragraphs/${i}`, { method: 'PUT', body })
+      const keep = { seriesId, chapterId: chapter.id, label: chapterLabel(chapter), index: i, text: body.text }
+      let saved
+      try {
+        saved = await apiRequest(`/chapters/${chapter.id}/paragraphs/${i}`, { method: 'PUT', body })
+      } catch (err) {
+        if (body.text) setUnsaved((list) => [...list.filter((u) => !sameParagraph(u, keep.chapterId, i)), keep])
+        throw err
+      }
+      setUnsaved((list) => list.filter((u) => !sameParagraph(u, saved.id, i)))
       applyChapter(saved)
       if (openId.current !== saved.id) return // เปลี่ยนตอนไปแล้ว
       // จำข้อความก่อนบันทึกไว้ให้ย้อนได้ (สูงสุด 30 ครั้ง)
@@ -184,6 +196,13 @@ function Desk({ seriesId, route }) {
       const next = saved.manualProgress?.untranslated?.find((n) => n > i)
       setEditing(saved.manual && !body.revert && next !== undefined ? next : null)
     }, body.revert && 'ย้อนย่อหน้านี้แล้ว')
+
+  const retryUnsaved = (u) =>
+    run(async () => {
+      applyChapter(await apiRequest(`/chapters/${u.chapterId}/paragraphs/${u.index}`, { method: 'PUT', body: { text: u.text } }))
+      setUnsaved((list) => list.filter((x) => x !== u))
+      if (openId.current === u.chapterId) setEditing(null)
+    }, 'บันทึกแล้ว')
 
   // เฟส 3.8 C: ขอ AI ช่วยย่อหน้านี้ (+1 คำขอ) → คืนข้อความให้กล่องแก้ ไม่บันทึกเอง
   const suggestParagraph = async (i) => {
@@ -383,10 +402,27 @@ function Desk({ seriesId, route }) {
               <div className="mt-2">
                 <Notice type="error" onClose={runner.clearError}>
                   {runner.failure && runner.failure.chapterId !== chapter.id && `${labelOf(runner.failure.chapterId)}: `}
-                  {runner.error} · ที่คุณพิมพ์ไว้ยังอยู่ครบ
+                  {/* ตอนแปลเองเข้าคิวไม่ได้ (ต้องสั่งรวมเอง) จึงตัดคำแนะนำเรื่องคิวออก */}
+                      {runner.error.replace(/ \(เพิ่มเข้าคิวไว้ได้[^)]*\)/, '')} · ที่คุณพิมพ์ไว้ยังอยู่ครบ
                 </Notice>
               </div>
             )}
+            {unsaved.filter((u) => u.seriesId === seriesId).map((u) => (
+              <div key={`${u.chapterId}:${u.index}`} role="alert" className="mb-2 rounded-md border border-danger bg-danger-soft p-3 text-sm">
+                <p className="font-medium">
+                  ยังไม่ได้บันทึก: {u.chapterId === chapter.id ? '' : `${u.label} · `}ย่อหน้า {u.index}
+                </p>
+                <p lang="th" className="mt-1 whitespace-pre-wrap font-reading">{u.text}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" variant="translator" disabled={busy} onClick={() => retryUnsaved(u)}>
+                    ลองบันทึกอีกครั้ง
+                  </Button>
+                  <Button size="sm" onClick={() => setUnsaved((list) => list.filter((x) => x !== u))}>
+                    ทิ้งข้อความนี้
+                  </Button>
+                </div>
+              </div>
+            ))}
             {!chapter.hasTranslation ? (
               <div className="space-y-3 py-10 text-center text-text-muted">
                 <p>

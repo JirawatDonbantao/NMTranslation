@@ -187,6 +187,7 @@ test('แปลเองแล้ว AI ล้ม/กดหยุดกลาง
     const view = (await call('GET', `/chapters/${id}`)).data;
     assert.equal(view.manual, true);
     assert.equal(view.partialCount, 1);
+    assert.deepEqual([view.status, view.error], ['draft', null], 'ไม่ติดป้ายแปลไม่สำเร็จค้าง');
     assert.equal(view.paragraphs.pairs[1].translation, 'พิมพ์เองบรรทัดแรก');
     chapterRepo.saveTranslation(id, AI, 'fake');
     assert.deepEqual(await texts(id), ['บทที่ 3: ทดสอบเอไอ', 'พิมพ์เองบรรทัดแรก', 'เอไอบรรทัดสอง']);
