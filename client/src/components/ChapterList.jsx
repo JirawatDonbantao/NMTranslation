@@ -63,7 +63,7 @@ function ChapterList({ initialFilter = 'all', chapters, mode, currentId, running
   if (!chapters.length) {
     return (
       <EmptyState icon={BookOpen} title={translator ? 'ยังไม่มีตอน' : 'ยังไม่มีตอนที่พร้อมอ่าน'}>
-        {translator ? 'กด “เพิ่มตอน” ด้านบน ใส่ไฟล์ (Word, EPUB, ZIP, .txt) หรือวางข้อความจากเว็บได้' : 'ตอนที่แปลแล้วจะขึ้นที่นี่'}
+        {translator ? 'กด “เพิ่มตอน” ด้านบน ใส่ไฟล์ (Word, PDF, EPUB, ZIP, .txt) หรือวางข้อความจากเว็บได้' : 'ตอนที่แปลแล้วจะขึ้นที่นี่'}
       </EmptyState>
     )
   }

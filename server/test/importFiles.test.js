@@ -87,7 +87,7 @@ test('epub ล็อก DRM / zip ใส่รหัส / ไฟล์เสี�
     file('pass.zip', zip({ 'a.txt': 'hi there' }, { flags: 1 })),
     file('broken.docx', 'not a zip'),
     file('cut.zip', zip({ 'a.txt': 'hello' }).subarray(5)),
-    file('novel.pdf', '%PDF'),
+    file('novel.mobi', 'x'),
     file('old.doc', 'x'),
     file('a.exe', 'x'),
     file('empty.txt', '  \n'),
@@ -99,7 +99,7 @@ test('epub ล็อก DRM / zip ใส่รหัส / ไฟล์เสี�
   assert.match(why['drm.epub'], /DRM/);
   assert.match(why['pass.zip › a.txt'], /รหัสผ่าน/);
   assert.ok(why['broken.docx'] && why['a.exe'] && why['empty.txt'] && why['empty.zip']);
-  assert.match(why['novel.pdf'], /PDF/);
+  assert.match(why['novel.mobi'], /EPUB/);
   assert.match(why['old.doc'], /\.docx/);
   assert.ok(r.problems.some((p) => p.file.startsWith('cut.zip')));
 });
@@ -148,4 +148,74 @@ test('ทั้งเล่มไฟล์เดียวยาวเกิน�
   assert.ok(parts.length > 1 && parts.every((p) => p.text.length <= 1000 && p.text.startsWith('Chapter ')));
   assert.equal(parts.map((p) => p.text).join('\n'), text);
   assert.throws(() => splitLong({ id: 'a', label: 'a', name: 'a', text: 'x'.repeat(2000) }, 1000), /หัวตอน/);
+});
+
+// ---------- PDF ----------
+const item = (str, x, y, width = str.length * 5, h = 10) => ({ str, transform: [h, 0, 0, h, x, y], width, height: h });
+const layout = async (pages) => (await import(pathToFileURL(path.join(__dirname, '../../client/src/lib/pdfText.js')).href)).pagesToText(pages);
+
+test('PDF: ต่อบรรทัดเป็นย่อหน้า แยกย่อหน้าจากช่องไฟและย่อหน้าเยื้อง ต่อคำที่ตัดปลายบรรทัด', async () => {
+  const text = await layout([
+    [
+      item('Chapter 1: A', 200, 700, 60, 18),
+      item('It was a dark and stormy night and he ran', 70, 670, 400),
+      item('through the moun-', 70, 656, 400),
+      item('tain pass alone.', 70, 642, 90),
+      item('“No,” he said and turned away from them', 70, 614, 400),
+      item('quickly.', 70, 600, 40),
+      item('Indented start of another long paragraph', 90, 586, 380),
+      item('ends here', 70, 572, 400),
+      item('now.', 70, 558, 20),
+      item('* * *', 250, 530, 30),
+      item('After the break.', 70, 502, 80),
+      item('WATERMARK', 0, 0, 0),
+      { str: 'side', transform: [0, 10, -10, 0, 5, 300], width: 20, height: 10 },
+    ].filter((i) => i.str !== 'WATERMARK'),
+  ]);
+  assert.deepEqual(text.split('\n\n'), [
+    'Chapter 1: A',
+    'It was a dark and stormy night and he ran through the mountain pass alone.',
+    '“No,” he said and turned away from them quickly.',
+    'Indented start of another long paragraph ends here now.',
+    '* * *',
+    'After the break.',
+  ]);
+});
+
+test('PDF: ตัดหัวกระดาษและเลขหน้า · หัวตอนขึ้นหน้าใหม่ไม่หาย · ย่อหน้าข้ามหน้าต่อกัน', async () => {
+  const page = (n) => [
+    item('My Novel', 200, 780, 50),
+    item('Chapter ' + n, 200, 740, 50, 16),
+    item('Line one of page ' + n + ' fills the whole width', 70, 700, 400),
+    item('and it keeps going to the right edge again', 70, 686, 400),
+    item('and then it stops without an end mark so', 70, 672, 400),
+    item(String(n), 250, 30, 6),
+  ];
+  const text = await layout([page(1), page(2), page(3), page(4)]);
+  assert.ok(!text.includes('My Novel'));
+  assert.deepEqual(text.match(/Chapter \d/g), ['Chapter 1', 'Chapter 2', 'Chapter 3', 'Chapter 4']);
+  assert.ok(!/(^|\n)\d(\n|$)/.test(text));
+  const cont = await layout([
+    [item('The sentence goes on until the far edge of', 70, 100, 400), item('1', 250, 30, 6)],
+    [item('the next page and stops there at the edge.', 70, 780, 400), item('2', 250, 30, 6)],
+  ]);
+  assert.equal(cont, 'The sentence goes on until the far edge of the next page and stops there at the edge.');
+});
+
+test('PDF: หัวตอนที่พิมพ์ซ้ำเป็นหัวกระดาษทุกหน้า เก็บครั้งแรก', async () => {
+  const page = (n) => [item('Chapter 7', 200, 780, 50), item('Body text number ' + n + ' that is long enough here.', 70, 700, 400), item('More body text to fill the page number ' + n, 70, 686, 400), item('And more again for page ' + n, 70, 672, 400)];
+  const text = await layout([page(1), page(2), page(3)]);
+  assert.equal(text.match(/Chapter 7/g).length, 1);
+});
+
+test('PDF: สแกน/รหัสผ่าน/เสีย บอกเหตุผล · ไฟล์อื่นในชุดยังเข้า', async () => {
+  const { readPdf } = await import(pathToFileURL(path.join(__dirname, '../../client/src/lib/pdfRead.js')).href);
+  const fake = (doc) => ({ getDocument: () => ({ promise: doc, destroy: async () => {} }) });
+  const page = (items) => ({ getTextContent: async () => ({ items }), cleanup() {} });
+  const bytes = new Uint8Array(3);
+  await assert.rejects(readPdf(fake(Promise.resolve({ numPages: 2, getPage: async () => page([]) })), bytes), /สแกน/);
+  await assert.rejects(readPdf(fake(Promise.reject(Object.assign(new Error(), { name: 'PasswordException' }))), bytes), /รหัสผ่าน/);
+  await assert.rejects(readPdf(fake(Promise.reject(new Error('x'))), bytes), /เสีย/);
+  const r = await (await lib).readImportFiles([file('a.pdf', 'x'), file('b.txt', 'Fine.'), file('z.zip', zip({ 'c.pdf': 'x' }))], { readPdf: async () => 'Chapter 5\n\nText.' });
+  assert.deepEqual(r.items.map((i) => i.label), ['a.pdf', 'b.txt', 'c.pdf']);
 });

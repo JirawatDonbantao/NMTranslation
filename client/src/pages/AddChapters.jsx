@@ -209,7 +209,7 @@ function AddChapters({ seriesId }) {
           >
             <Upload size={28} strokeWidth={1.75} className="text-translator" aria-hidden="true" />
             <span className="font-medium">ลากไฟล์มาวาง หรือกดเพื่อเลือก</span>
-            <span className="text-sm text-text-muted">Word (.docx) EPUB ZIP HTML ODT และ .txt เลือกได้หลายไฟล์</span>
+            <span className="text-sm text-text-muted">Word (.docx) PDF EPUB ZIP HTML ODT และ .txt เลือกได้หลายไฟล์</span>
             <span className="text-sm text-text-muted">ไฟล์ที่มีเลขตอนในชื่อจะเรียงให้อัตโนมัติ</span>
           </button>
           <input

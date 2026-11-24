@@ -131,7 +131,7 @@ function Library({ mode }) {
                 </Button>
               }
             >
-              ใส่ชื่อเรื่อง แล้วเพิ่มตอนแรกด้วยไฟล์ (Word, EPUB, ZIP, .txt) หรือวางข้อความจากเว็บ
+              ใส่ชื่อเรื่อง แล้วเพิ่มตอนแรกด้วยไฟล์ (Word, PDF, EPUB, ZIP, .txt) หรือวางข้อความจากเว็บ
             </EmptyState>
           ) : (
             <EmptyState

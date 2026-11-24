@@ -1,11 +1,10 @@
-// อ่านไฟล์ต้นฉบับหลายแบบเป็นข้อความ (ในเบราว์เซอร์ ไม่ส่งไฟล์ไปที่อื่น ไม่ใช้ไลบรารี)
-// .txt .md .html .docx .odt .epub และ .zip ที่มีไฟล์เหล่านี้ข้างใน
+// อ่านไฟล์ต้นฉบับหลายแบบเป็นข้อความ (ในเบราว์เซอร์ ไม่ส่งไฟล์ไปที่อื่น · PDF ใช้ pdf.js นอกนั้นไม่ใช้ไลบรารี)
+// .txt .md .html .docx .odt .epub .pdf และ .zip ที่มีไฟล์เหล่านี้ข้างใน
 // คืน { items: [{ id, source, name, label, text }], problems: [{ file, reason }] } · source = ไฟล์ที่ผู้ใช้เลือก, name = ใช้หาเลข/ชื่อตอน, label = ชื่อที่โชว์
 
-export const ACCEPT = '.txt,.md,.html,.htm,.xhtml,.docx,.odt,.epub,.zip'
-const READABLE = /\.(txt|md|html?|xhtml|docx|odt|epub)$/i
+export const ACCEPT = '.txt,.md,.html,.htm,.xhtml,.docx,.odt,.epub,.pdf,.zip'
+const READABLE = /\.(txt|md|html?|xhtml|docx|odt|epub|pdf)$/i
 const REASONS = {
-  pdf: 'PDF ยังไม่รองรับ เปิดไฟล์แล้วก๊อปข้อความมาวางแทน',
   doc: 'Word รุ่นเก่า (.doc) อ่านไม่ได้ เปิดแล้วบันทึกเป็น .docx ก่อน',
   rtf: 'RTF ยังไม่รองรับ เปิดใน Word แล้วบันทึกเป็น .docx',
   rar: 'RAR ยังไม่รองรับ แตกไฟล์แล้วบีบเป็น .zip',
@@ -250,7 +249,7 @@ export function splitLong(item, limit = LIMITS.item) {
   return parts.map((text, i) => ({ id: `${item.id}#${i + 1}`, name: '', label: `${item.label} (ส่วนที่ ${i + 1})`, text }))
 }
 
-async function readBytes(id, bytes, budget) {
+async function readBytes(id, bytes, budget, readPdf) {
   const ext = extOf(id)
   const name = baseOf(id)
   const one = (text) => {
@@ -259,6 +258,7 @@ async function readBytes(id, bytes, budget) {
     return splitLong({ id, name, label: name, text })
   }
   if (/^(html?|xhtml)$/.test(ext)) return one(htmlToText(decodeText(bytes)))
+  if (ext === 'pdf') return one(await readPdf(bytes))
   if (ext === 'epub') return (await readEpub(id, openZip(bytes, budget))).flatMap((i) => splitLong(i))
   if (ext === 'docx') {
     const zip = openZip(bytes, budget)
@@ -273,7 +273,12 @@ async function readBytes(id, bytes, budget) {
 
 const reasonOf = (name) => REASONS[extOf(name)] ?? 'ชนิดไฟล์นี้ยังไม่รองรับ'
 
-export async function readImportFiles(fileList) {
+const defaultPdf = async (bytes) => {
+  const load = await import('./pdfLoader').catch(() => fail('โหลดตัวอ่าน PDF ไม่ได้ เช็กเน็ตหรือรีเฟรชหน้า'))
+  return load.default(bytes)
+}
+
+export async function readImportFiles(fileList, { readPdf = defaultPdf } = {}) {
   const items = []
   const problems = []
   for (const file of fileList) {
@@ -288,7 +293,7 @@ export async function readImportFiles(fileList) {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const budget = { left: LIMITS.unpacked }
       if (!isZip) {
-        items.push(...(await readBytes(file.name, bytes, budget)).map((i) => ({ ...i, source: file.name })))
+        items.push(...(await readBytes(file.name, bytes, budget, readPdf)).map((i) => ({ ...i, source: file.name })))
         continue
       }
       const zip = openZip(bytes, budget)
@@ -303,7 +308,7 @@ export async function readImportFiles(fileList) {
         }
         try {
           // id มีชื่อ zip นำหน้า กันชื่อซ้ำข้ามโฟลเดอร์ · name เหลือชื่อไฟล์ล้วน
-          const list = await readBytes(`${file.name}/${path}`, await zip.read(path), budget)
+          const list = await readBytes(`${file.name}/${path}`, await zip.read(path), budget, readPdf)
           items.push(...list.map((i) => ({ ...i, source: file.name })))
           got += list.length
         } catch (err) {
