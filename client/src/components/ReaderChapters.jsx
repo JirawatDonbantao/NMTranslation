@@ -61,7 +61,7 @@ function ReaderChapters({ chapters, currentId, onClose }) {
               setQuery(e.target.value)
               setToggled({})
             }}
-            placeholder="ชื่อตอน หรือเลขบท"
+            placeholder="ค้นหาตอน"
             className={`${inputClass} min-h-11 pl-9`}
           />
         </label>

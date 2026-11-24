@@ -93,12 +93,12 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
             type="search"
             value={query}
             onChange={(e) => change(() => setQuery(e.target.value))}
-            placeholder="ค้นหาชื่อตอนหรือเลขบท"
+            placeholder="ค้นหาตอน"
             className={`${inputClass} min-h-11 pl-9`}
           />
         </label>
         <form
-          className="flex gap-2"
+          className="flex w-full gap-2 sm:w-auto"
           onSubmit={(e) => {
             e.preventDefault()
             const found = findByNumber(chapters, jump)
@@ -111,20 +111,20 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
             onChange={(e) => setJump(e.target.value)}
             inputMode="numeric"
             aria-label="ไปบทที่"
-            placeholder="บทที่"
-            className={`${inputClass} min-h-11 max-w-24`}
+            placeholder="เลขบท"
+            className={`${inputClass} min-h-11 flex-1 sm:w-24 sm:flex-none`}
           />
           <Button type="submit" className="shrink-0">
-            ไป
+            ข้ามไปบท
           </Button>
         </form>
         {translator && (selectable.length > 0 || selecting) && (
-          <Button icon={selecting ? X : ListChecks} aria-pressed={selecting} onClick={() => setSelectMode(!selecting)}>
+          <Button className="whitespace-nowrap max-sm:flex-auto max-sm:px-2" icon={selecting ? X : ListChecks} aria-pressed={selecting} onClick={() => setSelectMode(!selecting)}>
             {selecting ? 'เลิกเลือก' : 'เลือกหลายตอน'}
           </Button>
         )}
         {translator && pending.length > 0 && !selecting && (
-          <Button icon={Play} disabled={busy || queueBusy} onClick={() => onQueue(pending.map((c) => c.id))}>
+          <Button className="whitespace-nowrap max-sm:flex-auto max-sm:px-2" icon={Play} disabled={busy || queueBusy} onClick={() => onQueue(pending.map((c) => c.id))}>
             แปลที่เหลือ {pending.length} ตอน
           </Button>
         )}

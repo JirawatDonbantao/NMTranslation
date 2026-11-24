@@ -70,7 +70,7 @@ function DeskChapters({ chapters, activeId }) {
         <label className="relative block">
           <span className="sr-only">ค้นหาตอน</span>
           <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-muted" aria-hidden="true" />
-          <input type="search" value={query} onChange={(e) => change(() => setQuery(e.target.value))} placeholder="ชื่อตอน หรือเลขบท" className={`${inputClass} min-h-11 pl-9 text-sm`} />
+          <input type="search" value={query} onChange={(e) => change(() => setQuery(e.target.value))} placeholder="ค้นหาตอน" className={`${inputClass} min-h-11 pl-9 text-sm`} />
         </label>
         <select aria-label="กรองตอน" value={filter} onChange={(e) => change(() => setFilter(e.target.value))} className={`${inputClass} min-h-11 text-sm`}>
           {CHAPTER_FILTERS.map((f) => (
