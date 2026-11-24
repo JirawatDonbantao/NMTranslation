@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, ArrowLeft, BookA, Check, Link2, Pencil, Plus, Star, Unlink } from 'lucide-react'
 import { apiRequest } from '../api'
+import { MergeDialog, MergeSuggestions } from '../components/MergeCharacters'
 import CharacterProfileForm from '../components/CharacterProfileForm'
 import ProfileSuggestion from '../components/ProfileSuggestion'
 import SeriesNav from '../components/SeriesNav'
 import { Button, Chip, Notice, Spinner } from '../components/ui'
 import { glossaryStatus } from '../glossaryKinds'
-import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, aliasOwners, guessType, hasPronouns, likelyAliases, sameThaiName } from '../lib/characterProfile'
+import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, hasPronouns, sameThaiName } from '../lib/characterProfile'
 import { paginate } from '../lib/glossaryList'
 import { navigate, readPath } from '../lib/router'
 import { inputClass } from '../lib/styles'
@@ -22,6 +23,8 @@ const FILTERS = [
   ['same', 'ชื่อไทยซ้ำ', (c) => c.sameThai.length > 0],
 ]
 
+const fetchAll = (id) => Promise.all([apiRequest(`/series/${id}`), apiRequest(`/series/${id}/characters`), apiRequest(`/series/${id}/characters/merge-suggestions`).catch(() => [])]) // หาคู่ไม่ได้ ก็ยังดูตัวละครได้
+
 function Characters({ seriesId }) {
   const [series, setSeries] = useState(null)
   const [characters, setCharacters] = useState(null)
@@ -30,24 +33,28 @@ function Characters({ seriesId }) {
   const [filter, setFilter] = useState('all')
   const [pageNo, setPageNo] = useState(1)
   const [editingId, setEditingId] = useState(null)
+  const [pairs, setPairs] = useState([]) // คู่ที่น่าจะเป็นคนเดียวกัน
+  const [merging, setMerging] = useState(null) // การ์ดที่กด "รวมกับ…"
   const [adding, setAdding] = useState(null) // { source, target } | null
   const [toast, showToast] = useToast()
 
   const load = useCallback(
     () =>
-      Promise.all([apiRequest(`/series/${seriesId}`), apiRequest(`/series/${seriesId}/characters`)]).then(([s, list]) => {
+      fetchAll(seriesId).then(([s, list, merges]) => {
         setSeries(s)
         setCharacters(list)
+        setPairs(merges)
       }),
     [seriesId]
   )
   useEffect(() => {
     let cancelled = false
-    Promise.all([apiRequest(`/series/${seriesId}`), apiRequest(`/series/${seriesId}/characters`)]).then(
-      ([s, list]) => {
+    fetchAll(seriesId).then(
+      ([s, list, merges]) => {
         if (cancelled) return
         setSeries(s)
         setCharacters(list)
+        setPairs(merges)
       },
       (err) => !cancelled && setError(err.message)
     )
@@ -85,6 +92,10 @@ function Characters({ seriesId }) {
   const setAliases = (c, aliases, message) =>
     run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: { profile: { ...c.profile, aliases } } }), message)
 
+  const merge = (main, other, type) =>
+    run(() => apiRequest(`/glossary/${main.id}/merge`, { method: 'POST', body: { otherId: other.id, type } }), `รวม ${other.target} เข้ากับ ${main.target} แล้ว`)
+  const refuse = (main, other) => run(() => apiRequest(`/glossary/${main.id}/not-same`, { method: 'POST', body: { otherId: other.id } }), 'ไม่เสนอคู่นี้อีก')
+
   const test = FILTERS.find(([key]) => key === filter)[2]
   const q = query.trim().toLowerCase()
   const matches = (c) =>
@@ -116,6 +127,9 @@ function Characters({ seriesId }) {
           {error}
         </Notice>
       )}
+
+      <MergeSuggestions pairs={pairs} characters={characters} onMerge={merge} onRefuse={refuse} />
+      {merging && <MergeDialog entry={merging} mains={mains} onMerge={merge} onClose={() => setMerging(null)} />}
 
       {adding && (
         <form
@@ -177,11 +191,11 @@ function Characters({ seriesId }) {
                 ) : (
                   <Card
                     c={c}
-                    characters={characters}
                     byAlias={byAlias}
                     onEdit={() => setEditingId(c.id)}
                     onConfirm={() => run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: {} }), 'ยืนยันชื่อแล้ว')}
-                    onLink={(other) => setAliases(c, [...(c.profile?.aliases ?? []), { name: other.source, type: guessType(c, other.source) }], `ผูก ${other.target} กับ ${c.target} แล้ว`)}
+                    onMerge={() => setMerging(c)}
+                    onFirst={(number) => run(() => apiRequest(`/glossary/${c.id}/first-chapter`, { method: 'PUT', body: { number } }), 'บันทึกบทที่ปรากฏตัวแล้ว')}
                     onUnlink={(alias) => setAliases(c, c.profile.aliases.filter((a) => a !== alias), `แยก ${alias.name} ออกแล้ว`)}
                     onMakeMain={(alias) => run(() => apiRequest(`/glossary/${c.id}/make-main`, { method: 'POST', body: { name: alias.name } }), `ใช้ ${alias.name} เป็นชื่อหลักแล้ว`)}
                     onChanged={load}
@@ -209,11 +223,9 @@ function Characters({ seriesId }) {
   )
 }
 
-function Card({ c, characters, byAlias, onEdit, onConfirm, onLink, onUnlink, onMakeMain, onChanged, onError }) {
+function Card({ c, byAlias, onEdit, onConfirm, onMerge, onFirst, onUnlink, onMakeMain, onChanged, onError }) {
   const p = c.profile ?? {}
   const status = glossaryStatus(c)
-  const likely = likelyAliases(c, characters)
-  const linked = aliasOwners(characters).has(c.source.toLowerCase())
   const facts = [GENDER_LABEL[p.gender], WORLD_LABEL[p.world], p.role].filter(Boolean)
   return (
     <article className="space-y-3">
@@ -228,18 +240,7 @@ function Card({ c, characters, byAlias, onEdit, onConfirm, onLink, onUnlink, onM
         {status.key === 'trial' && <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${status.className}`}>{status.label}</span>}
       </header>
 
-      <p className="text-sm text-text-muted">
-        {c.chapterCount > 0 ? (
-          <>
-            เจอ {c.chapterCount} บท ·{' '}
-            <button type="button" className="min-h-11 cursor-pointer underline hover:text-text sm:min-h-0" onClick={() => navigate(readPath({ seriesId: c.seriesId, number: c.firstNumber, id: c.firstChapterId }))}>
-              ครั้งแรก{c.firstNumber > 0 ? `บทที่ ${c.firstNumber}` : 'ตอนนำ'}
-            </button>
-          </>
-        ) : (
-          'ยังไม่เจอในตอนที่มี'
-        )}
-      </p>
+      <FirstSeen c={c} onFirst={onFirst} />
 
       {facts.length > 0 && <p className="text-sm">{facts.join(' · ')}</p>}
       {hasPronouns(p) || p.special?.length ? (
@@ -289,18 +290,6 @@ function Card({ c, characters, byAlias, onEdit, onConfirm, onLink, onUnlink, onM
           <span>ชื่อไทยซ้ำกับ {c.sameThai.join(', ')} · ถ้าคนเดียวกันให้ผูก ถ้าคนละคนควรเปลี่ยนคำแปล</span>
         </p>
       )}
-      {!linked && likely.length > 0 && (
-        <div className="space-y-2 text-sm">
-          <p className="text-text-muted">คนเดียวกันไหม? ผูกแล้วใช้สรรพนามชุดเดียวกัน (คำแปลของแต่ละชื่อไม่เปลี่ยน)</p>
-          <div className="flex flex-wrap gap-2">
-            {likely.slice(0, 4).map((e) => (
-              <Button key={e.id} size="sm" icon={Link2} onClick={() => onLink(e)}>
-                ผูก {e.source}
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
       {c.note && <p className="text-sm text-text-muted">{c.note}</p>}
       <ProfileSuggestion entry={c} onChanged={onChanged} onError={onError} />
 
@@ -313,11 +302,58 @@ function Card({ c, characters, byAlias, onEdit, onConfirm, onLink, onUnlink, onM
             ชื่อถูกแล้ว
           </Button>
         )}
+        <Button size="sm" icon={Link2} onClick={onMerge}>
+          รวมกับ…
+        </Button>
         <Button size="sm" variant="ghost" icon={BookA} onClick={() => navigate(`/s/${c.seriesId}/glossary?q=${encodeURIComponent(c.source)}`)}>
           คลังศัพท์
         </Button>
       </div>
     </article>
+  )
+}
+
+const chapterName = (number) => (number > 0 ? `บทที่ ${number}` : 'ตอนนำ')
+
+// พูดถึงครั้งแรก / ปรากฏตัวครั้งแรก (คนละเรื่อง: เรนถูกพูดถึงบท 1 แต่ยังไม่โผล่) · บทที่ระบบเดา กดยืนยันได้
+function FirstSeen({ c, onFirst }) {
+  const confirmed = c.profile?.firstChapter ?? null
+  const guess = c.appearance
+  const link = (number, id) => (
+    <button type="button" className="min-h-11 cursor-pointer text-text underline sm:min-h-0" onClick={() => navigate(readPath({ seriesId: c.seriesId, number, id }))}>
+      {chapterName(number)}
+    </button>
+  )
+  if (!c.mention && confirmed === null) return <p className="text-sm text-text-muted">ยังไม่เจอในตอนที่มี</p>
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+      {c.mention && (
+        <>
+          <dt className="text-text-muted">พูดถึงครั้งแรก</dt>
+          <dd title={c.mention.excerpt}>
+            {link(c.mention.number, c.mention.chapterId)} · เจอ {c.chapterCount} บท
+          </dd>
+        </>
+      )}
+      <dt className="text-text-muted">ปรากฏตัวครั้งแรก</dt>
+      <dd>
+        {confirmed !== null ? (
+          chapterName(confirmed)
+        ) : guess ? (
+          <span className="flex flex-wrap items-center gap-x-2">
+            <span title={guess.excerpt}>{link(guess.number, guess.chapterId)} (ระบบเดา)</span>
+            {guess.number !== null && (
+              <button type="button" className="min-h-11 cursor-pointer text-translator underline sm:min-h-0" onClick={() => onFirst(guess.number)}>
+                ใช่ บทนี้
+              </button>
+            )}
+          </span>
+        ) : (
+          'ยังไม่พบว่าอยู่ในฉาก'
+        )}
+      </dd>
+      {confirmed === null && guess && <dd className="col-span-2 text-xs break-words text-text-muted">“{guess.excerpt}”</dd>}
+    </dl>
   )
 }
 

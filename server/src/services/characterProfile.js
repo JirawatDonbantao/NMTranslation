@@ -41,13 +41,16 @@ function normalizeProfile(input) {
   const suggested = normalizeSuggestion(input.suggested);
   if (suggested) profile.suggested = suggested;
   if (input.noSuggest === true) profile.noSuggest = true;
+  // ชื่อที่ผู้ใช้ตอบว่า "ไม่ใช่คนเดียวกัน" (ไม่ถามซ้ำ)
+  const notSame = (Array.isArray(input.notSame) ? input.notSame : []).map((n) => text(n, 60)).filter(Boolean).slice(0, 50);
+  if (notSame.length) profile.notSame = [...new Set(notSame)];
   const empty =
     !profile.gender && !profile.world && !profile.role && !profile.self && !profile.others && !profile.special.length && profile.firstChapter === null &&
-    !aliases.length && !mainType && !suggested && !profile.noSuggest;
+    !aliases.length && !mainType && !suggested && !profile.noSuggest && !profile.notSame;
   return empty ? null : profile;
 }
 
-const SUGGEST_FIELDS = ['gender', 'world', 'role', 'self', 'others'];
+const SUGGEST_FIELDS = ['gender', 'world', 'role', 'self', 'others', 'firstChapter'];
 
 // ข้อเสนอจาก AI: เฉพาะช่องที่รู้จักและมีค่า · ไม่มีเลย = null
 function normalizeSuggestion(input) {
@@ -60,6 +63,7 @@ function normalizeSuggestion(input) {
     others: text(input.others, 60),
     sameAs: text(input.sameAs, 60), // ชื่อนี้เป็นของตัวละครไหน (ชื่อต้นฉบับ)
     nameType: nameType(input.nameType),
+    firstChapter: Number.isInteger(input.firstChapter) && input.firstChapter > 0 ? input.firstChapter : null, // ปรากฏตัวในบทนี้
   };
   if (!out.sameAs) delete out.nameType;
   const filled = Object.entries(out).filter(([, value]) => value);
@@ -67,7 +71,7 @@ function normalizeSuggestion(input) {
 }
 
 // ช่องที่ตัวละครยังไม่มีข้อมูล
-const missingFields = (profile) => SUGGEST_FIELDS.filter((key) => !profile?.[key]);
+const missingFields = (profile) => SUGGEST_FIELDS.filter((key) => (key === 'firstChapter' ? profile?.[key] == null : !profile?.[key]));
 
 // กดใช้ข้อเสนอ: เติมเฉพาะช่องว่าง ช่องที่ผู้ใช้กรอกไว้ไม่ถูกทับ
 function applySuggestion(profile) {
@@ -124,4 +128,4 @@ function profilePromptLine(entry) {
 
 const aliasNames = (entry) => (entry.profile?.aliases ?? []).map((a) => a.name);
 
-module.exports = { aliasNames, GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };
+module.exports = { MAX_ALIASES, aliasNames, GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };

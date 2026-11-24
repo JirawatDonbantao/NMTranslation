@@ -1,15 +1,17 @@
 // จดศัพท์ใหม่ + ข้อมูลตัวละครที่ AI เสนอ (เฟส 3.10 E) จากส่วนท้ายคำตอบ ใช้ร่วมกัน: แปลทีละตอน / แปลรวด / หาศัพท์ตอนแปลเอง
 // ข้อมูลตัวละครที่ AI เสนอเก็บใน profile.suggested (ยังไม่เข้า prompt) จนกว่าผู้ใช้กดใช้ · ไม่แตะช่องที่ผู้ใช้กรอกไว้แล้ว
 const glossaryRepo = require('../db/glossaryRepo');
+const { parseHeading } = require('../utils/chapterTitle');
+const { FOREIGN } = require('../utils/pronounCheck');
 const { parseTermsJson, validateNewTerms } = require('./termExtraction');
 const { normalizeSuggestion, serializeProfile, normalizeProfile, missingFields, aliasNames } = require('./characterProfile');
 
 // สรรพนามที่ AI บอกต้องมีอยู่จริงในคำแปล (กัน AI แต่งขึ้นมา) · "นาย/แก" ตรวจทีละคำ
-function keepUsed(value, translation) {
-  return value
-    .split(/\s*\/\s*/)
-    .filter((w) => w && translation.includes(w))
-    .join('/');
+// คำที่ขัดกับโลกของตัวละคร (คนโลกปัจจุบันพูด ข้า/เจ้า) ถูกตัด · เหลือเกิน 2 คำ = AI เหมาคำของคนอื่นมาด้วย ไม่ช่วยอะไร → ทิ้งทั้งช่อง
+const MAX_PRONOUNS = 2;
+function keepUsed(value, translation, world) {
+  const words = [...new Set(value.split(/\s*[/,]\s*/))].filter((w) => w && (!translation || translation.includes(w)) && !(FOREIGN[world] ?? []).includes(w));
+  return words.length > MAX_PRONOUNS ? '' : words.join('/');
 }
 
 // "ชื่อนี้คือคนเดียวกับ…" ใช้ได้เมื่อ: ตัวนั้นเป็นตัวละครที่รู้จัก ชื่อทั้งสองอยู่ในต้นฉบับบทนี้ และชื่อนี้ยังไม่ผูกกับใคร/ไม่มีชื่อเรียกอื่นของตัวเอง
@@ -29,23 +31,26 @@ function resolveSameAs(source, target, entries, sourceText) {
 }
 
 // ค่าที่ AI เสนอ → เฉพาะช่องที่ตรวจแล้วและตัวละครยังไม่มี · ไม่เหลืออะไร = null
-function usableSuggestion(raw, translation, current, { source, entries, sourceText }) {
+function usableSuggestion(raw, translation, current, { source, entries, sourceText, chapterNumber }) {
   const clean = normalizeSuggestion(raw);
   if (!clean) return null;
-  if (translation) {
-    clean.self = keepUsed(clean.self ?? '', translation);
-    clean.others = keepUsed(clean.others ?? '', translation);
-  }
+  const world = current?.world || clean.world;
+  clean.self = keepUsed(clean.self ?? '', translation, world);
+  clean.others = keepUsed(clean.others ?? '', translation, world);
+  // AI ยืนยันว่าอยู่ในฉากบทนี้ → เสนอเป็นบทที่ปรากฏตัวครั้งแรก (แปลรวดหลายตอน ไม่รู้ว่าตอนไหน จึงไม่เสนอ)
+  clean.firstChapter = raw.present === true ? chapterNumber : null;
   const sameAs = resolveSameAs(source, clean.sameAs, entries, sourceText);
   if (sameAs) return normalizeSuggestion({ sameAs, nameType: clean.nameType }); // ผูกชื่อ: ข้อมูลอื่นใช้ของตัวหลัก
   const empty = new Set(missingFields(current));
   return normalizeSuggestion(Object.fromEntries(Object.entries(clean).filter(([key]) => empty.has(key))));
 }
 
+// single = ต้นฉบับเป็นตอนเดียว (แปลรวด = false)
 // requireTarget = คำแปลของศัพท์ต้องอยู่ในคำแปลจริง (หาศัพท์ตอนแปลเอง: ย่อหน้าที่ยังไม่แปลไม่มีคำไทยให้เทียบ → false)
 // คืน { newTerms: [ศัพท์ที่บันทึก], suggested: จำนวนตัวละครเดิมที่ได้ข้อเสนอ }
-function collectTerms({ series, termsRaw, sourceText, translation, allEntries, requireTarget = true }) {
+function collectTerms({ series, termsRaw, sourceText, translation, allEntries, requireTarget = true, single = true }) {
   const items = parseTermsJson(termsRaw);
+  const chapterNumber = single ? parseHeading(sourceText.split(/\r?\n/).find((l) => l.trim())?.trim() ?? '')?.number ?? null : null;
   const rejectedSources = glossaryRepo.listRejected(series.id);
   const bySource = new Map(allEntries.map((e) => [e.source.toLowerCase(), e]));
   const owned = new Set(allEntries.flatMap(aliasNames).map((n) => n.toLowerCase()));
@@ -63,7 +68,7 @@ function collectTerms({ series, termsRaw, sourceText, translation, allEntries, r
     requireTarget,
     knownEntries: allEntries,
   }).map((term) => {
-    const suggested = term.kind === 'character' ? usableSuggestion(proposals.get(term.source.toLowerCase()), translation, null, { source: term.source, entries: allEntries, sourceText }) : null;
+    const suggested = term.kind === 'character' ? usableSuggestion(proposals.get(term.source.toLowerCase()), translation, null, { source: term.source, entries: allEntries, sourceText, chapterNumber }) : null;
     return { ...term, profile: serializeProfile(normalizeProfile({ suggested })) };
   });
   const newTerms = glossaryRepo.addAutoEntries(series.id, candidates);
@@ -75,7 +80,7 @@ function collectTerms({ series, termsRaw, sourceText, translation, allEntries, r
     // ผู้ใช้อาจแก้ระหว่างรอ AI → อ่านล่าสุดก่อนเขียน
     const latest = glossaryRepo.getEntry(entry.id);
     if (!latest || latest.profile?.noSuggest || latest.profile?.suggested) continue;
-    const suggested = usableSuggestion(raw, translation, latest.profile, { source: latest.source, entries: allEntries, sourceText });
+    const suggested = usableSuggestion(raw, translation, latest.profile, { source: latest.source, entries: allEntries, sourceText, chapterNumber });
     if (!suggested) continue;
     glossaryRepo.setProfile(entry.id, normalizeProfile({ ...latest.profile, suggested }));
     suggestedCount += 1;

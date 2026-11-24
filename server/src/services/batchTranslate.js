@@ -108,6 +108,7 @@ async function translateBatch(chapters, series, signal) {
       series,
       termsRaw,
       allEntries,
+      single: false,
       sourceText: chapters.filter((c) => passed.some((r) => r.id === c.id)).map((c) => c.sourceText).join('\n\n'),
       translation: passed.map((r) => r.result.translation).join('\n\n'),
     }));

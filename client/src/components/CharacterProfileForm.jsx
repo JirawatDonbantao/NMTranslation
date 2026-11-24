@@ -68,6 +68,7 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
                 firstChapter: Number.isInteger(firstChapter) ? firstChapter : null,
                 nameType: form.nameType,
                 aliases: form.aliases.filter((a) => a.name.trim()),
+                notSame: p.notSame,
                 noSuggest: p.noSuggest, // ผู้ใช้เคยทิ้งข้อเสนอแล้ว ไม่ต้องเสนออีก
               },
             }
@@ -114,7 +115,7 @@ function CharacterProfileForm({ entry, entries = [], onSave, onCancel }) {
           <input className={field} value={form.role} placeholder="เช่น ทหารหนุ่ม สุภาพ" onChange={(e) => set({ role: e.target.value })} />
         </label>
         <label className="block">
-          <span className="mb-1 block text-text-muted">ปรากฏครั้งแรกบทที่</span>
+          <span className="mb-1 block text-text-muted">ปรากฏตัวครั้งแรกบทที่ (อยู่ในฉากจริง)</span>
           <input
             className={field}
             type="number"

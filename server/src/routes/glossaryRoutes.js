@@ -1,9 +1,9 @@
 const express = require('express');
 const { MODELS } = require('../config/models');
 const { isRights } = require('../config/rights');
-const { normalizeProfile, serializeProfile, applySuggestion, aliasNames } = require('../services/characterProfile');
+const { normalizeProfile, serializeProfile, applySuggestion, normalizeSuggestion, aliasNames, MAX_ALIASES } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
-const { listCharacters } = require('../services/characterIndex');
+const { listCharacters, mergeSuggestions } = require('../services/characterIndex');
 const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
 
 const router = express.Router();
@@ -193,6 +193,13 @@ router.get('/series/:id/characters', (req, res) => {
   return res.json(listCharacters(id));
 });
 
+// คู่ชื่อที่น่าจะเป็นคนเดียวกัน (0 คำขอ) รอผู้ใช้ตอบใช่/ไม่ใช่
+router.get('/series/:id/characters/merge-suggestions', (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(mergeSuggestions(id));
+});
+
 router.post('/series/:id/glossary', (req, res) => {
   const id = toId(req.params.id);
   if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
@@ -267,6 +274,47 @@ router.delete('/glossary/:entryId/profile-suggestion', (req, res) => {
   const entry = repo.getEntry(toId(req.params.entryId));
   if (!entry?.profile?.suggested) return res.status(404).json({ error: 'ไม่มีข้อเสนอของตัวละครนี้' });
   return res.json(repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, suggested: null, noSuggest: true })));
+});
+
+// เฟส 3.10: รวมตัวละคร body: { otherId, type } = other กลายเป็นชื่อหนึ่งของตัวนี้ (ชื่อที่ผูกกับ other อยู่ย้ายตามมาด้วย)
+// เติมเฉพาะช่องที่ตัวหลักยังว่าง · ไม่แตะคำแปล/สถานะ · ข้อมูลของ other ยังเก็บไว้ (แยกออกแล้วกลับมาใช้)
+router.post('/glossary/:entryId/merge', (req, res) => {
+  const main = repo.getEntry(toId(req.params.entryId));
+  const other = repo.getEntry(toId(req.body?.otherId));
+  if (!main || !other || main.id === other.id || main.seriesId !== other.seriesId || main.kind !== 'character' || other.kind !== 'character') {
+    return res.status(400).json({ error: 'เลือกตัวละครสองตัวในเรื่องเดียวกัน' });
+  }
+  const { aliases: moved = [], nameType, ...rest } = other.profile ?? {};
+  const owner = repo.listEntries(main.seriesId).find((e) => e.id !== other.id && e.id !== main.id && [main, other].some((x) => aliasNames(e).some((a) => a.toLowerCase() === x.source.toLowerCase())));
+  if (owner) return res.status(409).json({ error: `หนึ่งในสองชื่อนี้ผูกกับ ${owner.target} อยู่แล้ว แยกออกก่อน` });
+  if (aliasNames(main).some((a) => a.toLowerCase() === other.source.toLowerCase())) return res.status(409).json({ error: 'ผูกกันอยู่แล้ว' });
+  const mainProfile = main.profile ?? {};
+  const aliases = [...(mainProfile.aliases ?? []), { name: other.source, type: req.body?.type || nameType || '' }, ...moved];
+  if (aliases.length > MAX_ALIASES) return res.status(400).json({ error: `หนึ่งคนมีได้ไม่เกิน ${MAX_ALIASES} ชื่อ` });
+  const filled = applySuggestion({ ...mainProfile, suggested: normalizeSuggestion(rest) }) ?? {};
+  const drop = (list, name) => (list ?? []).filter((n) => n.toLowerCase() !== name.toLowerCase());
+  const [updated] = repo.setProfiles([
+    [main.id, normalizeProfile({ ...filled, suggested: mainProfile.suggested, aliases, notSame: drop(mainProfile.notSame, other.source) })],
+    [other.id, normalizeProfile({ ...rest, nameType, notSame: drop(rest.notSame, main.source) })],
+  ]);
+  return res.json(updated);
+});
+
+// ตอบว่า "ไม่ใช่คนเดียวกัน" body: { otherId } → ไม่เสนอคู่นี้อีก
+router.post('/glossary/:entryId/not-same', (req, res) => {
+  const entry = repo.getEntry(toId(req.params.entryId));
+  const other = repo.getEntry(toId(req.body?.otherId));
+  if (!entry || !other || entry.seriesId !== other.seriesId) return res.status(400).json({ error: 'ไม่พบตัวละคร' });
+  return res.json(repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, notSame: [...(entry.profile?.notSame ?? []), other.source] })));
+});
+
+// ยืนยันบทที่ปรากฏตัวครั้งแรก body: { number } (null = ล้าง) · ไม่เปลี่ยนสถานะชื่อ
+router.put('/glossary/:entryId/first-chapter', (req, res) => {
+  const entry = repo.getEntry(toId(req.params.entryId));
+  if (!entry || entry.kind !== 'character') return res.status(404).json({ error: 'ไม่พบตัวละครนี้' });
+  const number = req.body?.number ?? null;
+  if (number !== null && (!Number.isInteger(number) || number < 0)) return res.status(400).json({ error: 'เลขบทต้องเป็นจำนวนเต็ม 0 ขึ้นไป' });
+  return res.json(repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, firstChapter: number })));
 });
 
 // เฟส 3.10: เปลี่ยนชื่อหลักของตัวละคร body: { name } = ชื่อเรียกอื่นที่จะเป็นชื่อหลักแทน (ต้องอยู่ในคลังศัพท์)

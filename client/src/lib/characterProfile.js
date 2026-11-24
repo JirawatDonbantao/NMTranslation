@@ -23,6 +23,7 @@ export function suggestionText(s) {
     s.role,
     s.self && `แทนตัว “${s.self}”`,
     s.others && `เรียกคนอื่น “${s.others}”`,
+    s.firstChapter && `ปรากฏตัวบทที่ ${s.firstChapter}`,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -51,22 +52,6 @@ export function chapterCharacters(terms, entries, sourceText = '') {
     if (e.profile?.aliases?.some((a) => termInSource({ source: a.name, kind: 'character' }, sourceText))) out.set(e.id, e)
   }
   return [...out.values()]
-}
-
-// ชื่อที่น่าจะเป็นคนเดียวกัน: มีชื่อนี้เป็นคำหนึ่งในชื่อ (Jet → Master Jet) และยังไม่ถูกผูกกับใคร
-export function likelyAliases(entry, entries) {
-  const owners = aliasOwners(entries)
-  if (owners.has(entry.source.toLowerCase())) return []
-  const names = [entry.source, ...(entry.profile?.aliases ?? []).map((a) => a.name)].map((n) => n.trim().toLowerCase())
-  return entries.filter(
-    (e) =>
-      e.id !== entry.id &&
-      e.kind === 'character' &&
-      !owners.has(e.source.toLowerCase()) &&
-      !e.profile?.aliases?.length &&
-      !names.includes(e.source.toLowerCase()) &&
-      names.some((n) => ` ${e.source.toLowerCase()} `.includes(` ${n} `))
-  )
 }
 
 // ชนิดที่เดาให้ตอนผูก: "Master Jet" ลงท้ายด้วยชื่อที่มี = ยศ+ชื่อ (แก้ได้ในฟอร์ม)

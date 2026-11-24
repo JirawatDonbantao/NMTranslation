@@ -91,4 +91,4 @@ function findPronounHits(text, entries) {
   return hits;
 }
 
-module.exports = { findPronounHits };
+module.exports = { findPronounHits, FOREIGN };

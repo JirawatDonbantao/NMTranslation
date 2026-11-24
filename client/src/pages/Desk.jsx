@@ -678,6 +678,7 @@ function Desk({ seriesId, route }) {
                     <p className="font-medium">
                       {c.target} <span className="font-normal text-text-muted">{[{ name: c.source, type: c.profile?.nameType }, ...(c.profile?.aliases ?? [])].map((a) => (a.type ? `${a.name} (${NAME_TYPE_LABEL[a.type]})` : a.name)).join(' / ')}</span>
                     </p>
+                    {c.profile?.firstChapter != null && <p className="text-xs text-text-muted">ปรากฏตัวครั้งแรกบทที่ {c.profile.firstChapter}</p>}
                     {hasPronouns(c.profile) ? (
                       <p>
                         แทนตัว <strong>{c.profile.self || '—'}</strong> · เรียกคนอื่น <strong>{c.profile.others || '—'}</strong>
