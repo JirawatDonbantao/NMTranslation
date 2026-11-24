@@ -17,6 +17,13 @@ const PER_CHAPTER = 3;
 const MAX_TEXT = 320; // ต่อย่อหน้า
 const FIELDS = ['gender', 'world', 'role', 'self', 'others']; // ขาดช่องไหนในนี้จึงควรสำรวจ
 const QUOTE = /[“”"‘]/;
+// คำที่เป็นสรรพนามจริงเท่านั้น (ทดสอบจริง 24 พ.ย.: AI ตอบ “มัน” เป็นคำแทนตัว)
+const FIRST = new Set(['ฉัน', 'ผม', 'ข้า', 'เรา', 'หนู', 'กู', 'ดิฉัน', 'กระผม', 'ข้าน้อย', 'ข้าพเจ้า', 'อาตมา', 'พี่', 'น้อง', 'ครู', 'อาจารย์']);
+const SECOND = new Set(['นาย', 'เธอ', 'คุณ', 'เจ้า', 'แก', 'ท่าน', 'มึง', 'หนู', 'เอ็ง', 'พี่', 'น้อง', 'ใต้เท้า', 'พวกนาย', 'พวกเธอ', 'พวกคุณ', 'พวกเจ้า', 'พวกแก', 'พวกท่าน', 'สหาย']);
+const THAI_SPEECH = /“[^”]*”|‘[^’]*’/g;
+const EN_SPEECH = /["“][^"”]*["”]/g;
+// สังกัดจริง ไม่ใช่ยศ/เผ่าพันธุ์ (Awakened, Nightmare Creatures)
+const GROUP_WORD = 'clan|family|house|guild|order|sect|legion|company|academy|church|tribe';
 const segmenter = new Intl.Segmenter('th', { granularity: 'word' });
 const GENDERED = {
   male: /\b(?:he|him|his|himself|man|men|boy|guy|father|son|brother|king|prince|lord|mr|uncle|male)\b/i,
@@ -45,6 +52,7 @@ function surveyCandidates(seriesId) {
 function collectEvidence(seriesId, people) {
   const chapters = chapterRepo.listTexts(seriesId).filter((c) => c.text);
   const numbers = new Map(chapterRepo.listTranslatedSources(seriesId).map((c) => [c.id, c.number]));
+  const targetOf = new Map(glossaryRepo.listEntries(seriesId).map((e) => [e.source.toLowerCase(), e.target]));
   let next = 1;
   return people.map((person) => {
     const names = [person.source, ...aliasNames(person)].sort((a, b) => b.length - a.length);
@@ -73,6 +81,8 @@ function collectEvidence(seriesId, people) {
     }
     return {
       person,
+      // ชื่ออื่นและคำแปล: ห้ามโผล่ในบทบาท (บทบาทส่งให้ AI ทุกบท = เผยชื่อลับ)
+      otherNames: aliasNames(person).flatMap((n) => [n, targetOf.get(n.toLowerCase())]).filter(Boolean),
       excerpts: chosen.map((item) => ({
         id: next++,
         number: item.number,
@@ -88,11 +98,11 @@ const SURVEY_RULES =
   'For each character, report only what the excerpts themselves show. Do NOT use anything you know about this novel from elsewhere, and never mention later events. If the excerpts do not show something, leave it out; a short honest answer is better than a guess.\n' +
   'Answer with a JSON array only, one object per character you can say something about:\n' +
   '{"source": exact heading name, "gender": "male"|"female", "world": "modern" (born in the modern/future world) | "ancient" (born in the ancient/fantasy world), ' +
-  '"role": Thai, at most 8 words, who they are and how they speak, ' +
+  '"role": Thai, at most 8 words, who they are and how they speak (no secret names, no plot events), ' +
   '"self": the Thai pronoun this character uses for themself in TH, "others": the Thai pronoun(s) this character uses for the listener in TH (at most two, separated by /), ' +
   '"group": source name of the clan or organization, only if an excerpt states the membership, ' +
   '"evidence": [ids of the excerpts that support this answer]}\n' +
-  'For self and others, copy words only from lines of TH that this character speaks or thinks; words other people say do not count.';
+  'For self and others, copy real first-person / second-person pronouns only from lines of TH that this character speaks; words other people say do not count, and มัน/เขา are never correct. A rank, class or species is not a group.';
 
 function buildSurveyRequest(evidence) {
   return evidence
@@ -121,22 +131,35 @@ function parseSurvey(raw) {
 }
 
 // ตรวจคำตอบของคนหนึ่ง → ข้อเสนอที่เชื่อได้ หรือ null · profile = ข้อมูลล่าสุดของคนนั้น
-function checkAnswer(answer, { person, excerpts }, profile) {
+function checkAnswer(answer, { person, excerpts, otherNames = [] }, profile) {
   const ids = new Set((Array.isArray(answer?.evidence) ? answer.evidence : []).map(Number));
   const cited = excerpts.filter((x) => ids.has(x.id));
   if (!cited.length) return null; // ไม่อ้างหลักฐานของคนนี้เลย = ไม่เชื่อ
   const clean = normalizeSuggestion({ ...answer, sameAs: '', firstChapter: null, why: '' });
   if (!clean) return null;
   const source = cited.map((x) => x.source).join('\n');
-  const thai = cited.map((x) => x.thai).join('\n');
+  if (clean.role && otherNames.some((n) => clean.role.includes(n))) delete clean.role;
   if (clean.gender && !GENDERED[clean.gender].test(source)) delete clean.gender;
   const world = profile?.world || clean.world;
+  // สรรพนาม: ต้องเป็นสรรพนามจริง และอยู่ในคำพูดของย่อหน้าที่คนนี้เป็นคนพูด (ชื่ออยู่นอกคำพูด หรือแนะนำตัวเอง) ไม่ใช่แค่ถูกคนอื่นพูดถึง
+  const names = [person.source, ...aliasNames(person)].map(escape).join('|');
+  const speaker = new RegExp(`(?<![A-Za-z])(?:${names})(?![A-Za-z])`);
+  const introduces = new RegExp(`\\bI(?:['’]m| am)\\s+(?:[A-Z][a-z]+\\s+)?(?:${names})\\b`);
+  const speech = cited
+    .filter((x) => QUOTE.test(x.source) && (speaker.test(x.source.replace(EN_SPEECH, ' ')) || introduces.test(x.source)))
+    .flatMap((x) => x.thai.match(THAI_SPEECH) ?? [])
+    .join(' ');
   // ตัดคำไทยก่อนเทียบ ไม่งั้น “ข้าง” นับเป็น “ข้า”
-  const tokens = new Set([...segmenter.segment(thai)].filter((s) => s.isWordLike).map((s) => s.segment));
-  const spoken = (value) => keepUsed((value ?? '').split(/\s*[/,]\s*/).filter((w) => tokens.has(w)).join('/'), thai, world);
-  clean.self = spoken(clean.self);
-  clean.others = spoken(clean.others);
-  if (clean.group && !source.toLowerCase().includes(clean.group.toLowerCase())) clean.group = '';
+  const tokens = new Set([...segmenter.segment(speech)].filter((s) => s.isWordLike).map((s) => s.segment));
+  const spoken = (value, words) => keepUsed((value ?? '').split(/\s*[/,]\s*/).filter((w) => words.has(w) && (tokens.has(w) || (w.startsWith('พวก') && speech.includes(w)))).join('/'), speech, world);
+  clean.self = speech ? spoken(clean.self, FIRST) : '';
+  clean.others = speech ? spoken(clean.others, SECOND) : '';
+  if (clean.group) {
+    const g = escape(clean.group);
+    const stated = new RegExp(`\\b${g}\\s+(?:${GROUP_WORD})\\b|\\b(?:${GROUP_WORD})\\s+(?:of\\s+)?(?:the\\s+)?${g}\\b`, 'i');
+    const word = new RegExp(`\\b(?:${GROUP_WORD})\\b`, 'i');
+    if (!source.toLowerCase().includes(clean.group.toLowerCase()) || !(stated.test(source) || word.test(clean.group))) clean.group = '';
+  }
   if (clean.group && clean.group.toLowerCase() === person.source.toLowerCase()) clean.group = '';
   const empty = new Set(missingFields(profile));
   const kept = Object.fromEntries(Object.entries(clean).filter(([key, value]) => value && empty.has(key)));

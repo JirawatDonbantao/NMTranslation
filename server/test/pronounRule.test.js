@@ -174,3 +174,17 @@ test('สำรวจตัวละคร: คำตอบอ่านไม่
   const r = await stream(`/series/${s.id}/characters/survey`, { ids: [99999] });
   assert.match(JSON.stringify(r.last), /ไม่มีตัวละครที่ต้องสำรวจ/);
 });
+
+test('ตัวกรองผลสำรวจ (จากคำตอบ Gemini จริง 24 พ.ย.): มัน ไม่ใช่สรรพนาม · คำที่คนอื่นพูดไม่นับ · ยศไม่ใช่สังกัด · ข้าง ≠ ข้า', () => {
+  const who = (source, excerpts) => ({ person: { source, profile: null }, excerpts });
+  const check = (answer, item) => survey.checkAnswer({ evidence: [1], ...answer }, item, null) ?? {};
+  const king = who('Mountain King', [{ id: 1, number: 5, source: 'The Mountain King roared. "Run!" he said.', thai: 'ราชาคำราม “มันมาแล้ว”' }]);
+  assert.equal(check({ self: 'มัน', group: 'Nightmare Creatures', role: 'สัตว์ร้าย' }, king).self, undefined);
+  const god = who('Shadow God', [{ id: 1, number: 2, source: '"He was a temple slave of the Shadow God. I saw it," said the man.', thai: '“เขาเป็นทาสของเทพแห่งเงา ข้าเห็นเจ้า” ชายคนนั้นพูด' }]);
+  assert.deepEqual(check({ self: 'ข้า', others: 'เจ้า', world: 'ancient' }, god).self, undefined);
+  const jet = who('Jet', [{ id: 1, number: 17, source: '"I am Ascended Jet. You can call me Master Jet." The Awakened smiled beside her.', thai: '“ฉันคือระดับทะยานเจ็ท นายเรียกฉันว่าเจ็ท” ข้างเธอ' }]);
+  const j = check({ self: 'ฉัน/ข้า', others: 'นาย', group: 'Awakened' }, jet);
+  assert.deepEqual([j.self, j.others, j.group], ['ฉัน', 'นาย', undefined]);
+  const caster = who('Caster', [{ id: 1, number: 25, source: 'Caster from the Han Li clan bowed.', thai: 'แคสเตอร์โค้ง' }]);
+  assert.equal(check({ group: 'Han Li' }, caster).group, 'Han Li');
+});
