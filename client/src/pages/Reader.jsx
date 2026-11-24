@@ -10,7 +10,7 @@ import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
 import { navigate, readPath } from '../lib/router'
-import { familyOf, fontOf, loadFont } from '../lib/readingFonts'
+import { familyOf, fontOf, loadFont, sizeOf } from '../lib/readingFonts'
 import { useReaderSettings } from '../lib/prefs'
 
 const WIDTH = { narrow: 'md:max-w-[580px]', medium: 'md:max-w-[680px]', wide: 'md:max-w-[780px]' }
@@ -128,7 +128,7 @@ function Reader({ chapterId, mode }) {
   }, [chapter, flush])
 
   // เปลี่ยนฟอนต์/ขนาด/ระยะ → ความยาวหน้าเปลี่ยน ให้ยังอยู่ตรงที่อ่านเดิม · ฟอนต์โหลดเสร็จทีหลังก็จัดให้อีกครั้ง (ถ้ายังไม่ได้เลื่อนเอง)
-  const { font, size, lineHeight, width, showSource } = settings
+  const { font, size, lineHeight, width, showSource, paragraph } = settings
   const firstLayout = useRef(true)
   useLayoutEffect(() => {
     const goTo = (percent) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * percent)
@@ -154,7 +154,7 @@ function Reader({ chapterId, mode }) {
       cancelled = true
       events.forEach((name) => window.removeEventListener(name, onMove))
     }
-  }, [font, size, lineHeight, width, showSource])
+  }, [font, size, lineHeight, width, showSource, paragraph])
 
   // แถบบน: เลื่อนลง = ซ่อน · เลื่อนขึ้น = กลับมา (ไม่ใช้การแตะ จึงไม่ชนกับการแตะย่อหน้าดูต้นฉบับ)
   const { autoHide } = settings
@@ -221,7 +221,9 @@ function Reader({ chapterId, mode }) {
     }
   }
   const refineActive = Boolean(refine.running || refine.failure || chapter.refine)
-  const fontFamily = familyOf(fontOf(settings.font))
+  const readingFont = fontOf(settings.font)
+  const fontFamily = familyOf(readingFont)
+  const book = settings.paragraph === 'book'
   const toggleSource = (i) =>
     setOpenSource((set) => {
       const next = new Set(set)
@@ -298,7 +300,7 @@ function Reader({ chapterId, mode }) {
       ) : (
         <article
           className={`mx-auto max-w-full px-5 pt-6 pb-10 ${WIDTH[settings.width] ?? WIDTH.medium}`}
-          style={{ fontFamily, fontSize: `${settings.size}px`, lineHeight: settings.lineHeight }}
+          style={{ fontFamily, fontSize: `${sizeOf(readingFont, settings.size)}px`, lineHeight: settings.lineHeight }}
           lang="th"
         >
           {/* ปุ่มเกลาอยู่ท้ายบท (ไม่กวนตอนเริ่มอ่าน) · มีงาน/ข้อเสนอค้าง = ขึ้นบนสุด */}
@@ -325,7 +327,8 @@ function Reader({ chapterId, mode }) {
             const isSystem = SYSTEM_LINE.test(pair.translation)
             const sourceShown = pair.source && (settings.showSource || openSource.has(i))
             return (
-              <div key={i} className="mb-[0.9em]">
+              // แบบหนังสือ: ย่อหน้าเข้าและชิดกัน (มีต้นฉบับคั่น = เว้นเท่าเดิม จะได้ไม่ปนกัน)
+              <div key={i} className={book && !sourceShown ? 'mb-[0.3em]' : 'mb-[0.9em]'}>
                 <p
                   {...(translator ? { 'data-pick': 'target', 'data-para': i } : {})}
                   onClick={() => {
@@ -334,7 +337,7 @@ function Reader({ chapterId, mode }) {
                     setTool(null)
                     setSelected(isSelected ? null : i)
                   }}
-                  className={`cursor-pointer rounded-sm transition-colors ${isTitle ? 'pt-2 pb-4 text-[1.35em] leading-snug font-semibold' : ''} ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''} ${isSystem ? 'my-2 rounded-md border border-dashed border-text-muted/60 px-3 py-2 text-center' : ''}`}
+                  className={`cursor-pointer rounded-sm transition-colors ${book && !isTitle && !isSystem ? 'indent-[2em]' : ''} ${isTitle ? 'pt-2 pb-4 text-[1.35em] leading-snug font-semibold' : ''} ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''} ${isSystem ? 'my-2 rounded-md border border-dashed border-text-muted/60 px-3 py-2 text-center' : ''}`}
                 >
                   {pair.translation}
                 </p>

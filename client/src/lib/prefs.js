@@ -43,9 +43,10 @@ export function usePref(key, fallback) {
 
 export const DEFAULT_READER = {
   theme: 'paper', // light | paper | dark
-  font: 'noto-serif', // id ใน lib/readingFonts.js
+  font: 'sarabun', // id ใน lib/readingFonts.js
   size: 19, // 15–26
-  lineHeight: 1.85, // 1.6 | 1.85 | 2.0 (ค่าเก่าที่ผู้ใช้เก็บไว้ เช่น 1.8 ยังใช้ได้) · ไทยมีสระ/วรรณยุกต์ซ้อน ต้องห่างกว่าอังกฤษ
+  lineHeight: 1.8, // 1.6 | 1.8 | 2.0 (ค่าเก่าที่ผู้ใช้เก็บไว้ เช่น 1.85 ยังใช้ได้) · ไทยมีสระ/วรรณยุกต์ซ้อน ต้องห่างกว่าอังกฤษ
+  paragraph: 'web', // web = เว้นบรรทัด · book = ย่อหน้าเข้า ชิดกัน
   width: 'medium', // narrow | medium | wide (คอมเท่านั้น)
   showSource: false,
   autoHide: true, // เลื่อนลง = ซ่อนแถบบน (เลื่อนขึ้นหรือกด Tab = กลับมา)

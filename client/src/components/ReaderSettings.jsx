@@ -8,7 +8,7 @@ const THEMES = [
   ['paper', 'กระดาษ', ScrollText],
   ['dark', 'กลางคืน', Moon],
 ]
-const LINE_HEIGHTS = [1.6, 1.85, 2]
+const LINE_HEIGHTS = [1.6, 1.8, 2]
 const WIDTHS = [
   ['narrow', 'แคบ'],
   ['medium', 'กลาง'],
@@ -139,6 +139,15 @@ function ReaderSettings({ settings, onChange, onClose }) {
           options={[...new Set([...LINE_HEIGHTS, settings.lineHeight])].sort((a, b) => a - b).map((v) => [v, v === 2 ? '2.0' : String(v)])}
           value={settings.lineHeight}
           onChange={(lineHeight) => set({ lineHeight })}
+        />
+        <Segmented
+          label="ย่อหน้า"
+          options={[
+            ['web', 'แบบเว็บ'],
+            ['book', 'แบบหนังสือ'],
+          ]}
+          value={settings.paragraph}
+          onChange={(paragraph) => set({ paragraph })}
         />
         <div className="hidden md:block">
           <Segmented label="ความกว้างคอลัมน์" options={WIDTHS} value={settings.width} onChange={(width) => set({ width })} />
