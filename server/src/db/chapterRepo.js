@@ -310,6 +310,17 @@ function saveTranslation(id, raw, model) {
   }
   const shown = merged ?? (mergeFailed ? row.edited : translation);
   const titleTh = row?.custom ? row.titleTh : translatedTitleOf(source, shown, row?.number ?? null);
+  // รวมไม่ได้ แต่ฉบับ AI เดิมย่อหน้าตรงต้นฉบับ → เก็บฉบับเดิมไว้ ไม่ให้ฉบับที่ย่อหน้าเพี้ยนทับ
+  // (ถ้าทับ จะแยกไม่ออกว่าย่อหน้าไหนพิมพ์เอง แปลใหม่ครั้งหน้าย่อหน้า AI เก่าจะค้าง และย้อนการรวมไม่ได้)
+  const keepPreviousAi =
+    mergeFailed && row.previousAi !== null && splitParagraphs(row.previousAi).length === splitParagraphs(source).length;
+  if (keepPreviousAi) {
+    db.prepare(
+      `UPDATE chapters SET status = 'done', error = ?, queued_at = NULL, partial_translation = NULL, partial_count = NULL,
+         partial_skipped = '[]' WHERE id = ?`
+    ).run(`${mergeWarning(source, typed, translation)} และใช้ฉบับ AI เดิมต่อ`, id);
+    return;
+  }
   const warning = mergeFailed ? mergeWarning(source, row.edited, translation) : paragraphWarning(source, translation);
   db.prepare(
     `UPDATE chapters SET status = 'done', error = ?, ai_translation = ?, model = ?, translated_at = ?,

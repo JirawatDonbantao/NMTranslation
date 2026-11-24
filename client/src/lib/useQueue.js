@@ -48,8 +48,10 @@ export function useQueue(seriesId, { onProgress } = {}) {
       setError('')
       try {
         apply(await apiRequest(`/series/${seriesId}/queue`, { method: 'POST', body: chapterIds ? { chapterIds } : {} }))
+        return true
       } catch (err) {
         setError(err.message)
+        return false
       }
     },
     [seriesId, apply]

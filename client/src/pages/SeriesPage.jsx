@@ -14,6 +14,7 @@ import { shortLabel } from '../lib/chapters'
 import ChapterList from '../components/ChapterList'
 import SeriesNav from '../components/SeriesNav'
 import { useToast } from '../lib/useToast'
+import { useSeriesDraft } from '../lib/useSeriesDraft'
 import { saveCoverChange } from '../lib/cover'
 import ModelSelect from '../components/ModelSelect'
 import { mergeQuestion } from '../lib/merge'
@@ -23,7 +24,7 @@ function SeriesPage({ seriesId, mode, route }) {
   const [series, setSeries] = useState(null)
   const [chapters, setChapters] = useState(null)
   const [error, setError] = useState('')
-  const [editing, setEditing] = useState(null) // ฟอร์มแก้เรื่อง หรือ null
+  const [editing, setEditing] = useSeriesDraft(seriesId) // ฟอร์มแก้เรื่องที่ยังไม่บันทึก หรือ null (ออกไปหน้าอื่นแล้วกลับมายังอยู่)
   const [synopsisOpen, setSynopsisOpen] = useState(false)
   // โมเดลสำหรับการแปลทีละตอนจากหน้านี้ ('' = ตามที่ตั้งไว้ในเรื่อง) · เฟส 3 ก้อน D
   const [modelChoice, setModelChoice] = useState('')
@@ -101,9 +102,9 @@ function SeriesPage({ seriesId, mode, route }) {
       if (!ok) return false
     }
     setDismissedRun('')
-    await queue.start(ids)
+    const started = await queue.start(ids)
     load()
-    return true
+    return started // เข้าคิวไม่สำเร็จ = หน้าเว็บเก็บตอนที่เลือกไว้ให้ลองใหม่
   }
 
   const cancelQueue = async () => {
@@ -256,6 +257,8 @@ function SeriesPage({ seriesId, mode, route }) {
         method: accept ? 'POST' : 'DELETE',
       })
       setSeries((s) => ({ ...s, ...updated }))
+      // ฟอร์มที่แก้ค้างอยู่ต้องรู้จักสไตล์ใหม่ ไม่งั้นกดบันทึกแล้วทับกลับเป็นของเก่า
+      if (accept && editing) setEditing({ ...editing, styleNote: updated.styleNote ?? '' })
     } catch (err) {
       setError(err.message)
     }
@@ -272,6 +275,7 @@ function SeriesPage({ seriesId, mode, route }) {
     if (!ok) return
     try {
       await apiRequest(`/series/${seriesId}`, { method: 'DELETE' })
+      setEditing(null)
       navigate('/', { replace: true })
     } catch (err) {
       setError(err.message)
@@ -372,6 +376,14 @@ function SeriesPage({ seriesId, mode, route }) {
       )}
 
 
+      {translator && !inSettings && editing && (
+        <Notice type="warn">
+          ตั้งค่าเรื่องมีการแก้ที่ยังไม่บันทึก ·{' '}
+          <a className="underline" href={`#/s/${seriesId}?tab=settings`}>
+            กลับไปบันทึก
+          </a>
+        </Notice>
+      )}
       {translator && !inSettings && series.styleSuggestion && (
         <Notice type="info">
           ระบบเสนอสไตล์การเขียนให้เรื่องนี้ ·{' '}

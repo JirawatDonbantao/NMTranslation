@@ -1,5 +1,5 @@
 // รายการตอนของหน้าเรื่อง (เฟส 3.9 C): ค้นหาแล้วขึ้นทันที · กรอง · แบ่งช่วง 50 พับได้ · เลือกหลายตอนเข้าคิว
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowUp, BookOpen, ChevronDown, ChevronRight, Flag, ListChecks, PanelsTopLeft, Keyboard, Pencil, Play, RotateCcw, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { navigate, readPath } from '../lib/router'
 import { hasNumber } from '../lib/chapters'
@@ -20,7 +20,6 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
   const [editingId, setEditingId] = useState(null)
   const [selecting, setSelecting] = useState(false)
   const [picked, setPicked] = useState(new Set())
-  const root = useRef(null)
 
   const counts = useMemo(() => countFilters(chapters), [chapters])
   const visible = useMemo(() => filterChapters(chapters, { filter, query }), [chapters, filter, query])
@@ -70,7 +69,7 @@ function ChapterList({ chapters, mode, currentId, runningId, busy, actions, onRe
   }
 
   return (
-    <section ref={root} aria-label="รายการตอน" className="space-y-3">
+    <section aria-label="รายการตอน" className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <label className="relative min-w-full flex-1 sm:min-w-64">
           <span className="sr-only">ค้นหาตอน</span>

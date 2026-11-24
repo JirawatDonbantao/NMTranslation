@@ -13,7 +13,7 @@ import SummaryEditor from '../components/SummaryEditor'
 import { Button, IconButton, Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useConfirm } from '../lib/useConfirm'
-import { mergeQuestion } from '../lib/merge'
+import { mergeQuestion, unmergeQuestion } from '../lib/merge'
 import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { useRefine } from '../lib/useRefine'
 import { useToast } from '../lib/useToast'
@@ -42,6 +42,7 @@ function Desk({ seriesId, route }) {
   const [panels, setPanels] = useDeskPanels()
   const rightOpen = panels.right ?? window.innerWidth >= 1280
   const center = useRef(null)
+  const openId = useRef(null) // ตอนที่เปิดอยู่ตอนนี้ (เช็กหลังรอ server ตอบ)
   const [error, setError] = useState('')
   const [toast, showToast] = useToast()
   // ย้อนการบันทึก: [{ index, before }] ของตอนที่เปิดอยู่ (ล่าสุดอยู่ท้าย) · เปลี่ยนตอน = ล้าง
@@ -77,6 +78,7 @@ function Desk({ seriesId, route }) {
   const chapterId = chapters && requested && chapters.some((c) => c.id === requested) ? requested : null
 
   useEffect(() => {
+    openId.current = chapterId
     if (!chapterId) return
     let cancelled = false
     apiRequest(`/chapters/${chapterId}`).then(
@@ -105,8 +107,9 @@ function Desk({ seriesId, route }) {
   }, [chapter, entries])
 
   // หลังแก้: อัปเดตตอนนี้ + ตัวนับในรายการตอนซ้ายมือ
+  // ผลของตอนที่สั่งไว้ก่อนเปลี่ยนตอน (ตอบกลับช้า) อัปเดตแค่รายการ ไม่แย่งจอของตอนที่เปิดอยู่
   const applyChapter = (data) => {
-    setChapter(data)
+    setChapter((c) => (c && c.id !== data.id ? c : data))
     setChapters((list) =>
       list.map((c) =>
         c.id === data.id
@@ -132,10 +135,16 @@ function Desk({ seriesId, route }) {
   // เฟส 3.9 A: แปลที่เหลือด้วย AI แล้วรวม (พิมพ์ต่อระหว่างรอได้ ระบบรวมจากที่บันทึกล่าสุด)
   const reloadChapter = async (id) => {
     const data = await apiRequest(`/chapters/${id}`)
-    setUndoStack([]) // ข้อความก่อนรวมใช้ย้อนทีละย่อหน้าไม่ได้แล้ว (มี “ย้อนการรวม” แทน)
+    if (openId.current === id) setUndoStack([]) // ข้อความก่อนรวมใช้ย้อนทีละย่อหน้าไม่ได้แล้ว (มี “ย้อนการรวม” แทน)
     setChapter((c) => (c?.id === id ? data : c))
     setChapters((list) => list.map((c) => (c.id === id ? { ...c, hasTranslation: data.hasTranslation, hasEdit: data.hasEdit, manual: data.manual, merged: data.merged, manualCounts: data.manualProgress ? { done: data.manualProgress.done, total: data.manualProgress.total } : undefined, error: data.error, status: data.status, titleTh: data.titleTh } : c)))
-    showToast(data.merged ? 'รวมกับ AI แล้ว · กด “ย้อนการรวม” ได้' : data.error || 'แปลเสร็จแล้ว')
+    const where = openId.current === id ? '' : `${chapterLabel(data)}: `
+    showToast(
+      where +
+        (data.merged
+          ? 'รวมกับ AI แล้ว · กด “ย้อนการรวม” ได้'
+          : data.error || (data.manual ? 'แปลเสร็จแล้ว' : 'แปลเสร็จแล้ว · ที่พิมพ์ไว้ตรงกับ AI ทั้งหมด จึงใช้ฉบับ AI'))
+    )
   }
   const runner = useTranslateRunner({ onChapterDone: ({ chapter: done }) => done && reloadChapter(done.id) })
   const elapsed = useElapsed(runner.running?.startedAt)
@@ -168,6 +177,7 @@ function Desk({ seriesId, route }) {
       const before = chapter.paragraphs?.pairs?.[i]?.translation
       const saved = await apiRequest(`/chapters/${chapter.id}/paragraphs/${i}`, { method: 'PUT', body })
       applyChapter(saved)
+      if (openId.current !== saved.id) return // เปลี่ยนตอนไปแล้ว
       // จำข้อความก่อนบันทึกไว้ให้ย้อนได้ (สูงสุด 30 ครั้ง)
       if (before !== undefined) setUndoStack((stack) => [...stack.slice(-29), { index: i, before }])
       // เฟส 3.8 B แปลเอง: บันทึกแล้วไปย่อหน้าที่ยังไม่แปลถัดไปเลย (พิมพ์ต่อเนื่องได้)
@@ -247,6 +257,7 @@ function Desk({ seriesId, route }) {
   if (!series || !chapters) return <div className="p-4"><Spinner /></div>
 
   const trials = trialCount(entries)
+  const labelOf = (id) => chapterLabel(chapters.find((c) => c.id === id) ?? { title: 'ตอนอื่น' })
   const pairs = chapter?.paragraphs?.pairs ?? []
   const aligned = chapter?.paragraphs?.aligned
   const edited = new Set(chapter?.editedParagraphs ?? [])
@@ -359,6 +370,23 @@ function Desk({ seriesId, route }) {
               </div>
             )}
 
+            {runner.running && (
+              <div role="status" className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-info/30 bg-info-soft p-2 text-sm">
+                <Loader2 size={18} className="animate-spin text-info" aria-hidden="true" />
+                <span className="min-w-0 flex-1">{runner.running.chapterId === chapter.id ? 'AI กำลังแปลที่เหลือของตอนนี้' : `AI กำลังแปลตอนอื่น: ${labelOf(runner.running.chapterId)}`} · {elapsed} วิ · พิมพ์ต่อได้ ระบบรวมจากที่บันทึกล่าสุด · ออกจากหน้านี้ = หยุดแปล</span>
+                <Button size="sm" icon={Square} onClick={runner.stop}>
+                  หยุด
+                </Button>
+              </div>
+            )}
+            {runner.error && (
+              <div className="mt-2">
+                <Notice type="error" onClose={runner.clearError}>
+                  {runner.failure && runner.failure.chapterId !== chapter.id && `${labelOf(runner.failure.chapterId)}: `}
+                  {runner.error} · ที่คุณพิมพ์ไว้ยังอยู่ครบ
+                </Notice>
+              </div>
+            )}
             {!chapter.hasTranslation ? (
               <div className="space-y-3 py-10 text-center text-text-muted">
                 <p>
@@ -411,39 +439,22 @@ function Desk({ seriesId, route }) {
                 )}
                 {chapter.manual && (
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                    {chapter.aiTranslation ? (
+                    {chapter.aiTranslation && (
                       <Button size="sm" icon={Combine} disabled={busy} onClick={() => mergeAction('merge', 'รวมกับฉบับ AI แล้ว')}>
                         รวมกับฉบับ AI ที่มีอยู่ (0 คำขอ)
                       </Button>
-                    ) : (
-                      <Button size="sm" icon={Sparkles} disabled={busy || Boolean(runner.running)} onClick={translateRest}>
-                        แปลที่เหลือด้วย AI
-                      </Button>
                     )}
+                    <Button size="sm" icon={Sparkles} disabled={busy || Boolean(runner.running)} onClick={translateRest}>
+                      {chapter.aiTranslation ? 'แปลใหม่ด้วย AI แล้วรวม (~1 คำขอ)' : 'แปลที่เหลือด้วย AI'}
+                    </Button>
                   </div>
                 )}
                 {chapter.merged && (
                   <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-translator/40 p-2 text-sm">
                     <span className="min-w-0 flex-1">รวมที่แปลเองกับฉบับ AI แล้ว · ย่อหน้าที่พิมพ์เองติดป้าย “แก้แล้ว”</span>
-                    <Button size="sm" icon={Undo2} disabled={busy} onClick={() => mergeAction('unmerge', 'ย้อนการรวมแล้ว กลับเป็นแปลเอง')}>
+                    <Button size="sm" icon={Undo2} disabled={busy} onClick={async () => (await confirm(unmergeQuestion(chapter))) && mergeAction('unmerge', 'ย้อนการรวมแล้ว กลับเป็นแปลเอง')}>
                       ย้อนการรวม
                     </Button>
-                  </div>
-                )}
-                {runner.running && (
-                  <div role="status" className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-info/30 bg-info-soft p-2 text-sm">
-                    <Loader2 size={18} className="animate-spin text-info" aria-hidden="true" />
-                    <span className="min-w-0 flex-1">AI กำลังแปลที่เหลือ · {elapsed} วิ · พิมพ์ต่อได้ ระบบรวมจากที่บันทึกล่าสุด · ออกจากหน้านี้ = หยุดแปล</span>
-                    <Button size="sm" icon={Square} onClick={runner.stop}>
-                      หยุด
-                    </Button>
-                  </div>
-                )}
-                {runner.error && (
-                  <div className="mt-2">
-                    <Notice type="error" onClose={runner.clearError}>
-                      {runner.error} · ที่คุณพิมพ์ไว้ยังอยู่ครบ
-                    </Notice>
                   </div>
                 )}
                 <RefineBar refine={chapter.refine} r={refine} className="mt-2" />
