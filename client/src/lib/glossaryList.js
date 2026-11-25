@@ -64,5 +64,12 @@ export function pastedExisting(text, entries) {
     .filter((e, i, list) => e && list.indexOf(e) === i)
 }
 
+// ไฟล์ส่งออก (รูปแบบเดียวกับช่องวาง นำกลับเข้ามาได้): หนึ่งคำหนึ่งบรรทัด โน้ตหลายบรรทัดยุบเป็นบรรทัดเดียว
+const oneLine = (text) => (text ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim()
+export function glossaryText(name, entries, kindLabel = {}) {
+  const lines = entries.map((e) => [`${e.source} = ${e.target}`, kindLabel[e.kind] ?? e.kind, oneLine(e.note), e.avoid ? `ห้ามใช้: ${e.avoid}` : ''].filter(Boolean).join(' | '))
+  return [`# Glossary: ${oneLine(name)} (${entries.length} คำ)`, ...lines].join('\n')
+}
+
 const TERM_FIELDS = ['target', 'kind', 'note', 'avoid']
 export const termFormOf = (entry) => Object.fromEntries(TERM_FIELDS.map((k) => [k, entry[k] ?? '']))

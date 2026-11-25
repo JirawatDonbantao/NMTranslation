@@ -11,7 +11,8 @@ import TermDetail from '../components/TermDetail'
 import TermList from '../components/TermList'
 import { Button, EmptyState, LoadError, Notice, Spinner } from '../components/ui'
 import { KIND_LABEL, KIND_OPTIONS, glossaryStatus } from '../glossaryKinds'
-import { GLOSSARY_PAGE_SIZE, countBy, duplicateTargets, filterEntries } from '../lib/glossaryList'
+import { GLOSSARY_PAGE_SIZE, countBy, duplicateTargets, filterEntries, glossaryText } from '../lib/glossaryList'
+import { safeFileName, saveBlob } from '../lib/bookFiles'
 import { inputClass } from '../lib/styles'
 import { useConfirm } from '../lib/useConfirm'
 import { useMedia } from '../lib/useMedia'
@@ -22,19 +23,8 @@ import { useToast } from '../lib/useToast'
 // จำตัวกรองล่าสุดของแต่ละเรื่อง (ไปอ่านบทแล้วกลับมา อยู่ที่เดิม)
 const lastView = new Map()
 
-// ส่งออกเป็นไฟล์รูปแบบเดียวกับช่องวาง (นำกลับเข้ามาได้)
-function exportEntries(seriesName, entries) {
-  const lines = entries.map((e) =>
-    [`${e.source} = ${e.target}`, KIND_LABEL[e.kind] ?? e.kind, e.note, e.avoid ? `ห้ามใช้: ${e.avoid}` : ''].filter(Boolean).join(' | ')
-  )
-  const text = [`# Glossary: ${seriesName} (${entries.length} คำ)`, ...lines].join('\n')
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `glossary-${seriesName}.txt`
-  link.click()
-  URL.revokeObjectURL(url)
-}
+const exportEntries = (seriesName, entries) =>
+  saveBlob(new Blob([glossaryText(seriesName, entries, KIND_LABEL)], { type: 'text/plain;charset=utf-8' }), `${safeFileName(`glossary-${seriesName}`)}.txt`)
 
 function GlossaryPage({ seriesId, route }) {
   const q = route.query.get('q')

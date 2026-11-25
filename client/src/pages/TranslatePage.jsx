@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { ArrowLeft, BookA, Check, Copy, Download, Languages, Square, Upload } from 'lucide-react'
 import { apiRequest, streamTranslate } from '../api'
+import { saveBlob } from '../lib/bookFiles'
 import { refreshQuota } from '../lib/quota'
 import { attemptText } from '../lib/attempt'
 import { Button, Notice } from '../components/ui'
@@ -171,15 +172,7 @@ function TranslatePage() {
   }
 
   const handleExport = () => {
-    const blob = new Blob([translation], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'translation.txt'
-    link.click()
-
-    URL.revokeObjectURL(url)
+    saveBlob(new Blob([translation], { type: 'text/plain;charset=utf-8' }), 'translation.txt')
   }
 
   return (

@@ -127,6 +127,7 @@ function AddChapters({ seriesId }) {
   }
 
   const removeFile = (id) => {
+    if (reading) return // กำลังอ่านไฟล์ใหม่ รายการจะถูกแทนด้วยชุดก่อนลบ
     const next = files.filter((f) => f.id !== id)
     setFiles(next)
     setNotes(notes.filter((n) => next.some((f) => f.source === n.file.split(' › ')[0])))

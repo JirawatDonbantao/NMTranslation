@@ -185,7 +185,9 @@ const looksBlocked = (status, html) =>
   status === 403 ||
   status === 429 ||
   status === 503 ||
-  /cf-chl|challenge-platform|Just a moment\.\.\.|Attention Required|captcha|Checking your browser/i.test(html.slice(0, 20_000));
+  /cf-chl|challenge-platform|Just a moment\.\.\.|Attention Required|Checking your browser/i.test(html.slice(0, 20_000));
+// หน้าตอนปกติก็มีสคริปต์ captcha (ช่องคอมเมนต์) → นับว่ากันบอทเมื่อไม่มีเนื้อเรื่องด้วยเท่านั้น
+const asksCaptcha = (html) => /captcha/i.test(html.slice(0, 20_000));
 
 // ต่อเว็บหลุดเป็นพักๆ (เจอจริง 19 พ.ย. shadowslave.space ล้ม 1 ใน 3 ครั้ง) → ลองใหม่เองสูงสุด 2 ครั้ง
 const NETWORK_RETRIES = 2;
@@ -214,10 +216,20 @@ async function request(url, signal) {
 
 const MAX_REDIRECTS = 5;
 
+// รหัสอักษรตามที่เว็บบอก (เว็บเก่าไม่ใช่ utf-8) · ไม่รู้จัก = utf-8
+function decoderFor(type) {
+  const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(type)?.[1];
+  try {
+    return new TextDecoder(charset || 'utf-8');
+  } catch {
+    return new TextDecoder();
+  }
+}
+
 // อ่านไม่เกิน MAX_BYTES (เว็บที่ไม่บอกขนาดส่งข้อมูลไม่รู้จบ = หยุดเอง)
 async function readLimited(res) {
   if (!res.body) return '';
-  const decoder = new TextDecoder();
+  const decoder = decoderFor(res.headers.get('content-type') ?? '');
   let text = '';
   let size = 0;
   for await (const chunk of res.body) {
@@ -243,9 +255,11 @@ async function fetchPage(rawUrl, { signal } = {}) {
   const length = Number(res.headers.get('content-length') ?? 0);
   if (length > MAX_BYTES) throw makeError('หน้าเว็บใหญ่เกินไป', 'TOO_LARGE');
   const html = await readLimited(res);
-  if (looksBlocked(res.status, html)) throw makeError('เว็บนี้กันบอท/ต้องยืนยันตัวตน ดึงอัตโนมัติไม่ได้ → เปิดหน้าเว็บ กด Ctrl+A, Ctrl+C แล้วใช้แท็บ “วางข้อความ” แทน', 'BLOCKED');
+  const blocked = () => makeError('เว็บนี้กันบอท/ต้องยืนยันตัวตน ดึงอัตโนมัติไม่ได้ → เปิดหน้าเว็บ กด Ctrl+A, Ctrl+C แล้วใช้แท็บ “วางข้อความ” แทน', 'BLOCKED');
+  if (looksBlocked(res.status, html)) throw blocked();
   if (!res.ok) throw makeError(`เว็บตอบกลับว่าเปิดไม่ได้ (HTTP ${res.status})`, 'HTTP');
   const text = /text\/plain/i.test(type) ? cleanWebText(html) : pageToChapterText(html);
+  if (countWords(text) < MIN_WORDS && asksCaptcha(html)) throw blocked();
   if (countWords(text) < 30) throw makeError('หาเนื้อเรื่องในหน้านี้ไม่เจอ → ลองก๊อปวางแทน', 'EMPTY');
   return { url: url.href, text };
 }

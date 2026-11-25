@@ -75,6 +75,7 @@ function CharacterProfileForm({ entry, entries = [], draft, onDraft, onSave, onC
                 aliases: form.aliases.filter((a) => a.name.trim()).map((a) => ({ ...a, from: chapterFrom(a.from) })),
                 groups: [...form.groups, form.newGroup].map((g) => g.trim()).filter(Boolean),
                 groupFrom: Object.fromEntries(Object.entries(form.groupFrom).map(([g, n]) => [g, chapterFrom(n)])),
+                suggested: p.suggested, // ข้อเสนอที่ยังไม่ได้ตอบ ต้องไม่หายเพราะแก้ช่องอื่น
                 notSame: p.notSame,
                 noSuggest: p.noSuggest, // ผู้ใช้เคยทิ้งข้อเสนอแล้ว ไม่ต้องเสนออีก
               },

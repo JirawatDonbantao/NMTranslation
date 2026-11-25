@@ -193,7 +193,7 @@ test('ข้อมูลผิดชนิดหรือยาวเกิน =
     ['PUT', `/series/${series.id}`, { name: 'x'.repeat(201) }],
     ['POST', '/series', { name: 'ok', styleNote: 5 }],
     ['PUT', `/chapters/${ids[0]}`, { title: 'x'.repeat(201) }],
-    ['POST', `/series/${series.id}/glossary`, { source: 'x'.repeat(201), target: 'ก' }],
+    ['POST', `/series/${series.id}/glossary`, { source: 'x'.repeat(101), target: 'ก' }],
     ['POST', `/series/${series.id}/glossary`, { source: 'x', target: 'ก', note: 'x'.repeat(2001) }],
   ];
   for (const [method, path, body] of bad) assert.equal((await call(method, path, body)).status, 400, `${method} ${path}`);
@@ -226,5 +226,54 @@ test('เริ่มแปลเองไม่ได้ขณะอยู่�
     const r = await call('POST', `/chapters/${ids[0]}/manual`);
     assert.equal(r.status, 409);
     assert.match(r.data.error, /คิว/);
+  }
+});
+
+// ---------- รอบ 6 ----------
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { normalizeAvoid, parseImport } = require('../src/services/glossary');
+const lib = (name) => import(pathToFileURL(path.join(__dirname, '../../client/src/lib', name)).href);
+
+test('คำต้องห้ามยาวเกิน: ตัดทั้งคำ ไม่ตัดกลางคำ', () => {
+  const words = Array.from({ length: 40 }, (_, i) => `คาราวาน${i}`);
+  const kept = normalizeAvoid(words.join(',')).split(', ');
+  assert.ok(kept.length < 40 && kept.every((w) => words.includes(w)), kept.at(-1));
+});
+
+test('ส่งออกคลังศัพท์แล้วนำกลับเข้าได้ครบ (โน้ตหลายบรรทัด มี |)', async () => {
+  const { glossaryText } = await lib('glossaryList.js');
+  const entries = [
+    { source: 'Sunny', target: 'ซันนี่', kind: 'character', note: 'บรรทัดหนึ่ง\nบรรทัดสอง | สาม', avoid: 'ซันนี' },
+    { source: 'caravan', target: 'ขบวน', kind: 'term', note: '', avoid: '' },
+  ];
+  const back = parseImport(glossaryText('เรื่อง\nชื่อ', entries));
+  assert.deepEqual(back.errors, []);
+  assert.deepEqual(back.entries, [
+    { source: 'Sunny', target: 'ซันนี่', kind: 'character', note: 'บรรทัดหนึ่ง บรรทัดสอง | สาม', avoid: 'ซันนี' },
+    { source: 'caravan', target: 'ขบวน', kind: 'term', note: '' },
+  ]);
+  assert.equal(parseImport(`a = ${'ก'.repeat(101)}`).errors.length, 1);
+});
+
+test('ดึงลิงก์: หน้าตอนที่มีสคริปต์ captcha ไม่ถูกนับว่ากันบอท · หน้า captcha จริงยังบอก · รหัสอักษรเก่าอ่านถูก', async () => {
+  const http = require('node:http');
+  const { fetchPage } = require('../src/services/linkImport');
+  const story = Array.from({ length: 60 }, () => '<p>The old hero walked into the caf\u00e9.</p>').join('');
+  const site = http.createServer((req, res) => {
+    if (req.url === '/wall') return res.end('<title>x</title><div class="g-recaptcha"></div>');
+    if (req.url === '/latin') return res.writeHead(200, { 'content-type': 'text/html; charset=windows-1252' }).end(Buffer.from(story, 'latin1'));
+    return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<script src="recaptcha.js"></script><body>${story}</body>`);
+  });
+  await new Promise((resolve) => site.listen(0, resolve));
+  process.env.NMT_LINK_ALLOW_LOCAL = '1';
+  const url = `http://127.0.0.1:${site.address().port}`;
+  try {
+    assert.match((await fetchPage(`${url}/ok`)).text, /café/);
+    assert.match((await fetchPage(`${url}/latin`)).text, /café/);
+    await assert.rejects(fetchPage(`${url}/wall`), { code: 'BLOCKED' });
+  } finally {
+    delete process.env.NMT_LINK_ALLOW_LOCAL;
+    site.close();
   }
 });

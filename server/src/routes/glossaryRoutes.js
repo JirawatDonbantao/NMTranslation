@@ -7,7 +7,7 @@ const activeJobs = require('../services/activeJobs');
 const queueWorker = require('../services/queueWorker');
 const { listCharacters, mergeSuggestions } = require('../services/characterIndex');
 const { termUsage } = require('../services/termUsage');
-const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
+const { KINDS, MAX_FIELD, parseImport, normalizeAvoid } = require('../services/glossary');
 
 const router = express.Router();
 
@@ -15,7 +15,6 @@ const toId = (value) => {
   const id = Number(value);
   return Number.isInteger(id) && id > 0 ? id : null;
 };
-const MAX_FIELD = { source: 200, target: 200, note: 2000 };
 const MAX_STYLE = 10_000;
 const MAX_NAME = 200;
 const cleanText = (value) => (typeof value === 'string' ? value.trim() : '');

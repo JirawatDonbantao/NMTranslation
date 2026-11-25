@@ -144,7 +144,12 @@ function parseAvoid(value) {
   return [...new Set(value.split(/[,，\n]/).map((w) => w.trim()).filter(Boolean))];
 }
 // ทำให้เป็นรูปแบบเดียว ("คาราวาน, รถลาก") ก่อนบันทึก
-const normalizeAvoid = (value) => parseAvoid(value).join(', ').slice(0, MAX_AVOID_LENGTH);
+// ยาวเกิน = ตัดทั้งคำ (ตัดกลางคำจะกลายเป็นคำต้องห้ามที่ไม่ได้ตั้งใจ)
+const normalizeAvoid = (value) => {
+  const words = parseAvoid(value);
+  while (words.join(', ').length > MAX_AVOID_LENGTH) words.pop();
+  return words.join(', ');
+};
 
 // หาคำต้องห้ามที่โผล่ในคำแปล (เตือนผู้ใช้ ไม่แก้เอง) คืน [{ source, target, word, count }]
 // ตรวจกับศัพท์ทุกคำของเรื่อง ไม่ใช่แค่คำที่อยู่ในบทนี้ เพราะ AI ชอบใช้คำต้องห้ามแทนคำพ้องความหมาย (creature → อสุรกาย)
@@ -164,6 +169,7 @@ function findAvoidHits(translation, entries) {
 // รูปแบบต่อบรรทัด:  source = target | ประเภท | โน้ต | ห้ามใช้: คำ1, คำ2   (ช่องหลัง target ใส่หรือไม่ใส่ก็ได้)
 // ประเภทใช้ภาษาไทย (ตัวละคร/ศัพท์/สถานที่/ทักษะ/ไอเทม/อื่นๆ) หรืออังกฤษ (character/term/...) ก็ได้
 // บรรทัดว่างและบรรทัดที่ขึ้นต้นด้วย # ถูกข้าม
+const MAX_FIELD = { source: 100, target: 100, note: 2000 }; // คำแปลยาวกว่านี้ใช้ค้นแล้วแทนที่ไม่ได้
 const AVOID_PREFIX = /^ห้ามใช้\s*[:：]?/;
 function parseImport(text) {
   const entries = [];
@@ -188,6 +194,11 @@ function parseImport(text) {
       errors.push({ line: index + 1, message: 'ต้องมีทั้งคำต้นฉบับและคำแปล' });
       return;
     }
+    const long = [['คำต้นฉบับ', source, MAX_FIELD.source], ['คำแปล', target, MAX_FIELD.target], ['โน้ต', noteParts.join(' | '), MAX_FIELD.note]].find(([, text, max]) => text.length > max);
+    if (long) {
+      errors.push({ line: index + 1, message: `${long[0]}ยาวเกิน ${long[2]} ตัว` });
+      return;
+    }
     const kindKey = kindRaw.toLowerCase();
     const kind = KINDS.includes(kindKey) ? kindKey : labelToKind[kindRaw] || 'term';
     const note = noteParts.join(' | ');
@@ -207,6 +218,7 @@ function findMissingTerms(translation, usedEntries) {
 }
 
 module.exports = {
+  MAX_FIELD,
   KINDS,
   KIND_LABELS,
   isCaseSensitive,
