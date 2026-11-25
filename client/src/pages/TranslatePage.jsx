@@ -57,12 +57,13 @@ function TranslatePage() {
 
   // ตอนเปิดหน้า: เช็ก server และโหลดรายชื่อเรื่อง
   useEffect(() => {
-    loadSeries()
+    apiRequest('/series')
+      .then(setSeriesList)
       .catch((error) => {
         console.error('เชื่อมต่อ server ไม่ได้:', error)
         setMessage('เชื่อมต่อ server ไม่ได้ (เปิด server แล้วกด refresh)')
       })
-  }, [loadSeries])
+  }, [])
 
   useEffect(() => {
     keptText = inputText

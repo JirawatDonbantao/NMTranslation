@@ -114,23 +114,27 @@ const MAX_WARNINGS = 20;
 // อังกฤษในวงเล็บต่อท้ายคำไทย เช่น "หลับใหล (Dormant)" = ตั้งใจกำกับศัพท์ต้นฉบับ (นักแปลมืออาชีพก็ทำ) ไม่ใช่คำหลุด
 const THAI_GLOSS = /([฀-๿]\s*)\((?:[A-Za-z][A-Za-z0-9 '’./-]*)\)/g;
 
+// คำหลุดในบรรทัดเดียว → [{ type, text, start, end }] · ตัวที่ไม่นับถูกปิดด้วยช่องว่างเท่าเดิม ตำแหน่งจึงไม่เลื่อน
+function findLeftoverMatches(line) {
+  const blank = (s) => ' '.repeat(s.length);
+  let text = line.replace(THAI_GLOSS, (whole, thai) => thai + blank(whole.slice(thai.length)));
+  const out = [];
+  for (const { type, regex, consume } of LEFTOVER_PATTERNS) {
+    for (const m of text.matchAll(regex)) out.push({ type, text: m[0], start: m.index, end: m.index + m[0].length });
+    if (consume) text = text.replace(regex, blank);
+  }
+  return out;
+}
+
 // คืนรายการคำที่หลุด: { type, text, line, count } เรียงตามบรรทัดที่เจอครั้งแรก (คำซ้ำนับรวมกัน)
 function findLeftovers(text) {
   const found = new Map();
   text.split('\n').forEach((rawLine, index) => {
-    let lineText = rawLine.replace(THAI_GLOSS, '$1');
-    for (const { type, regex, consume } of LEFTOVER_PATTERNS) {
-      const matches = [...lineText.matchAll(regex)];
-      if (consume) lineText = lineText.replace(regex, ' ');
-      for (const match of matches) {
-        const key = `${type}:${match[0]}`;
-        const existing = found.get(key);
-        if (existing) {
-          existing.count += 1;
-        } else {
-          found.set(key, { type, text: match[0], line: index + 1, count: 1 });
-        }
-      }
+    for (const { type, text: word } of findLeftoverMatches(rawLine)) {
+      const key = `${type}:${word}`;
+      const existing = found.get(key);
+      if (existing) existing.count += 1;
+      else found.set(key, { type, text: word, line: index + 1, count: 1 });
     }
   });
   return [...found.values()].sort((a, b) => a.line - b.line).slice(0, MAX_WARNINGS);
@@ -220,6 +224,7 @@ module.exports = {
   removeAddedEndMarker,
   stripMarkdownLinks,
   findLeftovers,
+  findLeftoverMatches,
   restoreQuestionMarks,
   postprocessTranslation,
 };

@@ -11,6 +11,7 @@ import DeskChapters from '../components/DeskChapters'
 import DownloadSheet from '../components/DownloadSheet'
 import Menu from '../components/Menu'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
+import { IssueBadges, IssueList, MarkedText } from '../components/Issues'
 import HighlightedSource from '../components/HighlightedSource'
 import ProfileSuggestion from '../components/ProfileSuggestion'
 import SummaryEditor from '../components/SummaryEditor'
@@ -26,6 +27,7 @@ import { glossaryStatus, termInSource } from '../glossaryKinds'
 import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, chapterCharacters, groupLabels, hasPronouns, numberAt, profileAt } from '../lib/characterProfile'
 import { ruleWords } from '../lib/pronounRule'
 import { trialCount } from '../lib/glossaryList'
+import { issuesAt, marksFor } from '../lib/issues'
 import { flagLabel } from '../lib/flags'
 import { navigate, readPath } from '../lib/router'
 import { useDeskPanels } from '../lib/prefs'
@@ -43,6 +45,7 @@ function Desk({ seriesId, route }) {
   const [entries, setEntries] = useState([])
   const [chapter, setChapter] = useState(null)
   const [downloading, setDownloading] = useState(false)
+  const [issueSpot, setIssueSpot] = useState(null) // จุดที่ต้องตรวจที่กดมา { chapterId, key, at }
   const [editingTitle, setEditingTitle] = useState(false) // เปิดฟอร์มแก้ชื่อตอนอยู่ไหม
   const [editing, setEditing] = useState(null) // เลขย่อหน้าที่กำลังแก้
   const [busy, setBusy] = useState(false)
@@ -277,6 +280,14 @@ function Desk({ seriesId, route }) {
   }
 
   const jumpTo = (i) => document.getElementById(`desk-p-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+
+  const spot = issueSpot?.chapterId === chapter?.id ? issueSpot : null
+  // ไปจุดที่เตือน: เลื่อนไปย่อหน้า + กรอบรอบคำ
+  const goToIssue = (issue, at) => {
+    setIssueSpot({ chapterId: chapter.id, key: issue.key, at })
+    jumpTo(issue.places[at].index)
+  }
+  const spotIndex = spot ? chapter.issues?.find((x) => x.key === spot.key)?.places[spot.at]?.index : undefined
 
   // ย้อนการบันทึกล่าสุด: ส่งข้อความก่อนหน้าของย่อหน้านั้นกลับไป (ย่อหน้าที่ยังไม่แปล = ข้อความต้นฉบับ → กลับเป็นยังไม่แปล)
   const undo = () => {
@@ -557,11 +568,12 @@ function Desk({ seriesId, route }) {
                   {pairs.map((pair, i) => {
                     const flags = flagsAt(i)
                     const isEditing = editing === i
+                    const here = untranslated.has(i) ? [] : issuesAt(chapter.issues, i)
                     return (
                       <li
                         key={i}
                         id={`desk-p-${i}`}
-                        className={`grid gap-x-4 gap-y-1 rounded-md p-2 md:grid-cols-2 ${flags.length ? 'bg-accent-soft/60' : isEditing ? 'bg-translator-soft' : 'hover:bg-surface-2'}`}
+                        className={`grid gap-x-4 gap-y-1 rounded-md p-2 md:grid-cols-2 ${flags.length ? 'bg-accent-soft/60' : isEditing ? 'bg-translator-soft' : 'hover:bg-surface-2'} ${spotIndex === i ? 'ring-2 ring-translator' : ''}`}
                       >
                         <p lang="en" className="text-sm text-text-muted" style={{ lineHeight: 1.6 }}>
                           <span className="mr-1 font-mono text-xs opacity-60">{i}</span>
@@ -613,12 +625,13 @@ function Desk({ seriesId, route }) {
                                 <span className="text-text-muted italic">— ยังไม่แปล คลิกเพื่อพิมพ์ —</span>
                               ) : (
                                 <span data-pick="target" data-para={i}>
-                                  {pair.translation}
+                                  <MarkedText text={pair.translation} marks={marksFor(here, i, spot)} />
                                 </span>
                               )}
                             </div>
                           )}
                           <ParagraphBadges edited={edited.has(i) && !untranslated.has(i)} flags={flags} />
+                          <IssueBadges issues={here} />
                           {refineAt.has(i) && <RefineSuggestion item={refineAt.get(i)} current={pair.translation} r={refine} />}
                         </div>
                       </li>
@@ -641,7 +654,8 @@ function Desk({ seriesId, route }) {
           <div className="space-y-5">
             <section>
               <h2 className="mb-2 font-semibold">จุดที่ต้องตรวจ</h2>
-              {chapter.flags?.length || chapter.leftovers?.length || chapter.typoHits?.length || chapter.avoidHits?.length || chapter.styleHits?.length || chapter.pronounHits?.length || chapter.error ? (
+              {chapter.flags?.length || chapter.issues?.length || chapter.error ? (
+                <>
                 <ul className="space-y-2">
                   {chapter.error && (
                     <li className="flex gap-1 text-danger">
@@ -662,49 +676,9 @@ function Desk({ seriesId, route }) {
                       </Button>
                     </li>
                   ))}
-                  {chapter.avoidHits?.map((h) => (
-                    <li key={`avoid:${h.word}`} className="flex gap-1">
-                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
-                      <span>
-                        ใช้คำต้องห้าม “{h.word}”{h.count > 1 ? ` ×${h.count}` : ''} · คลังศัพท์ให้ใช้ “{h.target}” ({h.source})
-                      </span>
-                    </li>
-                  ))}
-                  {chapter.pronounHits?.map((h) => (
-                    <li key={`pronoun:${h.index}:${h.word}`}>
-                      <button type="button" onClick={() => jumpTo(h.index)} className="flex min-h-11 w-full cursor-pointer items-start gap-1 rounded-md p-1 text-left hover:bg-surface-2">
-                        <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          ย่อหน้า {h.index}: {h.name ? `${h.name}อาจพูด` : 'มีคำว่า'} “{h.word}”{h.count > 1 ? ` ×${h.count}` : ''}
-                          <span className="block text-xs text-text-muted">{h.expected}</span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                  {chapter.typoHits?.map((h) => (
-                    <li key={`typo:${h.hint}`} className="flex gap-1">
-                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
-                      <span>
-                        {h.hint} {h.count} จุด เช่น “{h.word}”
-                      </span>
-                    </li>
-                  ))}
-                  {chapter.styleHits?.map((h) => (
-                    <li key={`style:${h.word}`} className="flex gap-1 text-text-muted">
-                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-text" aria-hidden="true" />
-                      <span>
-                        สำนวนแปล “{h.word}” ×{h.count} · {h.hint}
-                      </span>
-                    </li>
-                  ))}
-                  {chapter.leftovers?.map((l) => (
-                    <li key={`${l.type}:${l.text}`} className="flex gap-1">
-                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
-                      คำหลุด ({l.type}) “{l.text}” บรรทัด {l.line}
-                      {l.count > 1 ? ` ×${l.count}` : ''}
-                    </li>
-                  ))}
                 </ul>
+                <IssueList issues={chapter.issues ?? []} current={spot} onGo={goToIssue} />
+                </>
               ) : (
                 <p className="text-text-muted">ไม่มีจุดค้าง</p>
               )}

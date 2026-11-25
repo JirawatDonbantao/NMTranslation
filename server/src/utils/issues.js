@@ -1,0 +1,96 @@
+// จุดที่ต้องตรวจ + ตำแหน่ง (ย่อหน้า + ช่วงตัวอักษร) ให้หน้าเว็บเลื่อนไปและระบายสีคำได้ · 0 คำขอ ไม่เก็บลงฐานข้อมูล
+// ตัวตรวจเดิมนับทั้งบทอย่างเดียว ผู้ใช้หาไม่เจอ (25 พ.ย. 2026 บท 29 “ทั้้ง”)
+const { splitParagraphs } = require('./paragraphs');
+const { STYLE_RULES, TYPO_RULES } = require('./styleCheck');
+const { findLeftoverMatches } = require('./postprocess');
+const { parseAvoid } = require('../services/glossary');
+
+const MAX_PLACES = 50; // ต่อเรื่องที่เตือน
+const segmenter = new Intl.Segmenter('th', { granularity: 'word' });
+const SPEECH = /“[^”]*”|‘[^’]*’/g;
+
+// ช่วงของคำไทยทั้งคำที่คร่อมจุดผิด (ระบายแค่วรรณยุกต์ = ตัวอักษรแยกจากกัน)
+function wordAround(text, start, end) {
+  let from = start;
+  let to = end;
+  for (const { segment, index, isWordLike } of segmenter.segment(text)) {
+    const stop = index + segment.length;
+    if (!isWordLike || stop <= start || index >= end) continue;
+    from = Math.min(from, index);
+    to = Math.max(to, stop);
+  }
+  return [from, to];
+}
+
+// บอกให้ชัดว่าผิดยังไง
+function typoTitle(hint, match) {
+  if (hint !== 'สระหรือวรรณยุกต์ลอย') return hint;
+  if (/[่-๋]{2}/.test(match)) return 'วรรณยุกต์ซ้ำ';
+  if (/[ิ-ื]{2}/.test(match)) return 'สระซ้ำ';
+  return hint;
+}
+
+function occurrences(text, word) {
+  const list = [];
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) list.push([at, at + word.length]);
+  return list;
+}
+
+// text = คำแปลเต็ม · skip = เลขย่อหน้าที่ยังไม่แปล (แปลเอง) · entries = ศัพท์ ณ บทนี้ · pronounHits = ผลจากตัวตรวจสรรพนาม
+// คืน [{ key, kind, title, hint, count, places: [{ index, start, end, text }] }] · start/end นับในข้อความย่อหน้าที่ตัดช่องว่างหัวท้ายแล้ว
+function findIssues(text, { skip = [], entries = [], pronounHits = [] } = {}) {
+  if (!text) return [];
+  const skipped = new Set(skip);
+  const paragraphs = splitParagraphs(text).map((p, index) => ({ index, text: p.text.trim() })).filter((p) => !skipped.has(p.index));
+  const issues = new Map();
+  const add = (kind, id, title, hint, place) => {
+    const key = `${kind}:${id}`;
+    if (!issues.has(key)) issues.set(key, { key, kind, title, hint, count: 0, places: [] });
+    const issue = issues.get(key);
+    issue.count += 1;
+    if (issue.places.length < MAX_PLACES) issue.places.push(place);
+  };
+
+  for (const p of paragraphs) {
+    const place = (start, end) => ({ index: p.index, start, end, text: p.text.slice(start, end) });
+    for (const { re, hint } of TYPO_RULES) {
+      for (const m of p.text.matchAll(re)) {
+        const title = typoTitle(hint, m[0]);
+        add('typo', title, title, '', place(...wordAround(p.text, m.index, m.index + m[0].length)));
+      }
+    }
+    for (const entry of entries) {
+      for (const word of parseAvoid(entry.avoid)) {
+        for (const [start, end] of occurrences(p.text, word)) add('avoid', `${entry.source}:${word}`, `ใช้คำต้องห้าม “${word}”`, `คลังศัพท์ให้ใช้ “${entry.target}” (${entry.source})`, place(start, end));
+      }
+    }
+    for (const m of findLeftoverMatches(p.text)) add('leftover', `${m.type}:${m.text}`, `คำหลุด (${m.type}) “${m.text}”`, '', place(m.start, m.end));
+    for (const { word, hint } of STYLE_RULES) {
+      for (const [start, end] of occurrences(p.text, word)) add('style', word, `สำนวนแปล “${word}”`, hint, place(start, end));
+    }
+  }
+  // สำนวน: เตือนเมื่อใช้เกินเกณฑ์ของทั้งบทเท่านั้น
+  for (const { word, max } of STYLE_RULES) if (issues.get(`style:${word}`)?.count <= max) issues.delete(`style:${word}`);
+
+  const byIndex = new Map(paragraphs.map((p) => [p.index, p]));
+  for (const hit of pronounHits) {
+    const p = byIndex.get(hit.index);
+    if (!p) continue;
+    const title = `${hit.name ? `${hit.name}อาจพูด` : 'มีคำว่า'} “${hit.word}”`;
+    // ระบายเฉพาะในคำพูด · คำที่ปนกัน ("คุณ / นาย") ระบายทุกคำ
+    const words = hit.word.split(' / ');
+    const found = [];
+    for (const quote of p.text.matchAll(SPEECH)) {
+      for (const s of segmenter.segment(quote[0])) if (words.includes(s.segment)) found.push([quote.index + s.index, quote.index + s.index + s.segment.length]);
+      for (const word of words.filter((w) => w.startsWith('พวก'))) for (const [a, b] of occurrences(quote[0], word)) found.push([quote.index + a, quote.index + b]);
+    }
+    const unique = found.filter(([a, b], i) => found.findIndex(([c, d]) => c === a && d === b) === i).sort((x, y) => x[0] - y[0]);
+    if (!unique.length) add('pronoun', `${hit.index}:${hit.name}:${hit.word}`, title, hit.expected, { index: p.index, start: 0, end: 0, text: hit.word });
+    for (const [start, end] of unique) add('pronoun', `${hit.index}:${hit.name}:${hit.word}`, title, hit.expected, { index: p.index, start, end, text: p.text.slice(start, end) });
+  }
+
+  const ORDER = { typo: 0, avoid: 1, leftover: 2, pronoun: 3, style: 4 };
+  return [...issues.values()].sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.places[0].index - b.places[0].index);
+}
+
+module.exports = { findIssues };

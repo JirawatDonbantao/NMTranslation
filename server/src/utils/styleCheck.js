@@ -43,4 +43,4 @@ function findTypoHits(text) {
   return hits;
 }
 
-module.exports = { STYLE_RULES, findStyleHits, findTypoHits };
+module.exports = { STYLE_RULES, TYPO_RULES, findStyleHits, findTypoHits };

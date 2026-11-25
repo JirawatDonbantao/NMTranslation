@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Download, Flag, Languages, List, Pencil, PanelsTopLeft } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, Flag, Languages, List, Pencil, PanelsTopLeft } from 'lucide-react'
 import { API_BASE, apiRequest } from '../api'
 import DownloadSheet from '../components/DownloadSheet'
+import { IssueBadges, IssueList, MarkedText } from '../components/Issues'
 import ReaderChapters from '../components/ReaderChapters'
 import TermPicker from '../components/TermPicker'
 import ReaderSettings from '../components/ReaderSettings'
@@ -9,6 +10,7 @@ import { FlagForm, ParagraphBadges, ParagraphEditor } from '../components/Paragr
 import { Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useRefine } from '../lib/useRefine'
+import { issuesAt, marksFor } from '../lib/issues'
 import { useToast } from '../lib/useToast'
 import { navigate, readPath } from '../lib/router'
 import { familyOf, fontOf, loadFont, sizeOf, WEIGHTS } from '../lib/readingFonts'
@@ -40,6 +42,7 @@ function Reader({ chapterId, mode }) {
   const [error, setError] = useState('')
   const [settings, setSettings] = useReaderSettings()
   const [downloading, setDownloading] = useState(false)
+  const [spot, setSpot] = useState(null) // จุดที่ต้องตรวจที่กดมา { key, at }
   const [showSettings, setShowSettings] = useState(false)
   const [readyChapters, setReadyChapters] = useState([]) // ตอนที่อ่านได้ (รายการตอน)
   const [showChapters, setShowChapters] = useState(false)
@@ -227,6 +230,11 @@ function Reader({ chapterId, mode }) {
   const fontFamily = familyOf(readingFont)
   const fontWeight = WEIGHTS[settings.weight] ?? 400
   const book = settings.paragraph === 'book'
+  const issues = translator ? (chapter.issues ?? []) : [] // นักอ่านไม่เห็น
+  const goToIssue = (issue, at) => {
+    setSpot({ key: issue.key, at })
+    document.getElementById(`read-p-${issue.places[at].index}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
   const toggleSource = (i) =>
     setOpenSource((set) => {
       const next = new Set(set)
@@ -344,7 +352,7 @@ function Reader({ chapterId, mode }) {
             const sourceShown = pair.source && (settings.showSource || openSource.has(i))
             return (
               // แบบหนังสือ: ย่อหน้าเข้าและชิดกัน (มีต้นฉบับคั่น = เว้นเท่าเดิม จะได้ไม่ปนกัน)
-              <div key={i} className={book && !sourceShown ? 'mb-[0.3em]' : 'mb-[0.9em]'}>
+              <div key={i} id={`read-p-${i}`} className={book && !sourceShown ? 'mb-[0.3em]' : 'mb-[0.9em]'}>
                 <p
                   {...(translator ? { 'data-pick': 'target', 'data-para': i } : {})}
                   onClick={() => {
@@ -355,7 +363,7 @@ function Reader({ chapterId, mode }) {
                   }}
                   className={`cursor-pointer rounded-sm transition-colors ${book && !isTitle && !isSystem ? 'indent-[2em]' : ''} ${isTitle ? 'pt-2 pb-4 text-[1.35em] leading-snug font-semibold' : ''} ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''} ${isSystem ? 'my-2 rounded-md border border-dashed border-text-muted/60 px-3 py-2 text-center' : ''}`}
                 >
-                  {isTitle && chapter.titleTh ? chapter.titleTh : pair.translation}
+                  {isTitle && chapter.titleTh ? chapter.titleTh : <MarkedText text={pair.translation} marks={marksFor(issuesAt(issues, i), i, spot)} />}
                 </p>
                 {sourceShown && (
                   <p
@@ -368,6 +376,7 @@ function Reader({ chapterId, mode }) {
                   </p>
                 )}
                 {translator && <ParagraphBadges edited={editedSet.has(i)} flags={flagsAt(i)} />}
+                <IssueBadges issues={spot ? issuesAt(issues, i).filter((x) => x.key === spot.key) : []} />
                 {refineAt.has(i) && <RefineSuggestion item={refineAt.get(i)} current={pair.translation} r={refine} />}
                 {isSelected && tool === 'edit' && (
                   <ParagraphEditor
@@ -419,7 +428,7 @@ function Reader({ chapterId, mode }) {
             )
           })}
 
-          {translator && (chapter.model || chapter.leftovers?.length > 0 || chapter.avoidHits?.length > 0 || chapter.styleHits?.length > 0 || !aligned) && (
+          {translator && (chapter.model || issues.length > 0 || !aligned) && (
             <div className="mt-8 space-y-2 rounded-lg border border-info/30 bg-info-soft p-3 font-ui font-normal text-sm" style={{ lineHeight: 1.5 }}>
               {chapter.model && <p>โมเดล: {chapter.model}</p>}
               {!aligned && (
@@ -428,20 +437,11 @@ function Reader({ chapterId, mode }) {
                   ดูต้นฉบับรายย่อหน้าไม่ได้
                 </p>
               )}
-              {chapter.leftovers?.length > 0 && (
-                <p className="flex items-start gap-1">
-                  <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
-                  คำที่อาจหลุดไม่ได้แปล: {chapter.leftovers.map((l) => l.text).join(', ')}
-                </p>
-              )}
-              {chapter.avoidHits?.length > 0 && (
-                <p className="flex items-start gap-1">
-                  <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
-                  ใช้คำต้องห้าม: {chapter.avoidHits.map((h) => `“${h.word}” (ควรเป็น “${h.target}”)`).join(', ')}
-                </p>
-              )}
-              {chapter.styleHits?.length > 0 && (
-                <p>สำนวนแปลที่ใช้บ่อยเกิน: {chapter.styleHits.map((h) => `“${h.word}” ×${h.count}`).join(', ')}</p>
+              {issues.length > 0 && (
+                <>
+                  <p className="font-semibold">จุดที่ต้องตรวจ · กดเพื่อไปที่คำนั้น</p>
+                  <IssueList issues={issues} current={spot} onGo={goToIssue} />
+                </>
               )}
             </div>
           )}

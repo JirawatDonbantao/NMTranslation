@@ -11,6 +11,7 @@ const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { findAvoidHits } = require('../services/glossary');
 const { findStyleHits, findTypoHits } = require('../utils/styleCheck');
+const { findIssues } = require('../utils/issues');
 const { entriesAt } = require('../services/characterProfile');
 const { findMixedHits, findPronounHits } = require('../utils/pronounCheck');
 const { streamNdjson } = require('../utils/ndjson');
@@ -144,6 +145,8 @@ function chapterView(chapter) {
   const progress = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation) : null;
   const checked = progress && text ? translatedOnly(text, progress.untranslated) : text;
   const entries = checked ? entriesAt(seriesRepo.listEntries(chapter.seriesId), chapterRepo.numberAt(chapter.id)) : [];
+  // เลขย่อหน้าคิดจากข้อความเต็ม (ย่อหน้าที่ยังไม่แปลเป็นอังกฤษ ไม่มีสรรพนามไทยให้เจออยู่แล้ว)
+  const pronounHits = checked ? [...findPronounHits(text, entries, seriesRepo.getSeries(chapter.seriesId)?.pronounRule), ...findMixedHits(text, entries)].sort((a, b) => a.index - b.index) : [];
   return {
     ...chapter,
     text,
@@ -153,8 +156,8 @@ function chapterView(chapter) {
     avoidHits: checked ? findAvoidHits(checked, entries) : [],
     styleHits: findStyleHits(checked),
     typoHits: findTypoHits(checked),
-    // เลขย่อหน้าคิดจากข้อความเต็ม (ย่อหน้าที่ยังไม่แปลเป็นอังกฤษ ไม่มีสรรพนามไทยให้เจออยู่แล้ว)
-    pronounHits: checked ? [...findPronounHits(text, entries, seriesRepo.getSeries(chapter.seriesId)?.pronounRule), ...findMixedHits(text, entries)].sort((a, b) => a.index - b.index) : [],
+    pronounHits,
+    issues: findIssues(text, { skip: progress?.untranslated, entries, pronounHits }), // จุดที่ต้องตรวจ + ตำแหน่ง
     manualProgress: progress,
     flags: flagRepo.listForChapter(chapter.id),
   };

@@ -1,0 +1,76 @@
+// จุดที่ต้องตรวจ: รายการที่กดแล้วพาไปจุดนั้น + ระบายสีคำในย่อหน้า + ป้ายข้างย่อหน้า (โต๊ะนักแปล / ห้องอ่านโหมดนักแปล)
+import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react'
+import { splitMarks, stepPlace } from '../lib/issues'
+import { IconButton } from './ui'
+
+const SERIOUS = new Set(['typo', 'avoid', 'leftover'])
+const MARK = {
+  serious: 'bg-danger-soft decoration-danger',
+  soft: 'bg-accent-soft decoration-accent',
+}
+
+// สี + เส้นใต้หยัก (ไม่ใช้สีอย่างเดียว) · จุดที่กำลังดูมีกรอบ
+export function MarkedText({ text, marks }) {
+  if (!marks.length) return text
+  return splitMarks(text, marks).map((part, i) =>
+    part.mark ? (
+      <mark
+        key={i}
+        title={part.mark.label}
+        data-active={part.mark.active || undefined}
+        className={`rounded-sm text-inherit underline decoration-wavy decoration-2 underline-offset-4 ${SERIOUS.has(part.mark.kind) ? MARK.serious : MARK.soft} ${part.mark.active ? 'outline-2 outline-offset-2 outline-text' : ''}`}
+      >
+        {part.text}
+      </mark>
+    ) : (
+      <span key={i}>{part.text}</span>
+    )
+  )
+}
+
+export function IssueBadges({ issues }) {
+  if (!issues.length) return null
+  return (
+    <span className="mt-1 flex flex-wrap gap-1 font-ui text-xs font-normal" style={{ lineHeight: 1.4 }}>
+      {issues.map((issue) => (
+        <span key={issue.key} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-text ${SERIOUS.has(issue.kind) ? 'bg-danger-soft' : 'bg-accent-soft'}`}>
+          <AlertTriangle size={12} className="shrink-0" aria-hidden="true" /> {issue.title}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+// current = { key, at } จุดที่กำลังดู · onGo(issue, at) = ไปจุดที่ at ของเรื่องนั้น
+export function IssueList({ issues, current, onGo }) {
+  return (
+    <ul className="space-y-1">
+      {issues.map((issue) => {
+        const here = current?.key === issue.key
+        const at = here ? Math.min(current.at, issue.places.length - 1) : 0
+        const place = issue.places[at]
+        const many = issue.places.length > 1
+        return (
+          <li key={issue.key} className={`flex items-start gap-1 rounded-md ${here ? 'bg-surface-2' : ''}`}>
+            <button type="button" onClick={() => onGo(issue, at)} aria-current={here || undefined} className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-start gap-1 rounded-md p-1 text-left hover:bg-surface-2">
+              <AlertTriangle size={16} className={`mt-0.5 shrink-0 ${SERIOUS.has(issue.kind) ? 'text-danger' : ''}`} aria-hidden="true" />
+              <span className="min-w-0 break-words">
+                <span className="font-medium">ย่อหน้า {place.index}:</span> {issue.title}
+                {issue.kind === 'typo' && ` “${place.text}”`}
+                {many && <span className="text-text-muted"> ({here ? `${at + 1}/` : ''}{issue.places.length} จุด)</span>}
+                {issue.hint && <span className="block text-xs text-text-muted">{issue.hint}</span>}
+                {issue.count > issue.places.length && <span className="block text-xs text-text-muted">แสดง {issue.places.length} จากทั้งหมด {issue.count} จุด</span>}
+              </span>
+            </button>
+            {many && here && (
+              <span className="flex shrink-0">
+                <IconButton label="จุดก่อนหน้า" icon={ChevronLeft} onClick={() => onGo(issue, stepPlace(issue, at, -1))} />
+                <IconButton label="จุดถัดไป" icon={ChevronRight} onClick={() => onGo(issue, stepPlace(issue, at, 1))} />
+              </span>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
