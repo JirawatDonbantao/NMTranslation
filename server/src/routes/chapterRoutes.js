@@ -5,6 +5,7 @@ const seriesRepo = require('../db/glossaryRepo');
 const { translateChapter, toErrorResponse } = require('../services/translationService');
 const { isThaiText, splitItems } = require('../utils/chapters');
 const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
+const { toBookChapter } = require('../utils/book');
 const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { findAvoidHits } = require('../services/glossary');
@@ -361,31 +362,23 @@ router.post('/series/:id/replace', (req, res) => {
 });
 
 // ---------- ส่งออกรวมเล่ม ----------
-// ?format=txt|md · ส่งเฉพาะตอนที่แปลแล้ว (ฉบับแก้ถ้ามี) เรียงตามลำดับตอน · บรรทัดแรกของแต่ละตอน = ชื่อตอน
-router.get('/series/:id/export', (req, res) => {
+// เนื้อหาสำหรับดาวน์โหลด (เฟส 4.2) หน้าเว็บเอาไปทำ PDF/Word/TXT · เฉพาะตอนที่แปลแล้ว ฉบับแก้ก่อนฉบับ AI เรียงตามลำดับตอน
+// ?from=<id>&to=<id> = ช่วงตอน (ตอนเดียวใส่ id เดียวกัน) ไม่ใส่ = ทั้งเรื่อง
+router.get('/series/:id/book', (req, res) => {
   const id = toId(req.params.id);
   const series = id ? seriesRepo.getSeries(id) : null;
   if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  const format = req.query.format === 'md' ? 'md' : 'txt';
-  const chapters = chapterRepo.listTexts(id).filter((c) => c.text?.trim());
-  if (!chapters.length) return res.status(409).json({ error: 'เรื่องนี้ยังไม่มีตอนที่แปลแล้ว' });
-
-  const body = chapters.map((chapter) => {
-    const lines = splitParagraphs(chapter.text).map((p) => p.text.trim());
-    if (format === 'md') {
-      const [title, ...rest] = lines;
-      return [`## ${title}`, ...rest.map((line) => line.replace(/^([#>*+-]|\d+\.)/, '\\$1'))].join('\n\n');
-    }
-    return lines.join('\n\n');
-  });
-  const text =
-    format === 'md'
-      ? `# ${series.name}\n\n${body.join('\n\n---\n\n')}\n`
-      : `${series.name}\n\n\n${body.join('\n\n\n* * *\n\n\n')}\n`;
-  const filename = `${series.name} (${chapters.length} ตอน).${format}`;
-  res.set('Content-Type', `${format === 'md' ? 'text/markdown' : 'text/plain'}; charset=utf-8`);
-  res.set('Content-Disposition', `attachment; filename="export.${format}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
-  return res.send(text);
+  let rows = chapterRepo.listBook(id);
+  if (req.query.from !== undefined || req.query.to !== undefined) {
+    const from = rows.findIndex((c) => c.id === toId(req.query.from));
+    const to = rows.findIndex((c) => c.id === toId(req.query.to));
+    if (from < 0 || to < 0) return res.status(404).json({ error: 'ไม่พบตอนนี้ในเรื่อง' });
+    if (from > to) return res.status(400).json({ error: 'ช่วงตอนไม่ถูกต้อง' });
+    rows = rows.slice(from, to + 1);
+  }
+  const chapters = rows.filter((c) => c.hasTranslation && c.text?.trim()).map(toBookChapter);
+  if (!chapters.length) return res.status(409).json({ error: 'ยังไม่มีตอนที่แปลแล้ว' });
+  return res.json({ series: { name: series.name }, chapters });
 });
 
 router.put('/chapters/:id', (req, res) => {

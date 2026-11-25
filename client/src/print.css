@@ -1,0 +1,57 @@
+/* เล่ม PDF (เฟส 4.2c) ดู lib/printBook.js */
+#nmt-print {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 20mm 18mm;
+    @bottom-center {
+      content: counter(page);
+      font-size: 10pt;
+    }
+  }
+  html.nmt-printing,
+  html.nmt-printing body {
+    background: #fff !important;
+  }
+  html.nmt-printing body > *:not(#nmt-print) {
+    display: none !important;
+  }
+  html.nmt-printing #nmt-print {
+    display: block;
+    color: #000;
+    font-family: "Sarabun", "Noto Sans Thai", sans-serif;
+    font-size: 12pt;
+    line-height: 1.75;
+  }
+  #nmt-print p {
+    margin: 0 0 0.8em;
+    overflow-wrap: anywhere;
+    orphans: 2;
+    widows: 2;
+  }
+  #nmt-print h1 {
+    margin: 0 0 1em;
+    font-size: 17pt;
+    font-weight: 600;
+    line-height: 1.5;
+    break-after: avoid;
+  }
+  #nmt-print section + section,
+  #nmt-print header + section {
+    break-before: page;
+  }
+  #nmt-print .nmt-print-system {
+    text-align: center;
+  }
+  #nmt-print .nmt-print-cover {
+    padding-top: 35vh;
+    text-align: center;
+  }
+  #nmt-print .nmt-print-title {
+    font-size: 26pt;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+}

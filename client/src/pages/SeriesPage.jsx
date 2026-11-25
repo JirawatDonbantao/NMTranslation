@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, Check, Download, Loader2, PanelsTopLeft, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
-import { API_BASE, apiRequest } from '../api'
+import { apiRequest } from '../api'
+import DownloadSheet from '../components/DownloadSheet'
 import { useConfirm } from '../lib/useConfirm'
 import QueuePanel from '../components/QueuePanel'
 import SeriesForm from '../components/SeriesForm'
@@ -25,6 +26,7 @@ function SeriesPage({ seriesId, mode, route }) {
   const [chapters, setChapters] = useState(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useSeriesDraft(seriesId) // ฟอร์มแก้เรื่องที่ยังไม่บันทึก หรือ null (ออกไปหน้าอื่นแล้วกลับมายังอยู่)
+  const [downloading, setDownloading] = useState(false)
   const [synopsisOpen, setSynopsisOpen] = useState(false)
   // โมเดลสำหรับการแปลทีละตอนจากหน้านี้ ('' = ตามที่ตั้งไว้ในเรื่อง) · เฟส 3 ก้อน D
   const [modelChoice, setModelChoice] = useState('')
@@ -315,12 +317,18 @@ function SeriesPage({ seriesId, mode, route }) {
           เพิ่มตอน
         </Button>
       )}
+      {ready.length > 0 && (
+        <Button size="lg" icon={Download} className="flex-1 sm:flex-none" onClick={() => setDownloading(true)}>
+          ดาวน์โหลด
+        </Button>
+      )}
     </>
   )
 
   return (
     <div className="space-y-4">
       {dialog}
+      {downloading && <DownloadSheet seriesId={seriesId} onClose={() => setDownloading(false)} />}
       <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
         <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
       </a>
@@ -467,21 +475,6 @@ function SeriesPage({ seriesId, mode, route }) {
               {editing && <span className="text-sm text-text-muted">มีการแก้ที่ยังไม่บันทึก</span>}
             </div>
           </section>
-          {ready.length > 0 && (
-            <section className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-4">
-              <h2 className="min-w-0 flex-1 font-semibold">ส่งออกรวมเล่ม {ready.length} ตอน</h2>
-              {['txt', 'md'].map((format) => (
-                <a
-                  key={format}
-                  href={`${API_BASE}/series/${seriesId}/export?format=${format}`}
-                  download
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md border border-control px-4 font-medium hover:bg-surface-2"
-                >
-                  <Download size={16} aria-hidden="true" /> .{format}
-                </a>
-              ))}
-            </section>
-          )}
           <section className="flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 p-4">
             <p className="min-w-0 flex-1 text-sm">ลบเรื่องนี้ ตอน คำแปล และศัพท์ทั้งหมดหายถาวร</p>
             <Button variant="danger" icon={Trash2} onClick={deleteSeries}>

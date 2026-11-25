@@ -125,6 +125,17 @@ function listTexts(seriesId) {
     .map((row) => ({ ...row, hasEdit: Boolean(row.hasEdit) }));
 }
 
+// ดาวน์โหลด (เฟส 4.2): ข้อความที่แสดง + ชื่อตอน · เงื่อนไข hasTranslation ต้องตรงกับ LIST_COLUMNS
+function listBook(seriesId) {
+  return db
+    .prepare(
+      `SELECT id, title, title_th AS titleTh, title_custom AS titleCustom, COALESCE(edited_translation, ai_translation) AS text,
+         (ai_translation IS NOT NULL OR (manual = 1 AND edited_translation IS NOT NULL)) AS hasTranslation
+       FROM chapters WHERE series_id = ? ORDER BY position, id`
+    )
+    .all(seriesId);
+}
+
 // สรุปตอน + ชื่อตอนที่ผู้ใช้ตั้งเอง (ค้น-แทนที่ชื่อ: สองที่นี้ไม่อยู่ในคำแปล)
 function listExtras(seriesId) {
   return db
@@ -593,6 +604,7 @@ module.exports = {
   getChapter,
   getChapterRow,
   listTexts,
+  listBook,
   listSources,
   listTranslatedSources,
   listTranslatedIds,

@@ -1,13 +1,14 @@
 // 05 โต๊ะนักแปล (คอม): ซ้าย = รายการตอน · กลาง = ต้นฉบับคู่คำแปลทีละย่อหน้า คลิกแก้ได้ · ขวา = ศัพท์ในตอน + จุดที่ต้องตรวจ + ข้อมูลโมเดล
 // แผงซ้าย/ขวาพับได้ (จำไว้ในเครื่อง) · จอแคบกว่า 1024px: คอลัมน์เดียว เลือกตอนจากเมนู ข้อมูลประกอบอยู่ท้ายหน้า
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BookOpen, ArrowLeft, Check, CheckCircle2, Combine, Keyboard, Loader2, PanelLeft, PanelRight, Pencil, RotateCcw, Sparkles, Square, Undo2 } from 'lucide-react'
+import { AlertTriangle, BookOpen, ArrowLeft, Check, CheckCircle2, Combine, Download, Keyboard, Loader2, PanelLeft, PanelRight, Pencil, RotateCcw, Sparkles, Square, Undo2 } from 'lucide-react'
 import { apiRequest, streamRequest } from '../api'
 import { refreshQuota } from '../lib/quota'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
 import Avatar from '../components/Avatar'
 import TermPicker from '../components/TermPicker'
 import DeskChapters from '../components/DeskChapters'
+import DownloadSheet from '../components/DownloadSheet'
 import Menu from '../components/Menu'
 import ChapterTitleEditor from '../components/ChapterTitleEditor'
 import HighlightedSource from '../components/HighlightedSource'
@@ -41,6 +42,7 @@ function Desk({ seriesId, route }) {
   const [chapters, setChapters] = useState(null)
   const [entries, setEntries] = useState([])
   const [chapter, setChapter] = useState(null)
+  const [downloading, setDownloading] = useState(false)
   const [editingTitle, setEditingTitle] = useState(false) // เปิดฟอร์มแก้ชื่อตอนอยู่ไหม
   const [editing, setEditing] = useState(null) // เลขย่อหน้าที่กำลังแก้
   const [busy, setBusy] = useState(false)
@@ -419,6 +421,7 @@ function Desk({ seriesId, route }) {
                 label="คำสั่งของตอนนี้"
                 items={[
                   { label: 'แก้ชื่อตอน', icon: Pencil, onSelect: () => setEditingTitle(true) },
+                  chapter.hasTranslation && { label: 'ดาวน์โหลด…', icon: Download, onSelect: () => setDownloading(true) },
                   chapter.hasEdit && 'line',
                   chapter.hasEdit && { label: 'ทิ้งที่แก้ทั้งตอน…', icon: RotateCcw, danger: true, disabled: busy, onSelect: revertChapter },
                 ]}
@@ -817,6 +820,7 @@ function Desk({ seriesId, route }) {
         <TermPicker seriesId={seriesId} pairs={pairs} showToast={showToast} onSaved={reloadEntries} onReplaced={() => apiRequest(`/chapters/${chapter.id}`).then(applyChapter)} />
       )}
       {dialog}
+      {downloading && chapter && <DownloadSheet seriesId={seriesId} chapterId={chapter.id} onClose={() => setDownloading(false)} />}
       {toast}
     </div>
   )

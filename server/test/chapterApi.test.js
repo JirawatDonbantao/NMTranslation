@@ -279,25 +279,33 @@ test('ค้น-แทนที่ทุกตอน: dryRun นับ+ตัว
   assert.equal((await call('POST', `/series/${series.id}/replace`, { from: 'คาถา', to: 'คาถาเวท', dryRun: true })).data.total, 0);
 });
 
-test('ส่งออกรวมเล่ม: txt/md เฉพาะตอนที่แปลแล้ว ใช้ฉบับแก้', async () => {
+test('ดาวน์โหลด: เฉพาะตอนที่แปลแล้ว ใช้ฉบับแก้ เลือกช่วงได้ ชื่อที่ตั้งเองมาก่อน', async () => {
   const { data: series } = await call('POST', '/series', { name: 'Export Story' });
-  assert.equal((await call('GET', `/series/${series.id}/export`)).status, 409);
+  const book = (query = '') => call('GET', `/series/${series.id}/book${query}`);
+  assert.equal((await book()).status, 409);
   const { data: saved } = await call('POST', `/series/${series.id}/chapters`, {
     items: [{ text: 'Chapter 1: A\n\nOne.' }, { text: 'Chapter 2: B\n\nTwo.' }],
   });
-  const [first] = saved.added.map((c) => c.id);
+  const [first, second] = saved.added.map((c) => c.id);
   await withFakeGemini('บทที่ 1: เอ\n\n- หนึ่ง', async () => {
     await readNdjson(`/chapters/${first}/translate/stream`);
   });
   await call('PUT', `/chapters/${first}/paragraphs/1`, { text: '- หนึ่ง (แก้)' });
+  const expected = { series: { name: 'Export Story' }, chapters: [{ id: first, heading: 'บทที่ 1: เอ', paragraphs: ['- หนึ่ง (แก้)'] }] };
+  assert.deepEqual((await book()).data, expected);
+  assert.deepEqual((await book(`?from=${first}&to=${first}`)).data, expected);
+  assert.deepEqual((await book(`?from=${first}&to=${second}`)).data, expected);
+  assert.equal((await book(`?from=${second}&to=${second}`)).status, 409);
+  assert.equal((await book(`?from=${second}&to=${first}`)).status, 400);
+  assert.equal((await book('?from=999999&to=1')).status, 404);
+  assert.equal((await book(`?from=${first}`)).status, 404);
+  assert.equal((await call('GET', '/series/999999/book')).status, 404);
 
-  const txt = await fetch(`${base}/series/${series.id}/export?format=txt`);
-  assert.equal(txt.status, 200);
-  assert.match(txt.headers.get('content-disposition'), /attachment/);
-  assert.equal(await txt.text(), 'Export Story\n\n\nบทที่ 1: เอ\n\n- หนึ่ง (แก้)\n');
-
-  const md = await (await fetch(`${base}/series/${series.id}/export?format=md`)).text();
-  assert.equal(md, '# Export Story\n\n## บทที่ 1: เอ\n\n\\- หนึ่ง (แก้)\n');
+  const { toBookChapter } = require('../src/utils/book');
+  const base = { id: 1, title: 'Chapter 1: A', titleTh: 'บทที่ 1: ใหม่', text: 'บทที่ 1: เดิม\n\nก' };
+  assert.deepEqual(toBookChapter({ ...base, titleCustom: 1 }), { id: 1, heading: 'บทที่ 1: ใหม่', paragraphs: ['ก'] });
+  assert.equal(toBookChapter({ ...base, titleCustom: 0 }).heading, 'บทที่ 1: เดิม');
+  assert.deepEqual(toBookChapter({ ...base, titleTh: null, text: 'ก\n\nข' }), { id: 1, heading: 'Chapter 1: A', paragraphs: ['ก', 'ข'] });
 });
 
 test('คำเตือนย่อหน้าหาย: ฉบับแก้ครบ = หายเตือน · ทิ้งฉบับแก้ = กลับมาเตือน', async () => {

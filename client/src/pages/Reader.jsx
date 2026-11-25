@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Flag, Languages, List, Pencil, PanelsTopLeft } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Download, Flag, Languages, List, Pencil, PanelsTopLeft } from 'lucide-react'
 import { API_BASE, apiRequest } from '../api'
+import DownloadSheet from '../components/DownloadSheet'
 import ReaderChapters from '../components/ReaderChapters'
 import TermPicker from '../components/TermPicker'
 import ReaderSettings from '../components/ReaderSettings'
@@ -38,6 +39,7 @@ function Reader({ chapterId, mode }) {
   const [neighbours, setNeighbours] = useState({ prev: null, next: null })
   const [error, setError] = useState('')
   const [settings, setSettings] = useReaderSettings()
+  const [downloading, setDownloading] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [readyChapters, setReadyChapters] = useState([]) // ตอนที่อ่านได้ (รายการตอน)
   const [showChapters, setShowChapters] = useState(false)
@@ -273,6 +275,18 @@ function Reader({ chapterId, mode }) {
           >
             <List size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
+          {chapter.hasTranslation && (
+            <button
+              type="button"
+              aria-label="ดาวน์โหลดงานแปล"
+              title="ดาวน์โหลด"
+              aria-haspopup="dialog"
+              onClick={() => setDownloading(true)}
+              className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-surface-2"
+            >
+              <Download size={20} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             aria-label="ตั้งค่าการอ่าน"
@@ -288,6 +302,7 @@ function Reader({ chapterId, mode }) {
         </div>
       </header>
       {/* อยู่นอก header: transform ของ header ทำให้ fixed ข้างในถูกขังอยู่ในแถบ */}
+      {downloading && <DownloadSheet seriesId={series.id} chapterId={chapter.id} onClose={() => setDownloading(false)} />}
       {showChapters && <ReaderChapters chapters={readyChapters} currentId={chapter.id} onClose={() => setShowChapters(false)} />}
       {showSettings && <ReaderSettings settings={settings} onChange={setSettings} onClose={closeSettings} />}
 
