@@ -5,7 +5,7 @@ export const PRONOUN_PRESET = {
 }
 export const WORLDS = [
   ['modern', 'โลกปัจจุบัน/อนาคต'],
-  ['ancient', 'โลกโบราณ/ฝันร้าย'],
+  ['ancient', 'โลกโบราณ/แฟนตาซี'],
 ]
 export const RULE_MODES = [
   ['auto', 'ให้ AI เลือกเอง', 'AI ดูจากเนื้อเรื่องและสไตล์การเขียน แบบที่ใช้อยู่เดิม'],

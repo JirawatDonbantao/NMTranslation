@@ -9,7 +9,9 @@ const WORLD_NAME = { modern: 'People from the modern/future world', ancient: 'Na
 const EMPTY = { self: '', others: '' };
 
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
-const pair = (value) => ({ self: text(value?.self, 40), others: text(value?.others, 60) });
+// “-” หรือสัญลักษณ์ล้วน = ไม่ใช้ช่องนี้ (กันส่ง “-” ให้ AI เป็นสรรพนาม)
+const words = (value, max) => (/\p{L}/u.test(text(value, max)) ? text(value, max) : '');
+const pair = (value) => ({ self: words(value?.self, 40), others: words(value?.others, 60) });
 
 // ค่าจากหน้าเว็บ/ฐานข้อมูล → กฎที่สะอาด (ผิดรูป = auto) · ค่าที่กรอกเองเก็บไว้แม้สลับไปแบบอื่น กลับมาไม่ต้องกรอกใหม่
 function normalizeRule(input) {

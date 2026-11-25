@@ -188,3 +188,12 @@ test('ตัวกรองผลสำรวจ (จากคำตอบ Gemin
   const caster = who('Caster', [{ id: 1, number: 25, source: 'Caster from the Han Li clan bowed.', thai: 'แคสเตอร์โค้ง' }]);
   assert.equal(check({ group: 'Han Li' }, caster).group, 'Han Li');
 });
+
+test('ช่องที่ใส่ “-” นับเป็นว่าง ไม่ส่งให้ AI · ใส่แค่โลกเดียวได้', () => {
+  const { normalizeRule, rulePrompt } = require('../src/services/pronounRule');
+  const rule = normalizeRule({ mode: 'custom', modern: { self: '-', others: ' – ' }, ancient: { self: 'ข้า', others: 'เจ้า/ท่าน' } });
+  assert.deepEqual(rule.modern, { self: '', others: '' });
+  const prompt = rulePrompt(rule);
+  assert.ok(prompt.includes('calls self: ข้า · calls others: เจ้า/ท่าน'));
+  assert.ok(!prompt.includes('modern/future'));
+});

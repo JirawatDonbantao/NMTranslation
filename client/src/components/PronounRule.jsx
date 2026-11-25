@@ -47,6 +47,7 @@ function PronounRule({ value, onChange }) {
 
       {rule.mode === 'custom' && (
         <div className="space-y-4 rounded-lg bg-surface-2 p-4">
+          <p className="text-sm text-text-muted">เรื่องที่มีโลกเดียว ใส่แค่ชุดเดียว อีกชุดเว้นว่างไว้ได้ เช่น นิยายบ่มเพาะใส่ชุดโบราณ/แฟนตาซี</p>
           {WORLDS.map(([world, label]) => (
             <div key={world} role="group" aria-label={`คนจาก${label}`}>
               <p className="mb-1 text-sm font-medium">คนจาก{label}</p>
