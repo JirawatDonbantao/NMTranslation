@@ -68,6 +68,13 @@ function SeriesPage({ seriesId, mode, route }) {
   })
   const elapsed = useElapsed(runner.running?.startedAt)
   const queue = useQueue(seriesId, { onProgress: load })
+  // ตอนที่กำลังแปลแต่ไม่ได้สั่งจากหน้านี้ (รีเฟรชกลางทาง/อีกเครื่องสั่ง) → ถามสถานะจนจบ ไม่ค้าง “กำลังแปล”
+  const elsewhere = !runner.running && !queue.active && Boolean(chapters?.some((c) => c.status === 'translating'))
+  useEffect(() => {
+    if (!elsewhere) return
+    const timer = setInterval(load, 3000)
+    return () => clearInterval(timer)
+  }, [elsewhere, load])
   const [dismissedRun, setDismissedRun] = useState('')
   const [dialog, confirm] = useConfirm()
 
@@ -409,7 +416,7 @@ function SeriesPage({ seriesId, mode, route }) {
         >
           <Loader2 size={18} className="animate-spin text-info" aria-hidden="true" />
           <span className="min-w-0 flex-1">
-            กำลังแปล {shortLabel(runningChapter)}
+            {running.stopping ? 'กำลังหยุด เก็บส่วนที่แปลแล้ว' : 'กำลังแปล'} {shortLabel(runningChapter)}
             {running.ids.length > 1 && ` (${running.index + 1}/${running.ids.length})`}
             {running.part && ` · บทยาว ส่วนที่ ${running.part.index}/${running.part.total}`} · {elapsed} วิ ·{' '}
             {running.chars.toLocaleString('th-TH')} ตัวอักษร
@@ -423,7 +430,7 @@ function SeriesPage({ seriesId, mode, route }) {
               ปิดหรือออกจากหน้านี้ = หยุดแปล · อยากปิดหน้าได้ ใช้ “แปลที่เหลือทั้งหมด” (แปลต่อบน server)
             </span>
           </span>
-          <Button size="sm" icon={Square} onClick={runner.stop}>
+          <Button size="sm" icon={Square} disabled={running.stopping} onClick={runner.stop}>
             หยุด
           </Button>
         </div>

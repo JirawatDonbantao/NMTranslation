@@ -250,7 +250,7 @@ async function translateText(text, profile = 'novel', options = {}) {
         previous = { id: model.id, label: model.label, reason: 'timeout' };
         continue;
       }
-      usageRepo.recordCall({ model: model.id, ok: false, status: error.status ?? error.code ?? 'error', durationMs: Date.now() - startedAt });
+      usageRepo.recordCall({ model: model.id, ok: false, status: options.signal?.aborted ? 'aborted' : (error.status ?? error.code ?? 'error'), durationMs: Date.now() - startedAt });
       keepPartial(error.partialText, model);
       // กดหยุด: ย่อหน้าที่ครบแล้วยังเก็บไว้แปลต่อได้
       if (options.signal?.aborted || error.name === 'AbortError') throw withPartial(makeError('ยกเลิกการแปลแล้ว', 'ABORTED'));

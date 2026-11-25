@@ -182,7 +182,7 @@ function Desk({ seriesId, route }) {
           : data.error || (data.manual ? 'แปลเสร็จแล้ว' : 'แปลเสร็จแล้ว · ที่พิมพ์ไว้ตรงกับ AI ทั้งหมด จึงใช้ฉบับ AI'))
     )
   }
-  const runner = useTranslateRunner({ onChapterDone: ({ chapter: done }) => done && reloadChapter(done.id) })
+  const runner = useTranslateRunner({ onChapterDone: ({ chapter: done }) => done && reloadChapter(done.id), onStopped: (id) => apiRequest(`/chapters/${id}`).then(applyChapter, () => {}) })
   const elapsed = useElapsed(runner.running?.startedAt)
   const translateRest = async () => {
     if (!(await confirm(mergeQuestion(chapter)))) return

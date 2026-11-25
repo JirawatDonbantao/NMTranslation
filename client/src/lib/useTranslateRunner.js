@@ -2,21 +2,30 @@
 // แปลหลายตอนใช้คิวบน server แทน (lib/useQueue.js)
 // หยุดทันทีเมื่อมี error (กันเผาโควตาตอนโควตาหมด/เน็ตหลุด) · ออกจากหน้า = ยกเลิกตอนที่แปลอยู่
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { translateChapterStream } from '../api'
+import { apiRequest, translateChapterStream } from '../api'
 import { refreshQuota } from './quota'
+import { waitSettled } from './settle'
 
-export function useTranslateRunner({ onChapterDone, onFinished }) {
+// onStopped(chapterId) = หยุด/ล้ม และ server เก็บของค้างเสร็จแล้ว
+export function useTranslateRunner({ onChapterDone, onFinished, onStopped }) {
   const [state, setState] = useState(null) // { ids, index, chapterId, startedAt, chars, restarts, attempt, part }
   const [error, setError] = useState('')
   // error ล่าสุดแบบละเอียด { chapterId, partial, modelUnavailable, options } (ให้หน้าเว็บเสนอปุ่ม "แปลต่อ"/"ใช้อัตโนมัติ")
   const [failure, setFailure] = useState(null)
   const controllerRef = useRef(null)
-  const callbacks = useRef({ onChapterDone, onFinished })
+  const callbacks = useRef({ onChapterDone, onFinished, onStopped })
   useEffect(() => {
-    callbacks.current = { onChapterDone, onFinished }
+    callbacks.current = { onChapterDone, onFinished, onStopped }
   })
 
-  useEffect(() => () => controllerRef.current?.abort(), [])
+  const gone = useRef(false)
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+      controllerRef.current?.abort()
+    }
+  }, [])
 
   // options = { force, resume, skip, model } ส่งต่อให้ server (ดู translateChapterStream)
   const run = useCallback(async (ids, options = {}) => {
@@ -53,6 +62,9 @@ export function useTranslateRunner({ onChapterDone, onFinished }) {
             setError(err.message)
             setFailure({ chapterId, partial: err.partial ?? null, modelUnavailable: err.modelUnavailable ?? null, options })
           }
+          setState((s) => s && { ...s, stopping: true })
+          await waitSettled(async () => (await apiRequest(`/chapters/${chapterId}`)).status, { isCancelled: () => gone.current })
+          if (!gone.current) callbacks.current.onStopped?.(chapterId)
           break
         } finally {
           refreshQuota()
