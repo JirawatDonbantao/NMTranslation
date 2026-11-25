@@ -22,3 +22,14 @@ test('ข้อความว่าง ไม่เตือน', () => {
   assert.deepStrictEqual(findStyleHits(''), []);
   assert.deepStrictEqual(findStyleHits(null), []);
 });
+
+test('พิมพ์ผิดที่เครื่องจับได้: สระลอย เว้นวรรคเกิน คำซ้ำ คำพูดปิดกลับด้าน · ข้อความปกติไม่เตือน', () => {
+  const { findTypoHits } = require('../src/utils/styleCheck');
+  const hints = (t) => findTypoHits(t).map((h) => h.hint);
+  assert.deepEqual(hints('จากนั้น็นึกขึ้นได้'), ['สระหรือวรรณยุกต์ลอย']);
+  assert.deepEqual(hints('สถาบัน  คุณจะได้'), ['เว้นวรรคเกิน']);
+  assert.deepEqual(hints('“ฟังนะ ถ้าถ้านายคิด”'), ['คำซ้ำติดกัน']);
+  assert.deepEqual(hints('“เข้าใจกันไหม?!“'), ['เครื่องหมายคำพูดปิดกลับด้าน']);
+  assert.deepEqual(hints('“น้ำ ก็ ได้” เขาว่า\n\nเช้าๆ ค่ำๆ พื้นที่ที่เขาอยู่ มันก็ดี วันก็ยาว น็อต'), []);
+  assert.deepEqual(hints('“น้ำ ก็ ได้” เขาว่า\n\nเช้าๆ ค่ำๆ ญี่ปุ่น ผู้ใหญ่ เปี๊ยะ ทั้งนั้น กว่ำ'), []);
+});

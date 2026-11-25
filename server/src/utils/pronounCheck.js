@@ -54,6 +54,44 @@ function speaksIn(narration, name) {
   return false;
 }
 
+// คำเรียกปนกันในคำพูดเดียว (ไม่ต้องรู้ว่าใครพูด) · ที่มา: บท 17, 18, 23 ปน นาย/คุณ/แก และ พวกเจ้า/พวกคุณ/พวกเธอ (25 พ.ย.)
+// เธอ/แก/เขา แบบเอกพจน์ไม่นับ เพราะมักเป็นคนที่สามที่ถูกพูดถึง · คำนามที่มี เจ้า/นาย (เจ้าเล่ห์ เจ้านาย) ตัดออกก่อน
+const NOUNS = /เจ้า(?:เล่ห์|นาย|ของ|หน้าที่|ชาย|หญิง|ถิ่น|ภาพ|พ่อ|แม่|ป่า|วัง|สำนัก)|นาย(?:ทหาร|พล|ร้อย|พัน|สิบ|จ้าง|หน้า|ทุน|พราน|อำเภอ)|ผม(?:สี|ยาว|สั้น|ดำ|ขาว|หงอก)|(?:เส้น|เรือน|ทรง)ผม/g;
+const MIXES = [
+  { words: ['พวกเจ้า', 'พวกคุณ', 'พวกนาย', 'พวกแก'], plus: 'พวกเธอ' },
+  { words: ['คุณ', 'นาย'] },
+  { words: ['คุณ', 'เจ้า'] },
+  { words: ['นาย', 'เจ้า'] },
+  { words: ['ผม', 'ฉัน'] },
+  { words: ['ฉัน', 'ข้า'] },
+  { words: ['ผม', 'ข้า'] },
+];
+function findMixedHits(text, entries = []) {
+  if (!text) return [];
+  const names = entries.map((e) => e.target).filter(Boolean).sort((a, b) => b.length - a.length);
+  const hits = [];
+  splitParagraphs(text).forEach(({ text: paragraph }, index) => {
+    const found = new Set();
+    for (const quote of paragraph.match(SPEECH) ?? []) {
+      // คำพูดซ้อนในความคิด = อาจเป็นคำของคนอื่น ไม่นับ
+      const inner = quote.slice(1, -1);
+      if (/[“”‘’]/.test(inner)) continue;
+      let clean = inner;
+      for (const name of names) if (clean.includes(name)) clean = clean.split(name).join(' ');
+      const tokens = new Set(words(clean.replace(/พวก(?:เจ้า|คุณ|นาย|แก|เธอ)/g, ' ').replace(NOUNS, ' ').replace(CHAO_NOUN, ' ')));
+      // ตัวตัดคำแยก "พวก" + "เธอ" เป็นสองคำในบางประโยค
+      const has = (w) => (w.startsWith('พวก') ? clean.includes(w) && !clean.includes(w + 'ร') : tokens.has(w));
+      for (const { words: list, plus } of MIXES) {
+        const used = list.filter(has);
+        if (plus && used.length && has(plus)) used.push(plus);
+        if (used.length > 1) found.add(used.join(' / '));
+      }
+    }
+    for (const word of found) hits.push({ index, name: '', word, count: 1, expected: 'คำเรียกปนกันในคำพูดเดียว คนเดียวกันควรใช้คำเดิม' });
+  });
+  return hits;
+}
+
 // คืน [{ index, name, word, count, expected }] · expected = ข้อความบอกว่าตารางให้ใช้อะไร
 function findPronounHits(text, entries, rule = null) {
   if (!text || !entries?.length) return [];
@@ -96,4 +134,4 @@ function findPronounHits(text, entries, rule = null) {
   return hits;
 }
 
-module.exports = { findPronounHits, FOREIGN };
+module.exports = { findPronounHits, findMixedHits, FOREIGN };

@@ -638,7 +638,7 @@ function Desk({ seriesId, route }) {
           <div className="space-y-5">
             <section>
               <h2 className="mb-2 font-semibold">จุดที่ต้องตรวจ</h2>
-              {chapter.flags?.length || chapter.leftovers?.length || chapter.avoidHits?.length || chapter.styleHits?.length || chapter.pronounHits?.length || chapter.error ? (
+              {chapter.flags?.length || chapter.leftovers?.length || chapter.typoHits?.length || chapter.avoidHits?.length || chapter.styleHits?.length || chapter.pronounHits?.length || chapter.error ? (
                 <ul className="space-y-2">
                   {chapter.error && (
                     <li className="flex gap-1 text-danger">
@@ -676,6 +676,14 @@ function Desk({ seriesId, route }) {
                           <span className="block text-xs text-text-muted">{h.expected}</span>
                         </span>
                       </button>
+                    </li>
+                  ))}
+                  {chapter.typoHits?.map((h) => (
+                    <li key={`typo:${h.hint}`} className="flex gap-1">
+                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
+                      <span>
+                        {h.hint} {h.count} จุด เช่น “{h.word}”
+                      </span>
                     </li>
                   ))}
                   {chapter.styleHits?.map((h) => (
