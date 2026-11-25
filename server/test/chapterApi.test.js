@@ -300,12 +300,16 @@ test('ดาวน์โหลด: เฉพาะตอนที่แปลแ
   assert.equal((await book('?from=999999&to=1')).status, 404);
   assert.equal((await book(`?from=${first}`)).status, 404);
   assert.equal((await call('GET', '/series/999999/book')).status, 404);
+  const pdf = await fetch(`${base}/series/${series.id}/book.pdf?from=${first}&to=${first}&single=1`);
+  assert.deepEqual([pdf.status, pdf.headers.get('content-type'), pdf.headers.get('x-nmt-unknown')], [200, 'application/pdf', '0']);
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+  assert.equal((await fetch(`${base}/series/${series.id}/book.pdf?from=${second}&to=${second}`)).status, 409);
 
   const { toBookChapter } = require('../src/utils/book');
-  const base = { id: 1, title: 'Chapter 1: A', titleTh: 'บทที่ 1: ใหม่', text: 'บทที่ 1: เดิม\n\nก' };
-  assert.deepEqual(toBookChapter({ ...base, titleCustom: 1 }), { id: 1, heading: 'บทที่ 1: ใหม่', paragraphs: ['ก'] });
-  assert.equal(toBookChapter({ ...base, titleCustom: 0 }).heading, 'บทที่ 1: เดิม');
-  assert.deepEqual(toBookChapter({ ...base, titleTh: null, text: 'ก\n\nข' }), { id: 1, heading: 'Chapter 1: A', paragraphs: ['ก', 'ข'] });
+  const sample = { id: 1, title: 'Chapter 1: A', titleTh: 'บทที่ 1: ใหม่', text: 'บทที่ 1: เดิม\n\nก' };
+  assert.deepEqual(toBookChapter({ ...sample, titleCustom: 1 }), { id: 1, heading: 'บทที่ 1: ใหม่', paragraphs: ['ก'] });
+  assert.equal(toBookChapter({ ...sample, titleCustom: 0 }).heading, 'บทที่ 1: เดิม');
+  assert.deepEqual(toBookChapter({ ...sample, titleTh: null, text: 'ก\n\nข' }), { id: 1, heading: 'Chapter 1: A', paragraphs: ['ก', 'ข'] });
 });
 
 test('คำเตือนย่อหน้าหาย: ฉบับแก้ครบ = หายเตือน · ทิ้งฉบับแก้ = กลับมาเตือน', async () => {

@@ -24,7 +24,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.use(sameSite);
-app.use(cors({ origin: (origin, done) => done(null, !origin || originAllowed(origin)) }));
+app.use(cors({ exposedHeaders: ['X-NMT-Unknown'], origin: (origin, done) => done(null, !origin || originAllowed(origin)) }));
 // เพิ่มตอนทีละหลายไฟล์ได้ (ข้อความไทย 1 ตัวอักษร = 3 ไบต์)
 app.use(express.json({ limit: '32mb' }));
 

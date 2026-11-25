@@ -1,4 +1,4 @@
-// ดาวน์โหลดงานแปล (เฟส 4.2): book จาก server ชุดเดียว → TXT / Markdown / Word (PDF ดู printBook.js) · ไม่ใช้ไลบรารี
+// ดาวน์โหลดงานแปล (เฟส 4.2): book จาก server ชุดเดียว → TXT / Markdown / Word (PDF สร้างที่ server: services/bookPdf.js) · ไม่ใช้ไลบรารี
 // book = { series: { name }, chapters: [{ id, heading, paragraphs }] }
 
 // ต้องตรงกับห้องอ่าน: บรรทัดหน้าต่างระบบ [..] 【..】

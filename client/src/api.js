@@ -71,6 +71,13 @@ export const translateChapterStream = (id, { force = false, resume = false, skip
   return streamRequest(`/chapters/${id}/translate/stream${qs ? `?${qs}` : ''}`, {}, onChunk, signal, onEvent)
 }
 
+// ไฟล์จาก server → { blob, headers }
+export async function apiBlob(path) {
+  const response = await send(path)
+  if (!response.ok) throw await readError(response)
+  return { blob: await response.blob(), headers: response.headers }
+}
+
 export async function apiRequest(path, { method = 'GET', body } = {}) {
   const response = await send(path, {
     method,

@@ -6,6 +6,7 @@ const { translateChapter, toErrorResponse } = require('../services/translationSe
 const { isThaiText, splitItems } = require('../utils/chapters');
 const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
 const { toBookChapter } = require('../utils/book');
+const { countUnknown, writeBookPdf } = require('../services/bookPdf');
 const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { findAvoidHits } = require('../services/glossary');
@@ -362,23 +363,51 @@ router.post('/series/:id/replace', (req, res) => {
 });
 
 // ---------- ส่งออกรวมเล่ม ----------
-// เนื้อหาสำหรับดาวน์โหลด (เฟส 4.2) หน้าเว็บเอาไปทำ PDF/Word/TXT · เฉพาะตอนที่แปลแล้ว ฉบับแก้ก่อนฉบับ AI เรียงตามลำดับตอน
+// เนื้อหาสำหรับดาวน์โหลด (เฟส 4.2) หน้าเว็บเอาไปทำ Word/TXT · PDF ทำที่นี่ · เฉพาะตอนที่แปลแล้ว ฉบับแก้ก่อนฉบับ AI เรียงตามลำดับตอน
 // ?from=<id>&to=<id> = ช่วงตอน (ตอนเดียวใส่ id เดียวกัน) ไม่ใส่ = ทั้งเรื่อง
-router.get('/series/:id/book', (req, res) => {
+// คืน book หรือส่งข้อผิดพลาดแล้วคืน null
+function loadBook(req, res) {
+  const fail = (status, error) => {
+    res.status(status).json({ error });
+    return null;
+  };
   const id = toId(req.params.id);
   const series = id ? seriesRepo.getSeries(id) : null;
-  if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!series) return fail(404, 'ไม่พบเรื่องนี้');
   let rows = chapterRepo.listBook(id);
   if (req.query.from !== undefined || req.query.to !== undefined) {
     const from = rows.findIndex((c) => c.id === toId(req.query.from));
     const to = rows.findIndex((c) => c.id === toId(req.query.to));
-    if (from < 0 || to < 0) return res.status(404).json({ error: 'ไม่พบตอนนี้ในเรื่อง' });
-    if (from > to) return res.status(400).json({ error: 'ช่วงตอนไม่ถูกต้อง' });
+    if (from < 0 || to < 0) return fail(404, 'ไม่พบตอนนี้ในเรื่อง');
+    if (from > to) return fail(400, 'ช่วงตอนไม่ถูกต้อง');
     rows = rows.slice(from, to + 1);
   }
   const chapters = rows.filter((c) => c.hasTranslation && c.text?.trim()).map(toBookChapter);
-  if (!chapters.length) return res.status(409).json({ error: 'ยังไม่มีตอนที่แปลแล้ว' });
-  return res.json({ series: { name: series.name }, chapters });
+  if (!chapters.length) return fail(409, 'ยังไม่มีตอนที่แปลแล้ว');
+  return { series: { name: series.name }, chapters };
+}
+
+router.get('/series/:id/book', (req, res) => {
+  const book = loadBook(req, res);
+  if (book) res.json(book);
+});
+
+// X-NMT-Unknown = มีอักขระกี่แบบที่ฟอนต์ไม่มี (ในไฟล์เป็น ?)
+router.get('/series/:id/book.pdf', async (req, res) => {
+  const book = loadBook(req, res);
+  if (!book) return;
+  let closed = false;
+  res.on('close', () => {
+    closed = true;
+  });
+  try {
+    res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store', 'X-NMT-Unknown': String(countUnknown(book)) });
+    await writeBookPdf(book, { single: req.query.single === '1', stream: res, isCancelled: () => closed });
+  } catch (error) {
+    console.error(error);
+    if (res.headersSent) res.destroy();
+    else res.status(500).type('json').json({ error: 'สร้าง PDF ไม่สำเร็จ ลองใหม่หรือใช้ Word แทน' });
+  }
 });
 
 router.put('/chapters/:id', (req, res) => {

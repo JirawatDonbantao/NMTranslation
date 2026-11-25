@@ -1,10 +1,9 @@
 // ดาวน์โหลดงานแปล (เฟส 4.2): ตอนนี้ / ช่วงบท / ทั้งเรื่อง → PDF Word TXT Markdown · chapterId = ตอนที่เปิดอยู่ (ไม่มี = มาจากหน้าเรื่อง)
 import { useEffect, useRef, useState } from 'react'
 import { FileDown, FileText, FileType, Hash } from 'lucide-react'
-import { apiRequest } from '../api'
+import { apiBlob, apiRequest } from '../api'
 import { bookFileName, saveBlob, toDocx, toMarkdown, toTxt } from '../lib/bookFiles'
 import { bookPlan } from '../lib/bookPlan'
-import { printBook } from '../lib/printBook'
 import { shortLabel } from '../lib/chapters'
 import { inputClass } from '../lib/styles'
 import Sheet from './Sheet'
@@ -63,14 +62,17 @@ function DownloadSheet({ seriesId, chapterId = null, onClose }) {
     setMessage('')
     try {
       const query = plan.from ? `?from=${plan.from}&to=${plan.to}` : ''
-      const book = await apiRequest(`/series/${seriesId}/book${query}`)
       const single = scope === 'one'
-      const name = bookFileName(book, single)
       if (format === 'pdf') {
-        if (!alive.current) return // ปิดแผ่นไปแล้ว ไม่เด้งหน้าพิมพ์
-        await printBook(book, single, name)
+        const name = bookFileName({ series: data.series, chapters: plan.included.map((c) => ({ heading: titleOf(c) })) }, single)
+        const { blob, headers } = await apiBlob(`/series/${seriesId}/book.pdf${query}${single ? '&single=1' : ''}`)
+        saveBlob(blob, `${name}.pdf`)
+        const unknown = Number(headers.get('X-NMT-Unknown'))
+        if (alive.current) setMessage(`ส่งไฟล์ ${name}.pdf ให้เบราว์เซอร์แล้ว${unknown ? ` · มีอักขระ ${unknown} แบบที่ฟอนต์ไม่มี ใน PDF เป็น ?` : ''}`)
         return
       }
+      const book = await apiRequest(`/series/${seriesId}/book${query}`)
+      const name = bookFileName(book, single)
       const blob =
         format === 'docx'
           ? await toDocx(book, single)
@@ -156,7 +158,6 @@ function DownloadSheet({ seriesId, chapterId = null, onClose }) {
               </Button>
             ))}
           </div>
-          <p className="text-sm text-text-muted">PDF: หน้าพิมพ์จะเปิดขึ้น ให้เลือกปลายทางเป็น “บันทึกเป็น PDF”</p>
           {message && <Notice type="ok">{message}</Notice>}
         </div>
       )}
