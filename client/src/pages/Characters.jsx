@@ -236,7 +236,7 @@ function Characters({ seriesId, route }) {
           className="grid gap-2 rounded-lg border border-border bg-surface p-4 sm:grid-cols-[1fr_1fr_auto]"
           onSubmit={async (e) => {
             e.preventDefault()
-            const body = { source: adding.source.trim(), target: adding.target.trim(), kind: 'character' }
+            const body = { source: adding.source.trim(), target: adding.target.trim(), kind: 'character', onlyNew: true }
             if (byAlias.has(body.source.toLowerCase())) return setError(`มีตัวละคร “${body.source}” อยู่แล้ว`)
             if (await run(() => apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body }), `เพิ่ม ${body.target} แล้ว`)) setAdding(null)
           }}

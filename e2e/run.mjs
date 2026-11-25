@@ -1,0 +1,312 @@
+// ทดสอบเว็บจริงในเบราว์เซอร์ (build จริง + server จริง + AI ปลอม) · ไม่ลงแพ็กเกจเพิ่ม
+// รัน: cd client && npm run build แล้ว node e2e/run.mjs · เฉพาะบางข้อ: node e2e/run.mjs หยุด
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { openBrowser, wait } from './browser.mjs'
+
+const ROOT = path.join(import.meta.dirname, '..')
+const API_PORT = 5190
+const WEB_PORT = 5191
+const ORIGIN = `http://localhost:${WEB_PORT}`
+const API = `http://127.0.0.1:${API_PORT}/api`
+const started = []
+const start = (args, cwd, env = {}) => {
+  const child = spawn(process.execPath, args, { cwd, env: { ...process.env, ...env }, stdio: 'ignore' })
+  started.push(child)
+  return child
+}
+const api = async (method, url, body) => {
+  const res = await fetch(API + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+  const text = await res.text()
+  return text ? JSON.parse(text) : null
+}
+const ready = async (url) => {
+  for (let i = 0; i < 100; i++) {
+    if (await fetch(url).then((r) => r.ok, () => false)) return
+    await wait(200)
+  }
+  throw new Error(`เปิดไม่ได้: ${url}`)
+}
+let n = 0
+// เรื่องใหม่ count ตอน · done = แปลแล้ว
+async function story(count = 1, { done = false } = {}) {
+  n += 1
+  const series = await api('POST', '/series', { name: `เรื่อง ${n}` })
+  const items = Array.from({ length: count }, (_, i) => ({ text: `Chapter ${i + 1}: Title ${n}\n\nOne ${n}.\n\nTwo.\n\nThree.\n\nFour.` }))
+  const { added } = await api('POST', `/series/${series.id}/chapters`, { items })
+  if (done) {
+    await api('GET', '/__mode/ok')
+    for (const c of added) await fetch(`${API}/chapters/${c.id}/translate/stream`, { method: 'POST' }).then((r) => r.text())
+  }
+  return { series, chapters: added }
+}
+const row = (number) => `[...document.querySelectorAll('li')].find((x) => x.innerText.includes('Chapter ${number}:') || x.innerText.includes('บทที่ ${number}:'))?.innerText ?? ''`
+
+const tests = []
+const test = (name, fn) => tests.push({ name, fn })
+
+test('ทุกหน้าเปิดได้ สองโหมด สองขนาดจอ: ไม่มี error ไม่ล้นจอ', async (b) => {
+  const { series, chapters } = await story(3, { done: true })
+  await api('POST', `/series/${series.id}/glossary`, { source: 'Arin', target: 'อาริน', kind: 'character' })
+  const s = series.id
+  const hashes = ['#/', '#/new', `#/s/${s}`, `#/s/${s}?tab=settings`, `#/s/${s}/add`, `#/s/${s}/glossary`, `#/s/${s}/characters`, `#/s/${s}/characters?view=groups`, `#/s/${s}/characters?q=Arin`, `#/s/${s}/desk`, `#/s/${s}/desk?ch=${chapters[1].id}`, `#/s/${s}/ch/2`, `#/read/${chapters[0].id}`, '#/translate', '#/nowhere']
+  for (const [width, height] of [[1400, 900], [375, 812]]) {
+    await b.size(width, height)
+    for (const mode of ['translator', 'reader']) {
+      await b.mode(mode)
+      for (const hash of hashes) {
+        const [p, f] = [b.problems.length, b.failed.length]
+        await b.go(hash)
+        await wait(500)
+        const where = `${hash} ${mode} ${width}`
+        assert.deepEqual(b.problems.slice(p), [], where)
+        assert.deepEqual(b.failed.slice(f), [], where)
+        const [text, scroll] = await b.run(`[document.body.innerText, document.documentElement.scrollWidth]`)
+        assert.ok(scroll <= width, `ล้นจอ ${where}: ${scroll}`)
+        assert.doesNotMatch(text, /หน้านี้มีปัญหา|เชื่อมต่อ server ไม่ได้/, where)
+        assert.ok(text.trim().length > 20, where)
+      }
+    }
+  }
+})
+
+test('แปลด่วน: มีรายชื่อเรื่อง แปลได้ เก็บเป็นตอน', async (b) => {
+  const { series } = await story()
+  await api('GET', '/__mode/ok')
+  await b.load('#/translate')
+  await b.until(`[...document.querySelectorAll('select option')].some((o) => o.text.startsWith(${JSON.stringify(series.name)}))`)
+  await b.run(`(() => { const s = document.querySelector('select'); s.value = '${series.id}'; s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await b.fill('textarea', 'Chapter 9: Nine\n\nHello there.')
+  await b.click('แปล', 'main')
+  await b.see('คัดลอกคำแปล')
+  assert.deepEqual((await api('GET', `/series/${series.id}/chapters`)).map((c) => c.number), [1, 9])
+})
+
+test('กดหยุด: ไม่ค้าง “กำลังแปล” ขึ้น “แปลค้าง” แล้วแปลต่อได้', async (b) => {
+  const { series, chapters } = await story()
+  await api('GET', '/__mode/slowstop')
+  await b.load(`#/s/${series.id}`)
+  await b.click('คำสั่งของ Chapter 1')
+  await b.click('แปลด้วย AI')
+  await b.see('กำลังแปลด้วย')
+  await wait(500)
+  await b.click('หยุด')
+  await b.see('กำลังหยุด')
+  await b.until(`(${row(1)}).includes('แปลค้าง 3 ย่อหน้า')`)
+  assert.equal((await api('GET', `/chapters/${chapters[0].id}`)).status, 'draft')
+  await api('GET', '/__mode/ok')
+  await b.click('แปลต่อ')
+  await b.until(`(${row(1)}).includes('แปลแล้ว')`)
+})
+
+test('รีเฟรชกลางทาง และสั่งแปลจากอีกเครื่อง: สถานะไม่ค้าง', async (b) => {
+  const { series, chapters } = await story(2)
+  await api('GET', '/__mode/slowstop')
+  await b.load(`#/s/${series.id}`)
+  await b.click('คำสั่งของ Chapter 1')
+  await b.click('แปลด้วย AI')
+  await b.see('กำลังแปลด้วย')
+  await wait(500)
+  await b.cdp('Page.reload')
+  await b.until(`(${row(1)}).includes('แปลค้าง 3 ย่อหน้า')`, 12000)
+  await api('GET', '/__mode/slow')
+  fetch(`${API}/chapters/${chapters[1].id}/translate/stream`, { method: 'POST' }).then((r) => r.text())
+  await wait(300)
+  await b.cdp('Page.reload')
+  await b.until(`(${row(2)}).includes('กำลังแปล')`)
+  await b.until(`(${row(2)}).includes('แปลแล้ว')`, 12000)
+})
+
+test('โต๊ะนักแปล: หยุดแล้วแปลที่เหลือ = แปลต่อ ไม่เริ่มใหม่', async (b) => {
+  const { series, chapters } = await story()
+  await api('POST', `/chapters/${chapters[0].id}/manual`)
+  await api('GET', '/__mode/slowstop')
+  await b.load(`#/s/${series.id}/desk?ch=${chapters[0].id}`)
+  await b.click('แปลที่เหลือด้วย AI')
+  await b.click('แปลที่เหลือ', 'dialog[open]')
+  await b.see('AI กำลังแปลที่เหลือ')
+  await wait(600)
+  await b.click('หยุด')
+  await b.until(`!document.body.innerText.includes('AI กำลังแปลที่เหลือ')`, 10000)
+  await api('GET', '/__mode/ok')
+  const urls = []
+  b.on((m) => m.method === 'Network.requestWillBeSent' && urls.push(m.params.request.url))
+  await b.click('แปลที่เหลือด้วย AI')
+  await b.click('แปลที่เหลือ', 'dialog[open]')
+  await wait(1000)
+  assert.ok(urls.some((u) => u.includes('/translate/stream?resume=1')), urls.filter((u) => u.includes('stream')).join())
+})
+
+test('แปลเอง: Esc = ไม่บันทึก · คลิกที่อื่น = บันทึก', async (b) => {
+  const { series, chapters } = await story()
+  const id = chapters[0].id
+  await api('POST', `/chapters/${id}/manual`)
+  await b.load(`#/s/${series.id}/desk?ch=${id}`)
+  const open = async (i) => {
+    await b.until(`!!document.querySelector('#desk-p-${i} [role=button][title]')`)
+    await b.run(`document.querySelector('#desk-p-${i} [role=button][title]').click()`)
+    await b.until(`!!document.querySelector('#desk-p-${i} textarea')`)
+  }
+  const done = async () => (await api('GET', `/chapters/${id}`)).manualProgress.done
+  await open(1)
+  await b.fill('#desk-p-1 textarea', 'ห้ามบันทึก')
+  await b.run(`document.querySelector('#desk-p-1 textarea').focus()`)
+  await b.key('Escape')
+  await b.until(`!document.querySelector('#desk-p-1 textarea')`)
+  await wait(700)
+  assert.equal(await done(), 0)
+  await open(2)
+  await b.fill('#desk-p-2 textarea', 'บันทึกเลย')
+  await b.run(`document.querySelector('#desk-p-2 textarea').focus()`)
+  await b.run(`document.querySelector('#desk-p-2 textarea').blur()`)
+  await b.see('บันทึกแล้ว')
+  assert.equal(await done(), 1)
+})
+
+test('คำเตือน: กดแล้วไปย่อหน้าและระบายคำ · แก้แล้วหาย', async (b) => {
+  const { series, chapters } = await story(1, { done: true })
+  const id = chapters[0].id
+  await api('PUT', `/chapters/${id}/paragraphs/3`, { text: 'ใส่ทั้้งนมจริง' })
+  await b.load(`#/s/${series.id}/desk?ch=${id}`)
+  await b.click('ย่อหน้า 3: วรรณยุกต์ซ้ำ', '#desk-info')
+  await b.until(`document.querySelector('#desk-p-3 mark[data-active]')?.innerText.includes('ทั้้ง')`)
+  await api('PUT', `/chapters/${id}/paragraphs/3`, { text: 'ใส่ทั้งนมจริง' })
+  await b.cdp('Page.reload')
+  await b.see('ไม่มีจุดค้าง')
+})
+
+test('ดาวน์โหลด: ปิดหน้าต่างระหว่างเตรียม = ยกเลิกคำขอ ไม่มีไฟล์ลงมา', async (b) => {
+  const { series } = await story(2, { done: true })
+  const events = []
+  b.on((m) => {
+    if (m.method === 'Fetch.requestPaused') events.push('paused')
+    if (m.method === 'Network.loadingFailed' && m.params.canceled) events.push('canceled')
+    if (m.method === 'Page.downloadWillBegin') events.push('download')
+  })
+  await b.load(`#/s/${series.id}`)
+  await b.cdp('Fetch.enable', { patterns: [{ urlPattern: '*book.pdf*' }] })
+  try {
+    await b.click('ดาวน์โหลด')
+    await b.see('เอาตอนไหน')
+    await b.click('PDF', 'dialog[open]')
+    for (let i = 0; i < 40 && !events.includes('paused'); i++) await wait(100)
+    assert.ok(events.includes('paused'), 'ไม่ได้เรียก book.pdf')
+    await b.click('ปิด', 'dialog[open]')
+    await wait(1200)
+    assert.deepEqual(events, ['paused', 'canceled'])
+  } finally {
+    await b.cdp('Fetch.disable')
+  }
+})
+
+test('เพิ่มตอน: ระหว่างอ่านไฟล์ใหม่ เอาไฟล์เดิมออกไม่ได้ (ไม่กลับมาเอง) อ่านเสร็จแล้วเอาออกได้', async (b) => {
+  const { series } = await story()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nmt-files-'))
+  const file = (name) => {
+    fs.writeFileSync(path.join(dir, name), `Chapter ${name.match(/\d+/)[0]}: X\n\nText of ${name}.`)
+    return path.join(dir, name)
+  }
+  const choose = async (name) => {
+    const { root } = await b.cdp('DOM.getDocument')
+    const { nodeId } = await b.cdp('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' })
+    await b.cdp('DOM.setFileInputFiles', { nodeId, files: [file(name)] })
+  }
+  try {
+    await b.load(`#/s/${series.id}/add`)
+    await b.until(`!!document.querySelector('input[type=file]')`)
+    await choose('chapter 21.txt')
+    await b.see('chapter 21.txt')
+    await b.run(`(() => { const read = Blob.prototype.arrayBuffer; File.prototype.arrayBuffer = function () { return new Promise((r) => setTimeout(r, 1200)).then(() => read.call(this)) } })()`)
+    await choose('chapter 22.txt')
+    await b.see('กำลังอ่านไฟล์')
+    assert.equal(await b.run(`document.querySelector('[aria-label="เอา chapter 21.txt ออก"]').disabled`), true)
+    await b.see('chapter 22.txt')
+    await b.click('เอา chapter 21.txt ออก')
+    await b.until(`!document.querySelector('[aria-label="เอา chapter 21.txt ออก"]')`)
+    assert.ok(await b.has('chapter 22.txt'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('เพิ่มตัวละครชื่อซ้ำกับศัพท์เดิม: ไม่ทับคำแปลเดิมเงียบๆ', async (b) => {
+  const { series } = await story()
+  await api('POST', `/series/${series.id}/glossary`, { source: 'Echo', target: 'เสียงสะท้อน', kind: 'term', note: 'ห้ามหาย' })
+  await b.load(`#/s/${series.id}/characters`)
+  await b.click('เพิ่มตัวละคร')
+  await b.fill('input[aria-label="ชื่อในต้นฉบับ"]', 'Echo')
+  await b.fill('input[aria-label="ชื่อไทย"]', 'เอคโค')
+  await b.run(`document.querySelector('input[aria-label="ชื่อไทย"]').form.requestSubmit()`)
+  await b.see('อยู่แล้ว')
+  const [entry] = await api('GET', `/series/${series.id}/glossary`)
+  assert.deepEqual([entry.target, entry.kind, entry.note], ['เสียงสะท้อน', 'term', 'ห้ามหาย'])
+})
+
+test('โต๊ะนักแปล: ศัพท์รูปพหูพจน์อยู่ในรายการ · โหลดตอน/บันทึกสรุปไม่ได้ต้องเห็น error', async (b) => {
+  const { series, chapters } = await story(2, { done: true })
+  await api('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 7: M\n\nHer Memories faded.' }] })
+  const id = (await api('GET', `/series/${series.id}/chapters`)).at(-1).id
+  await fetch(`${API}/chapters/${id}/translate/stream`, { method: 'POST' }).then((r) => r.text())
+  await api('POST', `/series/${series.id}/glossary`, { source: 'Memory', target: 'ความทรงจำ', kind: 'term' })
+  await b.load(`#/s/${series.id}/desk?ch=${id}`)
+  await b.see('ศัพท์ในตอนนี้ (1)')
+  assert.equal(await b.run(`document.querySelector('[data-pick=source] mark')?.innerText`), 'Memories')
+  await b.click('แก้สรุปตอน')
+  await b.fill('#desk-info textarea', 'สรุปใหม่')
+  await b.cdp('Network.setBlockedURLs', { urls: [`*/chapters/${id}`, `*/chapters/${chapters[0].id}`] })
+  try {
+    await b.click('บันทึก', '#desk-info')
+    await b.see('เชื่อมต่อ server ไม่ได้')
+    await b.load(`#/s/${series.id}/desk?ch=${chapters[0].id}`)
+    await b.see('เชื่อมต่อ server ไม่ได้')
+  } finally {
+    await b.cdp('Network.setBlockedURLs', { urls: [] })
+  }
+})
+
+test('ข้อมูลตัวละคร: แก้ช่องหนึ่ง ข้อเสนอจาก AI ไม่หาย', async (b) => {
+  const { series } = await story()
+  const entry = await api('POST', `/series/${series.id}/glossary`, { source: 'Arin', target: 'อาริน', kind: 'character' })
+  await api('PUT', `/glossary/${entry.id}`, { profile: { suggested: { self: 'ข้า' } } })
+  await b.load(`#/s/${series.id}/characters?q=Arin`)
+  await b.click('แก้ข้อมูล')
+  await b.fill('input[placeholder="เช่น นาย/แก"]', 'เจ้า')
+  await b.click('บันทึกข้อมูล')
+  await b.see('บันทึกแล้ว')
+  const [saved] = await api('GET', `/series/${series.id}/glossary`)
+  assert.deepEqual([saved.profile.others, saved.profile.suggested], ['เจ้า', { self: 'ข้า' }])
+})
+
+let bad = 0
+let b
+try {
+  start([path.join(ROOT, 'e2e/server.js')], ROOT, { PORT: String(API_PORT) })
+  start([path.join(ROOT, 'client/node_modules/vite/bin/vite.js'), 'preview', '--port', String(WEB_PORT), '--strictPort'], path.join(ROOT, 'client'), { API_PORT: String(API_PORT) })
+  await ready(`${API}/health`)
+  await ready(ORIGIN)
+  const only = process.argv[2]
+  for (const { name, fn } of tests.filter((t) => !only || t.name.includes(only))) {
+    // เบราว์เซอร์ใหม่ทุกข้อ ไม่ให้ของค้างข้ามข้อ
+    b = await openBrowser(ORIGIN)
+    const at = Date.now()
+    try {
+      await b.size(1400, 900)
+      await b.load()
+      await b.mode('translator')
+      await fn(b)
+      console.log(`✔ ${name} (${Date.now() - at} ms)`)
+    } catch (error) {
+      bad += 1
+      console.log(`✖ ${name}\n  ${String(error.message).slice(0, 900)}${b.problems.length ? `\n  error ในหน้า: ${b.problems.slice(0, 2).join(' | ').slice(0, 300)}` : ''}`)
+    } finally {
+      await b.close()
+    }
+  }
+} finally {
+  started.forEach((p) => p.kill())
+}
+console.log(bad ? `พัง ${bad} ข้อ` : 'ผ่านทุกข้อ')
+process.exit(bad ? 1 : 0)

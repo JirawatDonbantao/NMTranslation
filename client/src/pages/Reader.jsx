@@ -505,7 +505,12 @@ export function ReaderByNumber({ seriesId, number, mode }) {
   return (
     <div className="mx-auto max-w-md py-16 text-center">
       {error ? (
-        <Notice type="error">{error}</Notice>
+        <>
+          <Notice type="error">{error}</Notice>
+          <a href={`#/s/${seriesId}`} className="mt-4 inline-flex min-h-11 items-center text-brand underline">
+            กลับหน้าเรื่อง
+          </a>
+        </>
       ) : (
         <Spinner />
       )}

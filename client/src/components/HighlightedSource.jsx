@@ -1,17 +1,14 @@
 import { useMemo } from 'react'
+import { termPattern } from '../glossaryKinds'
 import { profileSummary } from '../lib/characterProfile'
 
 // เฟส 3.8 C: ขีดเส้นศัพท์ใน Glossary ในข้อความต้นฉบับ · ชี้/แตะแล้วเห็นคำแปล + โน้ต (+ สรรพนามของตัวละคร)
 // กติกาการจับคำตรงกับ termInSource (ฝั่ง server เหมือนกัน): ชื่อตัวละคร/คำที่มีตัวใหญ่ = ตรงตัวพิมพ์ · ทั้งคำ · คำยาวก่อน
-const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
 function findMatches(text, terms) {
   const found = []
   const sorted = [...terms].sort((a, b) => b.source.length - a.source.length)
   for (const term of sorted) {
-    const caseSensitive = term.kind === 'character' || /[A-Z]/.test(term.source)
-    const re = new RegExp(`(?<![A-Za-z])${escape(term.source.trim())}(?![A-Za-z])`, caseSensitive ? 'g' : 'gi')
-    for (const m of text.matchAll(re)) {
+    for (const m of text.matchAll(termPattern(term, 'g'))) {
       const start = m.index
       const end = start + m[0].length
       if (found.some((f) => start < f.end && end > f.start)) continue // ทับคำที่ยาวกว่าที่เจอแล้ว

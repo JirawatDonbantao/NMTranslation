@@ -27,7 +27,7 @@ function GroupsView({ seriesId, people, entries, latest, focus, onOpen, run }) {
       () =>
         known
           ? apiRequest(`/glossary/${known.id}`, { method: 'PUT', body: { kind: 'group' } })
-          : apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { source: name.trim(), target: target.trim(), kind: 'group' } }),
+          : apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { source: name.trim(), target: target.trim(), kind: 'group', onlyNew: true } }),
       'เพิ่มตระกูล/สังกัดแล้ว'
     )
     setBusy(false)

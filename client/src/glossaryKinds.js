@@ -19,9 +19,17 @@ export function glossaryStatus(entry) {
   return { key: 'trial', label: 'รอตรวจ', className: 'bg-accent-soft text-text' }
 }
 
-// ศัพท์นี้อยู่ในต้นฉบับไหม (ตรงกับฝั่ง server: ชื่อตัวละคร/คำที่มีตัวใหญ่ = เทียบตรงตัวพิมพ์ · คำเล็ก = ไม่สนตัวพิมพ์ · ทั้งคำ)
-export function termInSource(entry, sourceText) {
-  const escaped = entry.source.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// ต้องจับคำเดียวกับ server (services/glossary.js sourcePattern): ชื่อตัวละคร/คำที่มีตัวใหญ่ = ตรงตัวพิมพ์ · ทั้งคำ · พหูพจน์ s/es/ies และ 's
+export function termPattern(entry, flags = '') {
+  const word = entry.source.trim()
+  const escaped = escape(word)
+  if (!/^[A-Za-z0-9]/.test(word) || !/[A-Za-z0-9]$/.test(word)) return new RegExp(escaped, flags)
+  const ies = /[^aeiou]y$/i.test(word) ? `|${escape(word.slice(0, -1))}ies` : ''
   const caseSensitive = entry.kind === 'character' || /[A-Z]/.test(entry.source)
-  return new RegExp(`(?<![A-Za-z])${escaped}(?![A-Za-z])`, caseSensitive ? '' : 'i').test(sourceText)
+  return new RegExp(`\\b(?:${escaped}(?:s|es|'s|’s)?${ies})\\b`, caseSensitive ? flags : `${flags}i`)
 }
+
+// ศัพท์นี้อยู่ในต้นฉบับไหม
+export const termInSource = (entry, sourceText) => termPattern(entry).test(sourceText)

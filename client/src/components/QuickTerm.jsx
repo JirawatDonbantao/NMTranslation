@@ -71,7 +71,7 @@ function QuickTerm({ seriesId, pick, sentence, showToast, onClose, onSaved, onRe
     try {
       const target = form.target.trim()
       if (editing) await apiRequest(`/glossary/${editing.id}`, { method: 'PUT', body: form })
-      else await apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { ...form, source: form.source.trim(), target } })
+      else await apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { ...form, source: form.source.trim(), target, onlyNew: true } })
       setDirty(false)
       showToast(editing ? 'บันทึกแล้ว' : `เพิ่ม “${target}” แล้ว บทที่แปลหลังจากนี้จะใช้คำนี้`)
       // บันทึกสำเร็จแล้ว งานต่อจากนี้ล้มก็ไม่ถือว่าบันทึกไม่ได้

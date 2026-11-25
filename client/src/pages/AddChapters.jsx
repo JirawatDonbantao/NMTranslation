@@ -263,6 +263,7 @@ function AddChapters({ seriesId }) {
               <span className="min-w-0 flex-1 text-text-muted">{formatNumber(files.length)} รายการ เอาหน้าที่ไม่ใช่ตอนออกได้</span>
               <Button
                 variant="ghost"
+                disabled={reading}
                 onClick={() => {
                   setFiles([])
                   setNotes([])
@@ -282,8 +283,9 @@ function AddChapters({ seriesId }) {
                   <button
                     type="button"
                     aria-label={`เอา ${f.label} ออก`}
+                    disabled={reading}
                     onClick={() => removeFile(f.id)}
-                    className="inline-flex size-11 cursor-pointer items-center justify-center text-text-muted hover:text-text"
+                    className="inline-flex size-11 cursor-pointer items-center justify-center text-text-muted hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <X size={16} aria-hidden="true" />
                   </button>

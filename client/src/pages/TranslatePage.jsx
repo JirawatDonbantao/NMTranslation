@@ -123,7 +123,7 @@ function TranslatePage() {
       setFromCache(data.fromCache === true)
       setLeftovers(Array.isArray(data.leftovers) ? data.leftovers : [])
       setAvoidHits(Array.isArray(data.avoidHits) ? data.avoidHits : [])
-      setMissingParagraphs(data.paragraphs?.missing > 0 ? data.paragraphs : null)
+      setMissingParagraphs(data.paragraphs?.missing > 0 || data.paragraphs?.extra > 0 ? data.paragraphs : null)
       setGlossaryUsed(data.glossaryUsed ?? 0)
       setGlossaryMissing(Array.isArray(data.glossaryMissing) ? data.glossaryMissing : [])
       setNewTerms(Array.isArray(data.newTerms) ? data.newTerms : [])
@@ -312,7 +312,7 @@ function TranslatePage() {
           {missingParagraphs && (
             <div className="mb-3 rounded-lg border border-danger/60 bg-danger-soft p-3 text-sm text-text">
               <p className="font-medium">
-                ย่อหน้าหาย {missingParagraphs.missing} ย่อหน้า (ต้นฉบับ {missingParagraphs.sourceCount} → คำแปล{' '}
+                {missingParagraphs.missing > 0 ? `ย่อหน้าหาย ${missingParagraphs.missing}` : `ย่อหน้าเกิน ${missingParagraphs.extra}`} ย่อหน้า (ต้นฉบับ {missingParagraphs.sourceCount} → คำแปล{' '}
                 {missingParagraphs.translationCount}) กดแปลอีกครั้งได้ ระบบไม่ได้เก็บฉบับนี้ลงแคช
               </p>
             </div>

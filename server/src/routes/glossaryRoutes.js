@@ -238,6 +238,9 @@ router.post('/series/:id/glossary', (req, res) => {
   if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const { entry, error } = validateEntry(req.body);
   if (error) return res.status(400).json({ error });
+  // onlyNew = เพิ่มจากหน้าเว็บ ห้ามทับคำเดิมเงียบๆ (รายการในหน้าเว็บอาจเก่า)
+  const existing = req.body?.onlyNew ? repo.listEntries(id).find((e) => e.source === entry.source) : null;
+  if (existing) return res.status(409).json({ error: `มี “${existing.source}” ในคลังศัพท์อยู่แล้ว แปลว่า “${existing.target}”` });
   return res.status(201).json(repo.upsertEntry(id, entry));
 });
 

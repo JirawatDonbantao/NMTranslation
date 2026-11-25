@@ -207,7 +207,7 @@ function GlossaryPage({ seriesId, route }) {
 
   const add = (form) =>
     run(async () => {
-      const created = await apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { ...form, source: form.source.trim(), target: form.target.trim() } })
+      const created = await apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { ...form, source: form.source.trim(), target: form.target.trim(), onlyNew: true } })
       drafts.set('new', null)
       showToast(`เพิ่ม “${created.target}” แล้ว`)
       await reload()

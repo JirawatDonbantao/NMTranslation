@@ -277,3 +277,20 @@ test('ดึงลิงก์: หน้าตอนที่มีสคริ
     site.close();
   }
 });
+
+test('เพิ่มศัพท์จากหน้าเว็บ (onlyNew) ไม่ทับคำเดิม · API เดิมยังทับได้', async () => {
+  const { series } = await story('Chapter 1: A\n\nOne.');
+  const add = (body) => call('POST', `/series/${series.id}/glossary`, body);
+  await add({ source: 'Echo', target: 'เสียงสะท้อน', kind: 'term', note: 'n' });
+  assert.equal((await add({ source: 'Echo', target: 'เอคโค', kind: 'character', onlyNew: true })).status, 409);
+  assert.equal((await call('GET', `/series/${series.id}/glossary`)).data[0].target, 'เสียงสะท้อน');
+  assert.equal((await add({ source: 'Echo', target: 'เอคโค' })).status, 201);
+});
+
+test('จับศัพท์ในต้นฉบับ: หน้าเว็บตรงกับ server', async () => {
+  const { termInSource } = await import(pathToFileURL(path.join(__dirname, '../../client/src/glossaryKinds.js')).href);
+  const { isCaseSensitive, sourcePattern } = require('../src/services/glossary');
+  const entries = [['Memory', 'term'], ['Echo', 'term'], ['Rain', 'character'], ['great', 'term'], ['Key', 'item'], ['Café', 'place'], ['夜', 'term'], ["Sunny's", 'character']].map(([source, kind]) => ({ source, kind }));
+  const texts = ['Her Memories', 'Memorys', 'Echoes ran', 'echo', "Rain's cup", 'rain fell', 'Raining', 'Greatest', 'a great day', 'Keys', 'Keies', 'The Café', '夜空', 'Memory.', "Sunny's"];
+  for (const e of entries) for (const text of texts) assert.equal(termInSource(e, text), sourcePattern(e.source, isCaseSensitive(e)).test(text), `${e.source} / ${text}`);
+});

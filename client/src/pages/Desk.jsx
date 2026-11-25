@@ -103,6 +103,7 @@ function Desk({ seriesId, route }) {
         setEditing(null)
         setUndoStack([])
         setSaved(null)
+        setError('')
         setChapter(data)
         if (center.current) center.current.scrollTop = 0
       },
@@ -394,10 +395,17 @@ function Desk({ seriesId, route }) {
           </select>
         </label>
 
+        {error && (
+          <div className="mt-2">
+            <Notice type="error" onClose={() => setError('')}>
+              {error}
+            </Notice>
+          </div>
+        )}
         {requested && !chapterId ? (
           <p className="py-10 text-center text-text-muted">ไม่พบตอนนี้ในเรื่อง (อาจถูกลบไปแล้ว) · เลือกตอนจากรายการ</p>
         ) : !chapter ? (
-          <Spinner />
+          !error && <Spinner />
         ) : (
           <>
             <header className="sticky top-[59px] z-10 -mx-4 mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-bg px-4 py-2 lg:top-0">
