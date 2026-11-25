@@ -1,7 +1,7 @@
 // เฟส 3.8 A / 3.10: ป้าย สรุป และตัวช่วยเรื่องข้อมูลตัวละคร (ใช้ร่วมกันหลายหน้า)
 import { termInSource } from '../glossaryKinds.js'
 
-export const WORLD_LABEL = { modern: 'โลกปัจจุบัน/อนาคต', ancient: 'โลกโบราณ/แฟนตาซี (ในฝันร้าย)' }
+export const WORLD_LABEL = { modern: 'โลกปัจจุบัน/อนาคต', ancient: 'โลกโบราณ/แฟนตาซี' }
 // ชนิดชื่อ (ตรงกับ server/src/services/characterProfile.js)
 export const NAME_TYPE_LABEL = { real: 'ชื่อจริง', nick: 'ชื่อเล่น', true: 'ชื่อจริงจากมนต์', rank: 'ยศ+ชื่อ' }
 export const NAME_TYPES = Object.entries(NAME_TYPE_LABEL)
