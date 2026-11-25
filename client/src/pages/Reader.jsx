@@ -11,6 +11,7 @@ import { Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useRefine } from '../lib/useRefine'
 import { issuesAt, marksFor } from '../lib/issues'
+import { useStyleIssue } from '../lib/useStyleIssue'
 import { useToast } from '../lib/useToast'
 import { navigate, readPath } from '../lib/router'
 import { familyOf, fontOf, loadFont, sizeOf, WEIGHTS } from '../lib/readingFonts'
@@ -53,6 +54,8 @@ function Reader({ chapterId, mode }) {
   const [tool, setTool] = useState(null) // ย่อหน้าที่เลือกกำลังเปิด: null | 'flag' | 'edit'
   const [busy, setBusy] = useState(false)
   const [toast, showToast] = useToast()
+  const refreshChapter = () => apiRequest(`/chapters/${chapter.id}`).then(setChapter)
+  const [styleNode, styleActions] = useStyleIssue(chapter?.seriesId, { showToast, onChanged: refreshChapter })
   const translator = mode === 'translator'
   // เกลาบท (เฟส 3 ก้อน B) เฉพาะโหมดนักแปล
   const refine = useRefine(translator ? chapter?.id : null, setChapter, showToast)
@@ -440,7 +443,7 @@ function Reader({ chapterId, mode }) {
               {issues.length > 0 && (
                 <>
                   <p className="font-semibold">จุดที่ต้องตรวจ · กดเพื่อไปที่คำนั้น</p>
-                  <IssueList issues={issues} current={spot} onGo={goToIssue} />
+                  <IssueList issues={issues} current={spot} onGo={goToIssue} style={styleActions} />
                 </>
               )}
             </div>
@@ -473,8 +476,9 @@ function Reader({ chapterId, mode }) {
         </article>
       )}
       {translator && chapter.hasTranslation && (
-        <TermPicker seriesId={chapter.seriesId} pairs={pairs} showToast={showToast} onReplaced={() => apiRequest(`/chapters/${chapter.id}`).then(setChapter)} />
+        <TermPicker seriesId={chapter.seriesId} pairs={pairs} showToast={showToast} onReplaced={refreshChapter} />
       )}
+      {translator && styleNode}
       {toast}
     </div>
   )

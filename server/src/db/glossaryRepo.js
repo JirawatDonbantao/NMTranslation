@@ -1,5 +1,6 @@
 const db = require('./database');
 const { parseProfile, serializeProfile } = require('../services/characterProfile');
+const { parseRules, serializeRules } = require('../services/styleRules');
 const { parseRule, serializeRule } = require('../services/pronounRule');
 
 // ---------- เรื่อง (series) ----------
@@ -15,13 +16,14 @@ const parseGenres = (raw) => {
 // แถวจาก DB → object ที่ส่งให้หน้าเว็บ
 function toSeries(row) {
   if (!row) return null;
-  const { genresRaw, styleSuggestedRaw, pronounRuleRaw, lastReadChapterId, lastReadPercent, lastReadTitle, lastReadPosition, lastReadAt, ...rest } =
+  const { genresRaw, styleSuggestedRaw, pronounRuleRaw, styleRulesRaw, lastReadChapterId, lastReadPercent, lastReadTitle, lastReadPosition, lastReadAt, ...rest } =
     row;
   return {
     ...rest,
     styleSuggested: Boolean(styleSuggestedRaw),
     genres: parseGenres(genresRaw),
     pronounRule: parseRule(pronounRuleRaw),
+    styleRules: parseRules(styleRulesRaw),
     lastRead: lastReadChapterId
       ? { chapterId: lastReadChapterId, percent: lastReadPercent, title: lastReadTitle, position: lastReadPosition, at: lastReadAt }
       : null,
@@ -31,7 +33,7 @@ function toSeries(row) {
 // ตัวนับต่อเรื่อง: จำนวนศัพท์, ตอนทั้งหมด, แปลแล้ว, แปลแล้วยังไม่อ่าน, ล้ม, ศัพท์ทดลอง
 const SERIES_SELECT = `
   SELECT s.id, s.name, s.style_note AS styleNote, s.synopsis, s.genres AS genresRaw,
-    s.style_suggestion AS styleSuggestion, s.style_suggested AS styleSuggestedRaw, s.model_pref AS modelPref, s.rights, s.pronoun_rule AS pronounRuleRaw,
+    s.style_suggestion AS styleSuggestion, s.style_suggested AS styleSuggestedRaw, s.model_pref AS modelPref, s.rights, s.pronoun_rule AS pronounRuleRaw, s.style_rules AS styleRulesRaw,
     CASE WHEN s.cover IS NULL THEN NULL ELSE s.cover_updated_at END AS coverVersion,
     s.last_read_chapter_id AS lastReadChapterId, s.last_read_percent AS lastReadPercent, s.last_read_at AS lastReadAt,
     COALESCE(lc.title_th, lc.title) AS lastReadTitle, lc.position AS lastReadPosition,
@@ -89,6 +91,12 @@ function acceptStyleSuggestion(id) {
 }
 function dismissStyleSuggestion(id) {
   db.prepare('UPDATE series SET style_suggestion = NULL, style_suggested = 1 WHERE id = ?').run(id);
+  return getSeries(id);
+}
+
+// สำนวนที่เตือน (เฉพาะที่ต่างจากชุดของระบบ)
+function setStyleRules(id, rules) {
+  db.prepare('UPDATE series SET style_rules = ? WHERE id = ?').run(serializeRules(rules), id);
   return getSeries(id);
 }
 
@@ -298,6 +306,7 @@ module.exports = {
   createSeries,
   updateSeries,
   setCover,
+  setStyleRules,
   setStyleSuggestion,
   acceptStyleSuggestion,
   dismissStyleSuggestion,

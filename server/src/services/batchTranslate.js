@@ -11,6 +11,7 @@ const { entriesAt } = require('./characterProfile');
 const { createTermsSplitter } = require('./termExtraction');
 const { collectTerms } = require('./termCollector');
 const { wantedProfiles } = require('./characterProfile');
+const { activeRules } = require('./styleRules');
 const { buildResult, wantsStyleSuggestion, saveStyleSuggestion } = require('./translationService');
 
 const PART_MARKER = (n) => `<<<NMT_PART ${n}>>>`;
@@ -97,7 +98,7 @@ async function translateBatch(chapters, series, signal) {
     // เส้นแบ่งของส่วนถัดไปหลุดเข้ามาในคำแปล (เช่น โมเดลแปลเส้นแบ่ง) = เชื่อไม่ได้
     if (part.includes('NMT_PART')) return { id: chapter.id, ok: false, reason: 'marker' };
     const matched = glossaryEntries.filter((entry) => matchEntries(chapter.sourceText, [entry]).length);
-    const result = buildResult(chapter.sourceText, part, false, matched, [], usedModel, allEntries);
+    const result = buildResult(chapter.sourceText, part, false, matched, [], usedModel, allEntries, activeRules(series.styleRules));
     result.summary = summaries.get(i + 1) ?? '';
     if (result.paragraphs.missing > 0) return { id: chapter.id, ok: false, reason: 'paragraphs', result };
     return { id: chapter.id, ok: true, result };

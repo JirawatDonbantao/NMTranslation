@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download, Plus, Replace, Search, SearchX, SpellCheck } from 'lucide-react'
 import { apiRequest } from '../api'
 import AddTerms from '../components/AddTerms'
+import GlossaryTabs from '../components/GlossaryTabs'
 import Menu from '../components/Menu'
 import PageHead from '../components/PageHead'
 import SeriesNav from '../components/SeriesNav'
@@ -320,6 +321,7 @@ function GlossaryPage({ seriesId, route }) {
         />
       </PageHead>
       <SeriesNav seriesId={seriesId} active="glossary" chapterCount={series.chapterCount} trialCount={series.trialCount} />
+      <GlossaryTabs seriesId={seriesId} view="terms" />
 
       {entries.length === 0 ? (
         <EmptyState

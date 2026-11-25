@@ -133,6 +133,8 @@ if (!seriesColumns.includes('cover_updated_at')) db.exec('ALTER TABLE series ADD
 if (!seriesColumns.includes('style_suggestion')) db.exec('ALTER TABLE series ADD COLUMN style_suggestion TEXT');
 // กฎสรรพนามของเรื่อง (3.11) JSON · '' = AI เลือกเอง
 if (!seriesColumns.includes('pronoun_rule')) db.exec("ALTER TABLE series ADD COLUMN pronoun_rule TEXT NOT NULL DEFAULT ''");
+// สำนวนที่เตือนของเรื่อง (25 พ.ย. 2026) JSON เฉพาะที่ต่างจากชุดของระบบ · '' = ใช้ชุดของระบบ
+if (!seriesColumns.includes('style_rules')) db.exec("ALTER TABLE series ADD COLUMN style_rules TEXT NOT NULL DEFAULT ''");
 if (!seriesColumns.includes('style_suggested')) {
   db.exec('ALTER TABLE series ADD COLUMN style_suggested INTEGER NOT NULL DEFAULT 0');
 }

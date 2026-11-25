@@ -9,6 +9,7 @@ const { createTermsSplitter } = require('./termExtraction');
 const { collectTerms } = require('./termCollector');
 const { wantedProfiles, entriesAt } = require('./characterProfile');
 const { postprocessTranslation } = require('../utils/postprocess');
+const { activeRules } = require('./styleRules');
 const { findStyleHits } = require('../utils/styleCheck');
 const { splitParagraphs } = require('../utils/paragraphs');
 const { parseHeading, formatThaiTitle } = require('../utils/chapterTitle');
@@ -84,7 +85,7 @@ function paragraphCounts(sourceText, translation) {
 }
 
 // allEntries = ศัพท์ทั้งเรื่อง ใช้ตรวจคำต้องห้าม (ไม่ส่ง = ไม่ตรวจ)
-function buildResult(sourceText, translation, fromCache, glossaryEntries, newTerms, model = null, allEntries = []) {
+function buildResult(sourceText, translation, fromCache, glossaryEntries, newTerms, model = null, allEntries = [], styleRules = undefined) {
   const { text, leftovers, questionMarksRestored } = postprocessTranslation(translation, sourceText);
   return {
     translation: text,
@@ -94,7 +95,7 @@ function buildResult(sourceText, translation, fromCache, glossaryEntries, newTer
     glossaryUsed: glossaryEntries.length,
     glossaryMissing: findMissingTerms(text, glossaryEntries),
     avoidHits: findAvoidHits(text, allEntries),
-    styleHits: findStyleHits(text),
+    styleHits: findStyleHits(text, styleRules, allEntries.map((e) => e.target)),
     summary: '', // สรุปตอนนี้ (มีเมื่อแปลใหม่และเลือกเรื่องไว้)
     styleSuggestion: null,
     newTerms,
@@ -213,7 +214,7 @@ async function translateChapter(input, onChunk, signal, onEvent) {
   // แคชที่ย่อหน้าไม่ตรงต้นฉบับ (เก็บไว้ก่อนแก้บัค 25 พ.ย.) = ไม่ใช้
   if (cached !== null && paragraphCounts(text, cached.text).sourceCount === paragraphCounts(text, cached.text).translationCount) {
     console.log('✅ ดึงจาก Cache');
-    return buildResult(text, cached.text, true, firstContext.glossaryEntries, [], modelInfo(cached.model), firstContext.allEntries);
+    return buildResult(text, cached.text, true, firstContext.glossaryEntries, [], modelInfo(cached.model), firstContext.allEntries, activeRules(series?.styleRules));
   }
 
   // ส่งขึ้นจอ + จำว่าท้ายสุดที่ส่งไปมีขึ้นบรรทัดกี่ตัว (ตัวคั่นระหว่างส่วนจะได้ไม่เว้นบรรทัดเกิน)
@@ -334,7 +335,7 @@ async function translateChapter(input, onChunk, signal, onEvent) {
   }
 
   const allEntries = series ? glossaryRepo.listEntries(series.id) : [];
-  const result = buildResult(text, doneText, false, [...glossaryUsed.values()], [], usedModel, allEntries);
+  const result = buildResult(text, doneText, false, [...glossaryUsed.values()], [], usedModel, allEntries, activeRules(series?.styleRules));
   result.skipped = skipped;
   result.parts = parts.length;
   result.resumed = Boolean(resume);

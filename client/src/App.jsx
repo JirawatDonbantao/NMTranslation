@@ -10,6 +10,7 @@ import NewSeries from './pages/NewSeries'
 import AddChapters from './pages/AddChapters'
 import Reader, { ReaderByNumber } from './pages/Reader'
 import GlossaryPage from './pages/GlossaryPage'
+import StylePage from './pages/StylePage'
 import TranslatePage from './pages/TranslatePage'
 import Desk from './pages/Desk'
 import Characters from './pages/Characters'
@@ -57,6 +58,7 @@ function App() {
   else if (route.name === 'series') page = <SeriesPage key={route.id} seriesId={route.id} mode={mode} route={route} />
   else if (route.name === 'newSeries') page = <NewSeries />
   else if (route.name === 'addChapters') page = <AddChapters key={route.id} seriesId={route.id} />
+  else if (route.name === 'glossary' && route.query.get('view') === 'style') page = <StylePage key={route.id} seriesId={route.id} />
   else if (route.name === 'glossary') page = <GlossaryPage key={`${route.id}/${route.query.get('status')}/${route.query.get('q')}`} seriesId={route.id} route={route} />
   else if (route.name === 'characters') page = <Characters key={`${route.id}/${route.query.get('q')}`} seriesId={route.id} route={route} />
   else if (route.name === 'translate') page = <TranslatePage />

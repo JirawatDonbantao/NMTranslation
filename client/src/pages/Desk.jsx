@@ -19,6 +19,7 @@ import { Button, IconButton, Notice, Spinner } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useUnsaved } from '../lib/useUnsaved'
 import { useConfirm } from '../lib/useConfirm'
+import { useStyleIssue } from '../lib/useStyleIssue'
 import { mergeQuestion, unmergeQuestion } from '../lib/merge'
 import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { useRefine } from '../lib/useRefine'
@@ -165,6 +166,9 @@ function Desk({ seriesId, route }) {
       )
     )
   }
+
+  const refreshChapter = () => apiRequest(`/chapters/${chapter.id}`).then(applyChapter)
+  const [styleNode, styleActions] = useStyleIssue(seriesId, { showToast, onChanged: refreshChapter })
 
   // เกลาบท (เฟส 3 ก้อน B)
   const refine = useRefine(chapter?.id ?? null, applyChapter, showToast)
@@ -685,7 +689,7 @@ function Desk({ seriesId, route }) {
                     </li>
                   ))}
                 </ul>
-                <IssueList issues={chapter.issues ?? []} current={spot} onGo={goToIssue} />
+                <IssueList issues={chapter.issues ?? []} current={spot} onGo={goToIssue} style={styleActions} />
                 </>
               ) : (
                 <p className="text-text-muted">ไม่มีจุดค้าง</p>
@@ -799,8 +803,9 @@ function Desk({ seriesId, route }) {
         )}
       </aside>
       {chapter?.hasTranslation && (
-        <TermPicker seriesId={seriesId} pairs={pairs} showToast={showToast} onSaved={reloadEntries} onReplaced={() => apiRequest(`/chapters/${chapter.id}`).then(applyChapter)} />
+        <TermPicker seriesId={seriesId} pairs={pairs} showToast={showToast} onSaved={reloadEntries} onReplaced={refreshChapter} />
       )}
+      {styleNode}
       {dialog}
       {downloading && chapter && <DownloadSheet seriesId={seriesId} chapterId={chapter.id} onClose={() => setDownloading(false)} />}
       {toast}

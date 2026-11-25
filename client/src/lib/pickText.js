@@ -1,5 +1,6 @@
 // ลากเลือกคำเพื่อเพิ่มศัพท์ · ฟังก์ชันล้วน ทดสอบใน server/test/clientLists.test.js
 export const MAX_PICK = 80
+export const MAX_STYLE = 40 // สำนวนยาวสุด (server/src/services/styleRules.js)
 const WORD = /[A-Za-z0-9'’-]/
 
 // อังกฤษ: ขยายให้ครบคำ (ลากขาดครึ่งคำบ่อย) แล้วตัดเครื่องหมายหัวท้าย · ไทย: ตัดเว้นวรรค/เครื่องหมายหัวท้าย

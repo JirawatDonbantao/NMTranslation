@@ -30,6 +30,7 @@ app.use(express.json({ limit: '32mb' }));
 
 app.use('/api', glossaryRoutes);
 app.use('/api', chapterRoutes);
+app.use('/api', require('./src/routes/styleRoutes'));
 
 // แปลด่วนจากหน้า "แปล" ที่เลือกเรื่องไว้ → เก็บเป็นตอนของเรื่องนั้นให้ด้วย (ต้นฉบับซ้ำ = อัปเดตตอนเดิม)
 function saveAsChapter(input, result) {

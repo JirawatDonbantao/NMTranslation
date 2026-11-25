@@ -1,7 +1,7 @@
 // จุดที่ต้องตรวจ: รายการที่กดแล้วพาไปจุดนั้น + ระบายสีคำในย่อหน้า + ป้ายข้างย่อหน้า (โต๊ะนักแปล / ห้องอ่านโหมดนักแปล)
 import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react'
 import { splitMarks, stepPlace } from '../lib/issues'
-import { IconButton } from './ui'
+import { Button, IconButton } from './ui'
 
 const SERIOUS = new Set(['typo', 'avoid', 'leftover'])
 const MARK = {
@@ -42,7 +42,8 @@ export function IssueBadges({ issues }) {
 }
 
 // current = { key, at } จุดที่กำลังดู · onGo(issue, at) = ไปจุดที่ at ของเรื่องนั้น
-export function IssueList({ issues, current, onGo }) {
+// style = { mute, edit, busy } ปุ่มของสำนวน (lib/useStyleIssue)
+export function IssueList({ issues, current, onGo, style }) {
   return (
     <ul className="space-y-1">
       {issues.map((issue) => {
@@ -51,7 +52,7 @@ export function IssueList({ issues, current, onGo }) {
         const place = issue.places[at]
         const many = issue.places.length > 1
         return (
-          <li key={issue.key} className={`flex items-start gap-1 rounded-md ${here ? 'bg-surface-2' : ''}`}>
+          <li key={issue.key} className={`flex flex-wrap items-start gap-1 rounded-md ${here ? 'bg-surface-2' : ''}`}>
             <button type="button" onClick={() => onGo(issue, at)} aria-current={here || undefined} className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-start gap-1 rounded-md p-1 text-left hover:bg-surface-2">
               <AlertTriangle size={16} className={`mt-0.5 shrink-0 ${SERIOUS.has(issue.kind) ? 'text-danger' : ''}`} aria-hidden="true" />
               <span className="min-w-0 break-words">
@@ -66,6 +67,16 @@ export function IssueList({ issues, current, onGo }) {
               <span className="flex shrink-0">
                 <IconButton label="จุดก่อนหน้า" icon={ChevronLeft} onClick={() => onGo(issue, stepPlace(issue, at, -1))} />
                 <IconButton label="จุดถัดไป" icon={ChevronRight} onClick={() => onGo(issue, stepPlace(issue, at, 1))} />
+              </span>
+            )}
+            {style && issue.kind === 'style' && (
+              <span className="flex w-full flex-wrap gap-1 pl-4">
+                <Button size="sm" variant="ghost" disabled={style.busy} onClick={() => style.mute(issue)}>
+                  ไม่ต้องเตือนคำนี้
+                </Button>
+                <Button size="sm" variant="ghost" disabled={style.busy} onClick={() => style.edit(issue)}>
+                  แก้เงื่อนไข
+                </Button>
               </span>
             )}
           </li>

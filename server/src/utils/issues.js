@@ -1,7 +1,7 @@
 // จุดที่ต้องตรวจ + ตำแหน่ง (ย่อหน้า + ช่วงตัวอักษร) ให้หน้าเว็บเลื่อนไปและระบายสีคำได้ · 0 คำขอ ไม่เก็บลงฐานข้อมูล
 // ตัวตรวจเดิมนับทั้งบทอย่างเดียว ผู้ใช้หาไม่เจอ (25 พ.ย. 2026 บท 29 “ทั้้ง”)
 const { splitParagraphs } = require('./paragraphs');
-const { STYLE_RULES, TYPO_RULES } = require('./styleCheck');
+const { STYLE_RULES, TYPO_RULES, findStyleMatches } = require('./styleCheck');
 const { findLeftoverMatches } = require('./postprocess');
 const { parseAvoid } = require('../services/glossary');
 
@@ -38,14 +38,16 @@ function occurrences(text, word) {
 
 // text = คำแปลเต็ม · skip = เลขย่อหน้าที่ยังไม่แปล (แปลเอง) · entries = ศัพท์ ณ บทนี้ · pronounHits = ผลจากตัวตรวจสรรพนาม
 // คืน [{ key, kind, title, hint, count, places: [{ index, start, end, text }] }] · start/end นับในข้อความย่อหน้าที่ตัดช่องว่างหัวท้ายแล้ว
-function findIssues(text, { skip = [], entries = [], pronounHits = [] } = {}) {
+// styleRules = สำนวนที่ใช้ของเรื่อง (ไม่ส่ง = ชุดของระบบ)
+function findIssues(text, { skip = [], entries = [], pronounHits = [], styleRules = STYLE_RULES } = {}) {
   if (!text) return [];
   const skipped = new Set(skip);
   const paragraphs = splitParagraphs(text).map((p, index) => ({ index, text: p.text.trim() })).filter((p) => !skipped.has(p.index));
   const issues = new Map();
+  const targets = entries.map((e) => e.target); // คำแปลที่คลังศัพท์สั่งให้ใช้ ห้ามเตือนเป็นสำนวน
   const add = (kind, id, title, hint, place) => {
     const key = `${kind}:${id}`;
-    if (!issues.has(key)) issues.set(key, { key, kind, title, hint, count: 0, places: [] });
+    if (!issues.has(key)) issues.set(key, { key, kind, title, hint, count: 0, places: [], ...(kind === 'style' ? { word: id } : {}) });
     const issue = issues.get(key);
     issue.count += 1;
     if (issue.places.length < MAX_PLACES) issue.places.push(place);
@@ -65,12 +67,16 @@ function findIssues(text, { skip = [], entries = [], pronounHits = [] } = {}) {
       }
     }
     for (const m of findLeftoverMatches(p.text)) add('leftover', `${m.type}:${m.text}`, `คำหลุด (${m.type}) “${m.text}”`, '', place(m.start, m.end));
-    for (const { word, hint } of STYLE_RULES) {
-      for (const [start, end] of occurrences(p.text, word)) add('style', word, `สำนวนแปล “${word}”`, hint, place(start, end));
+    const avoided = entries.flatMap((e) => parseAvoid(e.avoid).flatMap((w) => occurrences(p.text, w)));
+    for (const rule of styleRules) {
+      for (const [start, end] of findStyleMatches(p.text, rule, targets)) {
+        if (avoided.some(([a, b]) => start < b && end > a)) continue; // เตือนเป็นคำห้ามใช้แล้ว ไม่เตือนซ้ำ
+        add('style', rule.word, `สำนวนแปล “${rule.word}”`, rule.hint, place(start, end));
+      }
     }
   }
   // สำนวน: เตือนเมื่อใช้เกินเกณฑ์ของทั้งบทเท่านั้น
-  for (const { word, max } of STYLE_RULES) if (issues.get(`style:${word}`)?.count <= max) issues.delete(`style:${word}`);
+  for (const { word, max } of styleRules) if (issues.get(`style:${word}`)?.count <= max) issues.delete(`style:${word}`);
 
   const byIndex = new Map(paragraphs.map((p) => [p.index, p]));
   for (const hit of pronounHits) {

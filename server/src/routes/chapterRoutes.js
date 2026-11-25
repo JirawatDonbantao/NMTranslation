@@ -11,6 +11,7 @@ const flagRepo = require('../db/flagRepo');
 const { findLeftovers } = require('../utils/postprocess');
 const { findAvoidHits } = require('../services/glossary');
 const { findStyleHits, findTypoHits } = require('../utils/styleCheck');
+const { activeRules } = require('../services/styleRules');
 const { findIssues } = require('../utils/issues');
 const { entriesAt } = require('../services/characterProfile');
 const { findMixedHits, findPronounHits } = require('../utils/pronounCheck');
@@ -145,8 +146,10 @@ function chapterView(chapter) {
   const progress = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation) : null;
   const checked = progress && text ? translatedOnly(text, progress.untranslated) : text;
   const entries = checked ? entriesAt(seriesRepo.listEntries(chapter.seriesId), chapterRepo.numberAt(chapter.id)) : [];
+  const series = seriesRepo.getSeries(chapter.seriesId);
+  const styleRules = activeRules(series?.styleRules);
   // เลขย่อหน้าคิดจากข้อความเต็ม (ย่อหน้าที่ยังไม่แปลเป็นอังกฤษ ไม่มีสรรพนามไทยให้เจออยู่แล้ว)
-  const pronounHits = checked ? [...findPronounHits(text, entries, seriesRepo.getSeries(chapter.seriesId)?.pronounRule), ...findMixedHits(text, entries)].sort((a, b) => a.index - b.index) : [];
+  const pronounHits = checked ? [...findPronounHits(text, entries, series?.pronounRule), ...findMixedHits(text, entries)].sort((a, b) => a.index - b.index) : [];
   return {
     ...chapter,
     text,
@@ -154,10 +157,10 @@ function chapterView(chapter) {
     editedParagraphs: editedParagraphIndexes(chapter.aiTranslation, chapter.editedTranslation),
     leftovers: checked ? findLeftovers(checked) : [],
     avoidHits: checked ? findAvoidHits(checked, entries) : [],
-    styleHits: findStyleHits(checked),
+    styleHits: findStyleHits(checked, styleRules, entries.map((e) => e.target)),
     typoHits: findTypoHits(checked),
     pronounHits,
-    issues: findIssues(text, { skip: progress?.untranslated, entries, pronounHits }), // จุดที่ต้องตรวจ + ตำแหน่ง
+    issues: findIssues(text, { skip: progress?.untranslated, entries, pronounHits, styleRules }), // จุดที่ต้องตรวจ + ตำแหน่ง
     manualProgress: progress,
     flags: flagRepo.listForChapter(chapter.id),
   };

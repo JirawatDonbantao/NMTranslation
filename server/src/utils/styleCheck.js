@@ -2,21 +2,34 @@
 // ที่มา: ไล่เทียบฉบับ AI กับฉบับเกลาบท 7–10 + ทดลองบท 11–12 (18 พ.ย. 2026) · เตือนอย่างเดียว ไม่แก้ให้เอง
 // max = จำนวนที่ยังถือว่าปกติในหนึ่งบท (เกินจากนี้ = เตือน)
 const STYLE_RULES = [
-  { word: 'ทว่า', max: 2, hint: 'ใช้ "แต่" แทนบ้าง' },
-  { word: 'สามารถ', max: 2, hint: 'ตัดทิ้ง หรือใช้ "ได้"' },
-  { word: 'ซึ่งหมายความว่า', max: 0, hint: 'ใช้ "แปลว่า" / "ก็คือ"' },
-  { word: 'ผู้ซึ่ง', max: 0, hint: 'ใช้ "ที่" หรือเรียบเรียงใหม่' },
-  { word: 'ได้รับการ', max: 0, hint: 'สำนวนแปล เรียบเรียงใหม่' },
-  { word: 'ทำการ', max: 0, hint: 'ตัดทิ้ง ใช้กริยาตรงๆ' },
-  { word: 'ประสบกับ', max: 0, hint: 'ใช้ "เจอ" / "พบ"' },
+  { word: 'ทว่า', max: 2, hint: 'ใช้ "แต่" แทนบ้าง', except: [] },
+  { word: 'สามารถ', max: 2, hint: 'ตัดทิ้ง หรือใช้ "ได้"', except: ['ความสามารถ'] },
+  { word: 'ซึ่งหมายความว่า', max: 0, hint: 'ใช้ "แปลว่า" / "ก็คือ"', except: [] },
+  { word: 'ผู้ซึ่ง', max: 0, hint: 'ใช้ "ที่" หรือเรียบเรียงใหม่', except: [] },
+  { word: 'ได้รับการ', max: 0, hint: 'สำนวนแปล เรียบเรียงใหม่', except: [] },
+  { word: 'ทำการ', max: 0, hint: 'ตัดทิ้ง ใช้กริยาตรงๆ', except: ['ทำการบ้าน', 'ทำการค้า', 'ที่ทำการ'] },
+  { word: 'ประสบกับ', max: 0, hint: 'ใช้ "เจอ" / "พบ"', except: [] },
 ];
 
-// คืน [{ word, count, max, hint }] เฉพาะคำที่เกินเกณฑ์
-function findStyleHits(text) {
+const occurrences = (text, word) => {
+  const list = [];
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) list.push([at, at + word.length]);
+  return list;
+};
+// จุดที่ใช้สำนวนนี้ในข้อความ [[start, end]] · ไม่นับที่อยู่ในคำยกเว้น หรือในคำแปลที่คลังศัพท์สั่งให้ใช้ (targets)
+function findStyleMatches(text, rule, targets = []) {
+  const found = occurrences(text, rule.word);
+  if (!found.length) return found;
+  const safe = [...(rule.except ?? []), ...targets].filter((w) => w?.includes(rule.word)).flatMap((w) => occurrences(text, w));
+  return found.filter(([a, b]) => !safe.some(([c, d]) => a >= c && b <= d));
+}
+
+// คืน [{ word, count, max, hint }] เฉพาะคำที่เกินเกณฑ์ · rules = สำนวนที่ใช้ของเรื่อง
+function findStyleHits(text, rules = STYLE_RULES, targets = []) {
   if (!text) return [];
   const hits = [];
-  for (const rule of STYLE_RULES) {
-    const count = text.split(rule.word).length - 1;
+  for (const rule of rules) {
+    const count = findStyleMatches(text, rule, targets).length;
     if (count > rule.max) hits.push({ word: rule.word, count, max: rule.max, hint: rule.hint });
   }
   return hits;
@@ -43,4 +56,4 @@ function findTypoHits(text) {
   return hits;
 }
 
-module.exports = { STYLE_RULES, TYPO_RULES, findStyleHits, findTypoHits };
+module.exports = { STYLE_RULES, TYPO_RULES, findStyleHits, findStyleMatches, findTypoHits };
