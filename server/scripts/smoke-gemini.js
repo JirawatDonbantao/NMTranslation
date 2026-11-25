@@ -1,4 +1,6 @@
-const { translateText } = require('./src/services/geminiTranslate');
+// ยิง Gemini จริง 1 คำขอ เช็กว่าคีย์ใช้ได้ (เสียโควตา) · รัน: npm run smoke
+require('dotenv').config({ path: require('path').join(__dirname, '../.env'), quiet: true });
+const { translateText } = require('../src/services/geminiTranslate');
 
 async function main() {
   try {

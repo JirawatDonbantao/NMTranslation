@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# ค่าตั้งเฉพาะเครื่อง
+.env

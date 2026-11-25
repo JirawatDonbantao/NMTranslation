@@ -6,19 +6,27 @@ const { validateTranslateRequest, translateChapter, toErrorResponse } = require(
 const { quotaSnapshot } = require('./src/services/quota');
 const chapterRepo = require('./src/db/chapterRepo');
 const { titleOf, hashSource, countWords } = require('./src/utils/chapters');
+const db = require('./src/db/database');
 const { originAllowed, sameSite } = require('./src/middleware/sameSite');
 const { streamNdjson } = require('./src/utils/ndjson');
 
 const app = express();
 
+// เช็กว่า server ตื่นและฐานข้อมูลตอบ (ใช้ตอน deploy) ไม่บอกข้อมูลอื่น จึงไม่ต้องผ่านตัวกันเว็บอื่น
+app.get('/api/health', (req, res) => {
+  try {
+    db.prepare('SELECT 1').get();
+    res.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    res.status(503).json({ ok: false });
+  }
+});
+
 app.use(sameSite);
 app.use(cors({ origin: (origin, done) => done(null, !origin || originAllowed(origin)) }));
 // เพิ่มตอนทีละหลายไฟล์ได้ (ข้อความไทย 1 ตัวอักษร = 3 ไบต์)
 app.use(express.json({ limit: '32mb' }));
-
-app.get('/api/hello', (req, res) => {
-  res.json({ message: 'Server ทำงานแล้ว' });
-});
 
 app.use('/api', glossaryRoutes);
 app.use('/api', chapterRoutes);
