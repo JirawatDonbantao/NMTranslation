@@ -782,7 +782,7 @@ function Desk({ seriesId, route }) {
                   )
                 })}
               </ul>
-              <a href={`#/s/${series.id}/glossary`} className="mt-2 inline-block text-translator underline">
+              <a href={`#/s/${series.id}/glossary`} className="mt-2 inline-flex min-h-11 items-center text-translator underline">
                 เปิดคลังศัพท์
               </a>
               {trials > 0 && (

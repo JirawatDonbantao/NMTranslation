@@ -6,11 +6,13 @@ const { validateTranslateRequest, translateChapter, toErrorResponse } = require(
 const { quotaSnapshot } = require('./src/services/quota');
 const chapterRepo = require('./src/db/chapterRepo');
 const { titleOf, hashSource, countWords } = require('./src/utils/chapters');
+const { originAllowed, sameSite } = require('./src/middleware/sameSite');
 const { streamNdjson } = require('./src/utils/ndjson');
 
 const app = express();
 
-app.use(cors());
+app.use(sameSite);
+app.use(cors({ origin: (origin, done) => done(null, !origin || originAllowed(origin)) }));
 // เพิ่มตอนทีละหลายไฟล์ได้ (ข้อความไทย 1 ตัวอักษร = 3 ไบต์)
 app.use(express.json({ limit: '32mb' }));
 

@@ -23,7 +23,8 @@ function isPrivateAddress(address) {
     return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
   }
   const lower = address.toLowerCase();
-  return lower === '::1' || lower === '::' || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80') || lower.startsWith('::ffff:127.') || lower.startsWith('::ffff:10.') || lower.startsWith('::ffff:192.168.');
+  // ::ffff: = IPv4 แฝงใน IPv6 (เขียนเป็นเลขฐานสิบหกก็ได้ เช่น ::ffff:7f00:1 = 127.0.0.1) เว็บจริงไม่ใช้แบบนี้ → ไม่รับทั้งหมด
+  return lower === '::1' || lower === '::' || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80') || lower.startsWith('::ffff:') || lower.startsWith('64:ff9b:');
 }
 
 async function checkUrl(raw) {
@@ -195,7 +196,7 @@ async function request(url, signal) {
     const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
     try {
       return await fetch(url, {
-        redirect: 'follow',
+        redirect: 'manual',
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
       });
@@ -211,16 +212,37 @@ async function request(url, signal) {
   }
 }
 
+const MAX_REDIRECTS = 5;
+
+// อ่านไม่เกิน MAX_BYTES (เว็บที่ไม่บอกขนาดส่งข้อมูลไม่รู้จบ = หยุดเอง)
+async function readLimited(res) {
+  if (!res.body) return '';
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.length;
+    text += decoder.decode(chunk, { stream: true });
+    if (size >= MAX_BYTES) break;
+  }
+  return text.slice(0, MAX_BYTES);
+}
+
 async function fetchPage(rawUrl, { signal } = {}) {
   const url = await checkUrl(rawUrl);
-  const res = await request(url, signal);
-  // redirect ไปที่อยู่ในวงแลน = ไม่อ่าน
-  if (res.url && res.url !== url.href) await checkUrl(res.url);
+  // ตาม redirect เอง ตรวจที่อยู่ก่อนยิงทุกครั้ง (ไม่ให้เว็บพาไปเรียกเครื่องในวงแลน)
+  let res = await request(url, signal);
+  for (let hop = 0; [301, 302, 303, 307, 308].includes(res.status) && res.headers.get('location'); hop++) {
+    if (hop >= MAX_REDIRECTS) throw makeError('เว็บส่งต่อไปมาหลายครั้งเกินไป', 'HTTP');
+    const target = await checkUrl(new URL(res.headers.get('location'), res.url || url).href);
+    await res.body?.cancel();
+    res = await request(target, signal);
+  }
   const type = res.headers.get('content-type') ?? '';
   if (type && !/text\/html|application\/xhtml|text\/plain/i.test(type)) throw makeError('ลิงก์นี้ไม่ใช่หน้าเว็บ', 'NOT_HTML');
   const length = Number(res.headers.get('content-length') ?? 0);
   if (length > MAX_BYTES) throw makeError('หน้าเว็บใหญ่เกินไป', 'TOO_LARGE');
-  const html = (await res.text()).slice(0, MAX_BYTES);
+  const html = await readLimited(res);
   if (looksBlocked(res.status, html)) throw makeError('เว็บนี้กันบอท/ต้องยืนยันตัวตน ดึงอัตโนมัติไม่ได้ → เปิดหน้าเว็บ กด Ctrl+A, Ctrl+C แล้วใช้แท็บ “วางข้อความ” แทน', 'BLOCKED');
   if (!res.ok) throw makeError(`เว็บตอบกลับว่าเปิดไม่ได้ (HTTP ${res.status})`, 'HTTP');
   const text = /text\/plain/i.test(type) ? cleanWebText(html) : pageToChapterText(html);
