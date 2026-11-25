@@ -52,6 +52,7 @@ function usableSuggestion(raw, translation, current, { source, entries, sourceTe
 // requireTarget = คำแปลของศัพท์ต้องอยู่ในคำแปลจริง (หาศัพท์ตอนแปลเอง: ย่อหน้าที่ยังไม่แปลไม่มีคำไทยให้เทียบ → false)
 // คืน { newTerms: [ศัพท์ที่บันทึก], suggested: จำนวนตัวละครเดิมที่ได้ข้อเสนอ }
 function collectTerms({ series, termsRaw, sourceText, translation, allEntries, requireTarget = true, single = true }) {
+  if (!glossaryRepo.getSeries(series.id)) return { newTerms: [], suggested: 0 }; // เรื่องถูกลบระหว่างรอ AI
   const items = parseTermsJson(termsRaw);
   const chapterNumber = single ? parseHeading(sourceText.split(/\r?\n/).find((l) => l.trim())?.trim() ?? '')?.number ?? null : null;
   const rejectedSources = glossaryRepo.listRejected(series.id);

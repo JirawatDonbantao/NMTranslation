@@ -164,7 +164,7 @@ test('ย่อหน้าหาย → เตือนในตอน + นั
 
   await withFakeGemini('ตอน 1\n\nหนึ่ง\n\nสาม', async (calls) => {
     const { events } = await readNdjson(`/chapters/${id}/translate/stream`);
-    assert.deepEqual(events.at(-1).paragraphs, { sourceCount: 4, translationCount: 3, missing: 1 });
+    assert.deepEqual(events.at(-1).paragraphs, { sourceCount: 4, translationCount: 3, missing: 1, extra: 0 });
     // ไม่ได้เก็บแคช → กดอีกครั้งยิงใหม่
     await readNdjson(`/chapters/${id}/translate/stream`);
     assert.equal(calls.length, 2);
@@ -308,7 +308,7 @@ test('ดาวน์โหลด: เฉพาะตอนที่แปลแ
   const { toBookChapter } = require('../src/utils/book');
   const sample = { id: 1, title: 'Chapter 1: A', titleTh: 'บทที่ 1: ใหม่', text: 'บทที่ 1: เดิม\n\nก' };
   assert.deepEqual(toBookChapter({ ...sample, titleCustom: 1 }), { id: 1, heading: 'บทที่ 1: ใหม่', paragraphs: ['ก'] });
-  assert.equal(toBookChapter({ ...sample, titleCustom: 0 }).heading, 'บทที่ 1: เดิม');
+  assert.equal(toBookChapter({ ...sample, titleTh: null, titleCustom: 0 }).heading, 'บทที่ 1: เดิม');
   assert.deepEqual(toBookChapter({ ...sample, titleTh: null, text: 'ก\n\nข' }), { id: 1, heading: 'Chapter 1: A', paragraphs: ['ก', 'ข'] });
 });
 

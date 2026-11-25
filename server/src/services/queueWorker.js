@@ -92,7 +92,8 @@ async function runOnce(seriesId) {
   const run = runOf(seriesId);
   state.current = { seriesId, chapterIds: picked.map((c) => c.id), startedAt: Date.now(), mode: picked.length > 1 ? 'batch' : 'single' };
   picked.forEach((c) => chapterRepo.setStatus(c.id, 'translating'));
-  state.abort = new AbortController();
+  const controller = new AbortController();
+  state.abort = controller;
 
   try {
     if (picked.length === 1) {
@@ -126,8 +127,12 @@ async function runOnce(seriesId) {
           run.done += 1;
         } else {
           console.log(`↩️ ตอน ${item.id} รวดแล้วไม่ผ่าน (${item.reason}) → แปลเดี่ยวอีกรอบ`);
-          state.singleOnly.add(item.id);
-          chapterRepo.requeue(item.id);
+          // ผู้ใช้ยกเลิกคิวตอนที่คำตอบกำลังมาพอดี → ไม่เอากลับเข้าคิว
+          if (controller.signal.aborted) chapterRepo.markCancelled(item.id);
+          else {
+            state.singleOnly.add(item.id);
+            chapterRepo.requeue(item.id);
+          }
         }
       }
     }
@@ -141,7 +146,7 @@ async function runOnce(seriesId) {
       error.partialSaved = true;
     }
     const response = toErrorResponse(error);
-    if (error.code === 'ABORTED') {
+    if (error.code === 'ABORTED' || controller.signal.aborted) {
       picked.forEach((c) => chapterRepo.markCancelled(c.id));
       return 'continue';
     }
@@ -180,7 +185,8 @@ async function runOnce(seriesId) {
       return 'wait';
     }
     // ล่มชั่วคราว/ขาดการเชื่อมต่อ → รอแล้วลองใหม่ (ติดกันเกินกำหนด = ถือว่าตอนนั้นล้ม)
-    const transient = response.status === 503 || /เชื่อมต่อ/.test(response.error);
+    const transient =
+      response.status === 503 || error.code === 'MODEL_TIMEOUT' || ([500, 502, 503, 504].includes(error.status) && !error.code) || /เชื่อมต่อ/.test(response.error);
     run.transient = (run.transient ?? 0) + 1;
     if (transient && run.transient <= MAX_TRANSIENT) {
       picked.forEach((c) => chapterRepo.requeue(c.id));
@@ -315,4 +321,9 @@ function reset() {
   state.runs.clear();
 }
 
-module.exports = { start, enqueue, cancel, status, whenIdle, reset, estimateRequests, pickBatch, BATCH_SIZE, BATCH_MAX_CHARS };
+// กำลังแปลตอนนี้อยู่ในคิวไหม (ลบตอน/เรื่อง → หยุด)
+function stopChapter(chapterId) {
+  if (state.current?.chapterIds.includes(chapterId)) state.abort?.abort();
+}
+
+module.exports = { stopChapter, start, enqueue, cancel, status, whenIdle, reset, estimateRequests, pickBatch, BATCH_SIZE, BATCH_MAX_CHARS };

@@ -80,7 +80,7 @@ function saveStyleSuggestion(series, style) {
 function paragraphCounts(sourceText, translation) {
   const sourceCount = splitParagraphs(sourceText).length;
   const translationCount = splitParagraphs(translation).length;
-  return { sourceCount, translationCount, missing: Math.max(0, sourceCount - translationCount) };
+  return { sourceCount, translationCount, missing: Math.max(0, sourceCount - translationCount), extra: Math.max(0, translationCount - sourceCount) };
 }
 
 // allEntries = ศัพท์ทั้งเรื่อง ใช้ตรวจคำต้องห้าม (ไม่ส่ง = ไม่ตรวจ)
@@ -210,7 +210,8 @@ async function translateChapter(input, onChunk, signal, onEvent) {
   // input.force = ผู้ใช้กด "แปลใหม่" → ข้ามแคช
   const firstContext = whole ? buildContext(input) : null;
   const cached = whole && !input.force ? getCached(text, profile, [firstContext.contextHash, firstContext.legacyHash]) : null;
-  if (cached !== null) {
+  // แคชที่ย่อหน้าไม่ตรงต้นฉบับ (เก็บไว้ก่อนแก้บัค 25 พ.ย.) = ไม่ใช้
+  if (cached !== null && paragraphCounts(text, cached.text).sourceCount === paragraphCounts(text, cached.text).translationCount) {
     console.log('✅ ดึงจาก Cache');
     return buildResult(text, cached.text, true, firstContext.glossaryEntries, [], modelInfo(cached.model), firstContext.allEntries);
   }
@@ -350,11 +351,11 @@ async function translateChapter(input, onChunk, signal, onEvent) {
 
   // แคชเฉพาะการแปลทั้งบทในคำขอเดียว · ย่อหน้าหาย → ไม่เก็บ (กดแปลอีกครั้งจะได้ยิงใหม่ ไม่ได้ฉบับที่ขาดกลับมา)
   if (!whole) return result;
-  if (result.paragraphs.missing > 0) {
-    console.log(`⚠️ ย่อหน้าหาย ${result.paragraphs.missing} ย่อหน้า (${result.paragraphs.sourceCount} → ${result.paragraphs.translationCount}) ไม่เก็บลงแคช`);
-  } else {
-    saveTranslation(text, profile, firstContext.contextHash, result.translation, usedModel?.id);
+  if (result.paragraphs.missing > 0 || result.paragraphs.extra > 0) {
+    console.log(`⚠️ ย่อหน้าไม่ตรงต้นฉบับ (${result.paragraphs.sourceCount} → ${result.paragraphs.translationCount}) ไม่เก็บลงแคช`);
+    return result;
   }
+  saveTranslation(text, profile, firstContext.contextHash, result.translation, usedModel?.id);
   // พอจดศัพท์ใหม่แล้ว Glossary เปลี่ยน → คีย์แคชของการแปลบทเดิมรอบหน้าจะเปลี่ยนตาม
   // บันทึกคำแปลนี้ไว้ใต้คีย์ใหม่ด้วย (คำแปลนี้ใช้ศัพท์ชุดนั้นอยู่แล้ว) กันการเสียโควตาแปลบทเดิมซ้ำ
   if (result.newTerms.length || profilesSuggested) {
@@ -411,7 +412,7 @@ function baseErrorResponse(error) {
     const minutes = Math.max(1, Math.ceil((error.busyUntil - Date.now()) / 60_000));
     return { status: 503, error: `ทุกโมเดลที่ยังมีโควตากำลังมีคนใช้เยอะ (พักไว้ไม่ให้เปลืองโควตา) ลองใหม่ในอีกราว ${minutes} นาที` };
   }
-  if (error.status === 503) return { status: 503, error: 'Gemini คนใช้เยอะ ให้ลองใหม่ในสักครู่' };
+  if ([500, 502, 503, 504].includes(error.status) && !error.code) return { status: 503, error: 'Gemini คนใช้เยอะ ให้ลองใหม่ในสักครู่' };
   // โควตาหมด: Google บอกเวลาที่ต้องรอใน message เช่น "Please retry in 5h32m16s"
   // โควตาฟรีรายวันรีเซ็ตตอนเที่ยงคืนเวลาแปซิฟิก (ราว 14:00–15:00 เวลาไทย)
   if (error.status === 429) {

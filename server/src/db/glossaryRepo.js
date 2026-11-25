@@ -43,7 +43,7 @@ const SERIES_SELECT = `
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND (c.ai_translation IS NOT NULL OR c.manual = 1) AND c.read_at IS NULL) AS unreadCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.status = 'failed') AS failedCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.queued_at IS NOT NULL) AS queuedCount,
-    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.status = 'done' AND c.error LIKE 'ย่อหน้าหาย%') AS warnCount,
+    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.status = 'done' AND (c.error LIKE 'ย่อหน้าหาย%' OR c.error LIKE 'ย่อหน้าเกิน%')) AS warnCount,
     (SELECT COUNT(*) FROM chapter_flags f JOIN chapters c ON c.id = f.chapter_id
       WHERE c.series_id = s.id AND f.resolved_at IS NULL) AS flagCount
   FROM series s LEFT JOIN chapters lc ON lc.id = s.last_read_chapter_id`;
@@ -239,6 +239,13 @@ const setProfiles = db.transaction((pairs, images) => {
   return pairs.map(([id, profile]) => setProfile(id, profile));
 });
 
+// เปลี่ยนชื่อต้นฉบับ + รายการที่อ้างชื่อเดิม สำเร็จทั้งหมดหรือไม่เปลี่ยนเลย
+const renameEntry = db.transaction((id, fields, pairs) => {
+  updateEntry(id, fields);
+  for (const [otherId, profile] of pairs) setProfile(otherId, profile);
+  return getEntry(id);
+});
+
 // ---------- รูปตัวละคร ----------
 // updated_at ใช้เป็นเลขรุ่นในลิงก์รูป: ต้องไม่ซ้ำของเดิมแม้เปลี่ยนในมิลลิวินาทีเดียวกัน
 const putImage = (entryId, image) => {
@@ -305,6 +312,7 @@ module.exports = {
   confirmEntries,
   listRejected,
   updateEntry,
+  renameEntry,
   setNote,
   setProfile,
   setProfiles,

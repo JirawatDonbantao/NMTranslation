@@ -3,6 +3,8 @@ const { MODELS } = require('../config/models');
 const { isRights } = require('../config/rights');
 const { normalizeProfile, serializeProfile, applySuggestion, normalizeSuggestion, aliasNames, MAX_ALIASES } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
+const activeJobs = require('../services/activeJobs');
+const queueWorker = require('../services/queueWorker');
 const { listCharacters, mergeSuggestions } = require('../services/characterIndex');
 const { termUsage } = require('../services/termUsage');
 const { KINDS, parseImport, normalizeAvoid } = require('../services/glossary');
@@ -13,6 +15,9 @@ const toId = (value) => {
   const id = Number(value);
   return Number.isInteger(id) && id > 0 ? id : null;
 };
+const MAX_FIELD = { source: 200, target: 200, note: 2000 };
+const MAX_STYLE = 10_000;
+const MAX_NAME = 200;
 const cleanText = (value) => (typeof value === 'string' ? value.trim() : '');
 const isUniqueError = (error) => error?.code === 'SQLITE_CONSTRAINT_UNIQUE';
 
@@ -20,7 +25,9 @@ const isUniqueError = (error) => error?.code === 'SQLITE_CONSTRAINT_UNIQUE';
 function validateEntry(body, { partial = false } = {}) {
   const entry = {};
   for (const field of ['source', 'target', 'note']) {
-    if (body?.[field] !== undefined) entry[field] = cleanText(body[field]);
+    if (body?.[field] === undefined) continue;
+    entry[field] = cleanText(body[field]);
+    if (entry[field].length > MAX_FIELD[field]) return { error: `${{ source: 'คำต้นฉบับ', target: 'คำแปล', note: 'โน้ต' }[field]}ยาวเกิน ${MAX_FIELD[field].toLocaleString()} ตัว` };
   }
   if (body?.avoid !== undefined) {
     if (typeof body.avoid !== 'string') return { error: 'คำต้องห้าม (avoid) ต้องเป็นข้อความ' };
@@ -85,6 +92,15 @@ function validateRights(value) {
   return { rights: value };
 }
 
+// ชื่อเรื่อง + สไตล์การเขียน: undefined = ไม่แก้
+function validateTexts(body) {
+  const name = body?.name !== undefined ? cleanText(body.name) : undefined;
+  if (name?.length > MAX_NAME) return { error: `ชื่อเรื่องยาวเกิน ${MAX_NAME} ตัว` };
+  const styleNote = body?.styleNote;
+  if (styleNote !== undefined && (typeof styleNote !== 'string' || styleNote.length > MAX_STYLE)) return { error: `สไตล์การเขียนต้องเป็นข้อความไม่เกิน ${MAX_STYLE.toLocaleString()} ตัว` };
+  return { name, styleNote };
+}
+
 // กฎสรรพนาม: undefined = ไม่แก้ · ต้องเป็น object (ช่องที่ไม่รู้จักถูกทิ้ง)
 function validateRule(value) {
   if (value === undefined) return {};
@@ -102,7 +118,8 @@ router.get('/series/:id', (req, res) => {
 });
 
 router.post('/series', (req, res) => {
-  const name = cleanText(req.body?.name);
+  const { name, styleNote, error: textError } = validateTexts(req.body);
+  if (textError) return res.status(400).json({ error: textError });
   if (!name) return res.status(400).json({ error: 'กรุณาใส่ชื่อเรื่อง' });
   const { genres, error } = validateGenres(req.body?.genres);
   if (error) return res.status(400).json({ error });
@@ -117,7 +134,7 @@ router.post('/series', (req, res) => {
     if (ruleError) return res.status(400).json({ error: ruleError });
     return res
       .status(201)
-      .json(repo.createSeries(name, cleanText(req.body?.styleNote), genres ?? [], synopsis ?? '', modelPref ?? '', rights ?? 'private', pronounRule ?? null));
+      .json(repo.createSeries(name, cleanText(styleNote), genres ?? [], synopsis ?? '', modelPref ?? '', rights ?? 'private', pronounRule ?? null));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
@@ -127,7 +144,8 @@ router.post('/series', (req, res) => {
 router.put('/series/:id', (req, res) => {
   const id = toId(req.params.id);
   if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  const name = req.body?.name !== undefined ? cleanText(req.body.name) : undefined;
+  const { name, styleNote, error: textError } = validateTexts(req.body);
+  if (textError) return res.status(400).json({ error: textError });
   if (name === '') return res.status(400).json({ error: 'ชื่อเรื่องห้ามว่าง' });
   const { genres, error } = validateGenres(req.body?.genres);
   if (error) return res.status(400).json({ error });
@@ -140,7 +158,7 @@ router.put('/series/:id', (req, res) => {
   const { pronounRule, error: ruleError } = validateRule(req.body?.pronounRule);
   if (ruleError) return res.status(400).json({ error: ruleError });
   try {
-    return res.json(repo.updateSeries(id, { name, styleNote: req.body?.styleNote, genres, synopsis, modelPref, rights, pronounRule }));
+    return res.json(repo.updateSeries(id, { name, styleNote, genres, synopsis, modelPref, rights, pronounRule }));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
@@ -172,7 +190,11 @@ router.delete('/series/:id/cover', (req, res) => {
 
 router.delete('/series/:id', (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.deleteSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  // หยุดงาน AI ของเรื่องนี้ก่อน ไม่ให้เสียโควตาต่อ
+  activeJobs.stopSeries(id);
+  queueWorker.cancel(id);
+  repo.deleteSeries(id);
   return res.status(204).end();
 });
 
@@ -248,6 +270,35 @@ function checkAliases(entry, profile) {
   return null;
 }
 
+const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+// เปลี่ยนชื่อต้นฉบับ: ชื่อใหม่ต้องไม่เป็นชื่อเรียกอื่นที่มีเจ้าของอยู่แล้ว (จะกลายเป็นคนละคนชื่อเดียวกัน)
+function checkRename(entry, source) {
+  if (same(entry.source, source)) return null; // แค่เปลี่ยนตัวพิมพ์
+  const owner = repo.listEntries(entry.seriesId).find((e) => aliasNames(e).some((a) => same(a, source)));
+  return owner ? `“${source}” เป็นชื่อเรียกอื่นของ ${owner.target} อยู่แล้ว` : null;
+}
+// รายการอื่นที่อ้างชื่อเดิม (ชื่อเรียกอื่น / สังกัด / ไม่ใช่คนเดียวกัน / ข้อเสนอ) → ชื่อใหม่ · คืน [[id, profile]]
+function renameLinks(entry, source) {
+  const old = entry.source;
+  const swap = (name) => (same(name, old) ? source : name);
+  const pairs = [];
+  for (const other of repo.listEntries(entry.seriesId)) {
+    const p = other.profile;
+    if (!p || other.id === entry.id) continue;
+    const groupFrom = Object.fromEntries(Object.entries(p.groupFrom ?? {}).map(([name, from]) => [swap(name).toLowerCase(), from]));
+    const next = normalizeProfile({
+      ...p,
+      aliases: p.aliases?.map((a) => ({ ...a, name: swap(a.name) })),
+      groups: p.groups?.map(swap),
+      groupFrom,
+      notSame: p.notSame?.map(swap),
+      suggested: p.suggested && { ...p.suggested, sameAs: swap(p.suggested.sameAs), group: swap(p.suggested.group) },
+    });
+    if (JSON.stringify(next) !== JSON.stringify(p)) pairs.push([other.id, next]);
+  }
+  return pairs;
+}
+
 // เจอคำนี้ในบทที่แปลแล้วกี่บท + ประโยคตัวอย่าง (0 คำขอ)
 router.get('/glossary/:entryId/usage', (req, res) => {
   const entry = repo.getEntry(toId(req.params.entryId));
@@ -284,7 +335,14 @@ router.put('/glossary/:entryId', (req, res) => {
   if (error) return res.status(400).json({ error });
   const aliasError = checkAliases(repo.getEntry(entryId), req.body?.profile);
   if (aliasError) return res.status(400).json({ error: aliasError });
+  const before = repo.getEntry(entryId);
+  const renamed = entry.source !== undefined && entry.source !== before.source;
+  if (renamed) {
+    const error = checkRename(before, entry.source);
+    if (error) return res.status(409).json({ error });
+  }
   try {
+    if (renamed) return res.json(repo.renameEntry(entryId, entry, renameLinks(before, entry.source)));
     return res.json(repo.updateEntry(entryId, entry));
   } catch (err) {
     if (isUniqueError(err)) return res.status(409).json({ error: 'มีคำต้นฉบับนี้ในเรื่องนี้แล้ว' });

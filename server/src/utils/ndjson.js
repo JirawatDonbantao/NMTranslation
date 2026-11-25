@@ -5,9 +5,11 @@
 //   {"type":"done", ...ผลลัพธ์เต็ม}  จบ ใช้คำแปลในนี้แทนที่ข้อความที่ทยอยมา
 //   {"type":"error","status":502,"error":"..."}  ล้มกลางทาง
 // run(send, signal) คืนผลลัพธ์ที่จะส่งเป็น event "done" · signal ถูก abort เมื่อผู้ใช้ปิดการเชื่อมต่อ
+const activeJobs = require('../services/activeJobs');
 const { toErrorResponse } = require('../services/translationService');
 
-async function streamNdjson(res, run) {
+// scope = { seriesId, chapterId } ของงานนี้ (ลบเรื่อง/ตอน = หยุดงาน)
+async function streamNdjson(res, run, scope = {}) {
   res.status(200);
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
@@ -21,6 +23,7 @@ async function streamNdjson(res, run) {
   res.on('close', () => {
     if (!res.writableFinished) controller.abort();
   });
+  const untrack = activeJobs.track({ ...scope, abort: () => controller.abort() });
 
   try {
     const result = await run(send, controller.signal);
@@ -29,6 +32,8 @@ async function streamNdjson(res, run) {
     if (err.code === 'ABORTED') console.log('⏹️ ผู้ใช้ยกเลิกการแปล');
     else console.error(err);
     send({ type: 'error', ...toErrorResponse(err) });
+  } finally {
+    untrack();
   }
   return res.end();
 }

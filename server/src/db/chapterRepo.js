@@ -346,7 +346,8 @@ function setStatus(id, status, error = null) {
 function paragraphWarning(source, translation) {
   const sourceCount = splitParagraphs(source).length;
   const translationCount = splitParagraphs(translation).length;
-  if (translationCount >= sourceCount) return null;
+  if (translationCount === sourceCount) return null;
+  if (translationCount > sourceCount) return `ย่อหน้าเกิน ${translationCount - sourceCount} ย่อหน้า (ต้นฉบับ ${sourceCount} → คำแปล ${translationCount}) เทียบต้นฉบับรายย่อหน้าไม่ได้ ควรกดแปลใหม่`;
   return `ย่อหน้าหาย ${sourceCount - translationCount} ย่อหน้า (ต้นฉบับ ${sourceCount} → คำแปล ${translationCount}) ควรกดแปลใหม่`;
 }
 
@@ -408,7 +409,7 @@ function saveEdited(id, text) {
   const shown = edited ?? row.ai ?? '';
   // คำเตือน "ย่อหน้าหาย" คิดจากฉบับที่ใช้แสดง (แก้ครบแล้ว = หายเตือน, ทิ้งฉบับแก้ = เตือนตามฉบับ AI) · ข้อความ error แบบอื่นไม่แตะ
   const isWarning =
-    row.error === null || row.error.startsWith('ย่อหน้าหาย') || (edited === null && row.error.startsWith(MERGE_FAILED));
+    row.error === null || /^ย่อหน้า(?:หาย|เกิน)/.test(row.error) || (edited === null && row.error.startsWith(MERGE_FAILED));
   const error = row.status === 'done' && isWarning && shown ? paragraphWarning(row.source, shown) : row.error;
   db.prepare('UPDATE chapters SET edited_translation = ?, title_th = ?, error = ? WHERE id = ?').run(
     edited,
@@ -424,7 +425,7 @@ function startManual(id) {
   const info = db
     .prepare(
       `UPDATE chapters SET manual = 1, edited_translation = source_text, partial_translation = NULL, partial_count = NULL, partial_skipped = '[]'
-       WHERE id = ? AND ai_translation IS NULL AND edited_translation IS NULL`
+       WHERE id = ? AND ai_translation IS NULL AND edited_translation IS NULL AND status NOT IN ('queued', 'translating')`
     )
     .run(id);
   return info.changes > 0 ? getChapter(id) : null;

@@ -72,8 +72,8 @@ export const translateChapterStream = (id, { force = false, resume = false, skip
 }
 
 // ไฟล์จาก server → { blob, headers }
-export async function apiBlob(path) {
-  const response = await send(path)
+export async function apiBlob(path, signal) {
+  const response = await send(path, { signal })
   if (!response.ok) throw await readError(response)
   return { blob: await response.blob(), headers: response.headers }
 }

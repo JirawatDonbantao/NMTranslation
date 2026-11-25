@@ -15,6 +15,7 @@ const { entriesAt } = require('../services/characterProfile');
 const { findMixedHits, findPronounHits } = require('../utils/pronounCheck');
 const { streamNdjson } = require('../utils/ndjson');
 const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
+const activeJobs = require('../services/activeJobs');
 const queueWorker = require('../services/queueWorker');
 const { MODELS } = require('../config/models');
 const { refineChapter } = require('../services/refine');
@@ -208,7 +209,10 @@ router.post('/chapters/:id/manual', (req, res) => {
   const row = id ? chapterRepo.getChapterRow(id) : null;
   if (!row) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   const started = chapterRepo.startManual(id);
-  if (!started) return res.status(409).json({ error: 'ตอนนี้มีคำแปลอยู่แล้ว (แก้ในโต๊ะนักแปลได้เลย)' });
+  if (!started) {
+    const busy = ['queued', 'translating'].includes(row.status);
+    return res.status(409).json({ error: busy ? 'ตอนนี้อยู่ในคิวหรือกำลังแปลอยู่ ยกเลิกก่อนจึงแปลเองได้' : 'ตอนนี้มีคำแปลอยู่แล้ว (แก้ในโต๊ะนักแปลได้เลย)' });
+  }
   return res.json(chapterView(started));
 });
 
@@ -415,6 +419,7 @@ router.put('/chapters/:id', (req, res) => {
   if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   const title = req.body?.title !== undefined ? String(req.body.title).trim() : undefined;
   if (title === '') return res.status(400).json({ error: 'ชื่อตอนห้ามว่าง' });
+  if (title?.length > 200) return res.status(400).json({ error: 'ชื่อตอนยาวเกิน 200 ตัว' });
   const position = req.body?.position !== undefined ? Number(req.body.position) : undefined;
   if (position !== undefined && !Number.isInteger(position)) return res.status(400).json({ error: 'ลำดับตอนต้องเป็นจำนวนเต็ม' });
   // เลขบท: จำนวนเต็ม 0–100000 หรือ null (= ตอนนำ ไม่มีเลข)
@@ -453,9 +458,17 @@ router.put('/chapters/:id', (req, res) => {
 
 router.delete('/chapters/:id', (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !chapterRepo.deleteChapter(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  activeJobs.stopChapter(id);
+  queueWorker.stopChapter(id);
+  chapterRepo.deleteChapter(id);
   return res.status(204).end();
 });
+
+// ตอนถูกลบระหว่างรอ AI = ถือว่ายกเลิก
+function ensureExists(id) {
+  if (!chapterRepo.getChapterRow(id)) throw Object.assign(new Error('ตอนนี้ถูกลบไปแล้ว'), { code: 'ABORTED' });
+}
 
 // ย่อหน้าที่ข้ามไปตอนแปลต่อ (แปลไม่ได้ เก็บต้นฉบับไว้) → แจ้งเตือนในตอน ให้ผู้ใช้แก้เอง
 function flagSkipped(chapterId, skipped, translation) {
@@ -517,6 +530,7 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
         signal,
         send
       );
+      ensureExists(id);
       chapterRepo.saveTranslation(id, result.translation, result.model?.id);
       chapterRepo.saveSummary(id, result.summary);
       flagSkipped(id, result.skipped, result.translation);
@@ -528,7 +542,7 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
       else chapterRepo.markFailed(id, toErrorResponse(err).error, err.partial);
       throw err;
     }
-  });
+  }, { seriesId: chapter.seriesId, chapterId: id });
 });
 
 // ---------- เกลาบท (เฟส 3 ก้อน B) ----------
@@ -546,7 +560,8 @@ router.post('/chapters/:id/paragraphs/:index/suggest', (req, res) => {
   if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
   const untranslated = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation).untranslated : [];
   return streamNdjson(res, (send, signal) =>
-    suggestParagraph({ chapter, series, index, untranslated, previousSummary: chapterRepo.previousSummaryFor(id), chapterNumber: chapterRepo.numberAt(id), modelId, signal, onEvent: send })
+    suggestParagraph({ chapter, series, index, untranslated, previousSummary: chapterRepo.previousSummaryFor(id), chapterNumber: chapterRepo.numberAt(id), modelId, signal, onEvent: send }),
+    { seriesId: chapter.seriesId, chapterId: id }
   );
 });
 
@@ -559,7 +574,7 @@ router.post('/chapters/:id/terms/find', (req, res) => {
   const modelId = pickModel(req.query.model, series);
   if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
   const untranslated = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation).untranslated : [];
-  return streamNdjson(res, (send, signal) => findChapterTerms({ chapter, series, untranslated, modelId, signal, onEvent: send }));
+  return streamNdjson(res, (send, signal) => findChapterTerms({ chapter, series, untranslated, modelId, signal, onEvent: send }), { seriesId: chapter.seriesId, chapterId: id });
 });
 
 // ---------- AI สำรวจตัวละคร (3.11) ----------
@@ -578,7 +593,7 @@ router.post('/series/:id/characters/survey', (req, res) => {
   if (!ids.length) return res.status(400).json({ error: 'เลือกตัวละครอย่างน้อยหนึ่งคน' });
   const modelId = pickModel(req.query.model, series);
   if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
-  return streamNdjson(res, (send, signal) => surveyCharacters({ series, ids, modelId, signal, onEvent: send }));
+  return streamNdjson(res, (send, signal) => surveyCharacters({ series, ids, modelId, signal, onEvent: send }), { seriesId: id });
 });
 
 const refining = new Set();
@@ -605,12 +620,13 @@ router.post('/chapters/:id/refine', (req, res) => {
         signal,
         onEvent: send,
       });
+      ensureExists(id);
       chapterRepo.saveRefine(id, refine);
       return { refine, chapter: chapterView(chapterRepo.getChapter(id)) };
     } finally {
       refining.delete(id);
     }
-  });
+  }, { seriesId: chapter.seriesId, chapterId: id });
 });
 
 // รับ/ไม่รับข้อเสนอเกลา body: { accept: [เลขย่อหน้า], reject: [เลขย่อหน้า] } หรือ { acceptAll: true } / { rejectAll: true }

@@ -251,9 +251,10 @@ async function translateText(text, profile = 'novel', options = {}) {
         continue;
       }
       usageRepo.recordCall({ model: model.id, ok: false, status: error.status ?? error.code ?? 'error', durationMs: Date.now() - startedAt });
-      if (options.signal?.aborted || error.name === 'AbortError') throw makeError('ยกเลิกการแปลแล้ว', 'ABORTED');
-      // มีคำแปลออกจอไปแล้ว สลับโมเดลไม่ได้ · ยกเว้น hiddenStream (คิว/แปลรวด ไม่มีใครเห็นข้อความระหว่างทาง) → เริ่มใหม่กับโมเดลถัดไปได้
       keepPartial(error.partialText, model);
+      // กดหยุด: ย่อหน้าที่ครบแล้วยังเก็บไว้แปลต่อได้
+      if (options.signal?.aborted || error.name === 'AbortError') throw withPartial(makeError('ยกเลิกการแปลแล้ว', 'ABORTED'));
+      // มีคำแปลออกจอไปแล้ว สลับโมเดลไม่ได้ · ยกเว้น hiddenStream (คิว/แปลรวด ไม่มีใครเห็นข้อความระหว่างทาง) → เริ่มใหม่กับโมเดลถัดไปได้
       if (error.chunksEmitted && !options.hiddenStream) throw withPartial(error);
       if (error.chunksEmitted) needsRestart = true;
       if (error.status === 429) {
@@ -278,6 +279,13 @@ async function translateText(text, profile = 'novel', options = {}) {
     } finally {
       if (timer) clearTimeout(timer);
       options.signal?.removeEventListener('abort', forwardAbort);
+    }
+
+    // SDK บางครั้งจบเงียบๆ เมื่อถูกยกเลิก → ไม่นับว่าแปลครบ
+    if (options.signal?.aborted) {
+      usageRepo.recordCall({ model: model.id, ok: false, status: 'aborted', durationMs: Date.now() - startedAt });
+      keepPartial(result.text, model);
+      throw withPartial(makeError('ยกเลิกการแปลแล้ว', 'ABORTED'));
     }
 
     const { usage } = result;

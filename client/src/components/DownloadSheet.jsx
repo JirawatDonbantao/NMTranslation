@@ -40,6 +40,7 @@ function DownloadSheet({ seriesId, chapterId = null, onClose }) {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const alive = useRef(true)
+  const controller = useRef(null) // ปิดแผ่น = หยุดทำไฟล์
 
   useEffect(() => {
     alive.current = true
@@ -49,6 +50,7 @@ function DownloadSheet({ seriesId, chapterId = null, onClose }) {
     )
     return () => {
       alive.current = false
+      controller.current?.abort()
     }
   }, [seriesId])
 
@@ -58,6 +60,7 @@ function DownloadSheet({ seriesId, chapterId = null, onClose }) {
 
   const download = async (format) => {
     setBusy(format)
+    controller.current = new AbortController()
     setError('')
     setMessage('')
     try {
@@ -65,13 +68,14 @@ function DownloadSheet({ seriesId, chapterId = null, onClose }) {
       const single = scope === 'one'
       if (format === 'pdf') {
         const name = bookFileName({ series: data.series, chapters: plan.included.map((c) => ({ heading: titleOf(c) })) }, single)
-        const { blob, headers } = await apiBlob(`/series/${seriesId}/book.pdf${query}${single ? '&single=1' : ''}`)
+        const { blob, headers } = await apiBlob(`/series/${seriesId}/book.pdf${query}${single ? '&single=1' : ''}`, controller.current.signal)
         saveBlob(blob, `${name}.pdf`)
         const unknown = Number(headers.get('X-NMT-Unknown'))
         if (alive.current) setMessage(`ส่งไฟล์ ${name}.pdf ให้เบราว์เซอร์แล้ว${unknown ? ` · มีอักขระ ${unknown} แบบที่ฟอนต์ไม่มี ใน PDF เป็น ?` : ''}`)
         return
       }
       const book = await apiRequest(`/series/${seriesId}/book${query}`)
+      if (!alive.current) return
       const name = bookFileName(book, single)
       const blob =
         format === 'docx'

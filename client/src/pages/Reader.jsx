@@ -355,7 +355,7 @@ function Reader({ chapterId, mode }) {
                   }}
                   className={`cursor-pointer rounded-sm transition-colors ${book && !isTitle && !isSystem ? 'indent-[2em]' : ''} ${isTitle ? 'pt-2 pb-4 text-[1.35em] leading-snug font-semibold' : ''} ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''} ${isSystem ? 'my-2 rounded-md border border-dashed border-text-muted/60 px-3 py-2 text-center' : ''}`}
                 >
-                  {pair.translation}
+                  {isTitle && chapter.titleTh ? chapter.titleTh : pair.translation}
                 </p>
                 {sourceShown && (
                   <p

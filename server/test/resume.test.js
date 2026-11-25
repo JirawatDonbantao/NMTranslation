@@ -66,7 +66,7 @@ test('AI ตกบรรทัดชื่อบทแล้วถูกบล�
   assert.equal(run.last.type, 'done', run.last.error);
   assert.equal(calls[1].text, 'Line four.\n\nLine five.');
   assert.equal(run.last.translation, ['บทที่ 9: Dark', long, ...THAI.slice(2)].join('\n\n'));
-  assert.deepEqual(run.last.paragraphs, { sourceCount: 6, translationCount: 6, missing: 0 });
+  assert.deepEqual(run.last.paragraphs, { sourceCount: 6, translationCount: 6, missing: 0, extra: 0 });
 });
 
 test('AI ตกบรรทัดชื่อบท (แปลสำเร็จ) → ใส่ "บทที่ N: ชื่ออังกฤษ" ให้ย่อหน้าตรงกับต้นฉบับ · ชื่อบทสั้นที่ไม่มีคำว่าบทที่ไม่ถูกแตะ', async () => {

@@ -5,7 +5,7 @@ const chapterRoutes = require('./src/routes/chapterRoutes');
 const { validateTranslateRequest, translateChapter, toErrorResponse } = require('./src/services/translationService');
 const { quotaSnapshot } = require('./src/services/quota');
 const chapterRepo = require('./src/db/chapterRepo');
-const { titleOf, hashSource, countWords } = require('./src/utils/chapters');
+const { chapterInfoOf, hashSource, countWords } = require('./src/utils/chapters');
 const db = require('./src/db/database');
 const { originAllowed, sameSite } = require('./src/middleware/sameSite');
 const { streamNdjson } = require('./src/utils/ndjson');
@@ -35,7 +35,7 @@ app.use('/api', chapterRoutes);
 function saveAsChapter(input, result) {
   if (!input.series) return null;
   const chapterId = chapterRepo.ensureChapter(input.series.id, {
-    title: titleOf(input.text),
+    ...chapterInfoOf(input.text), // ชื่อ + เลขบท (ไม่มีเลข = ตอนนำ) เรียงตามบทถูก
     text: input.text.replace(/\r\n?/g, '\n').trim(),
     hash: hashSource(input.text),
     words: countWords(input.text),
@@ -70,7 +70,7 @@ app.post('/api/translate/stream', async (req, res) => {
   return streamNdjson(res, async (send, signal) => {
     const result = await translateChapter(input, (text) => send(text === null ? { type: 'restart' } : { type: 'chunk', text }), signal, send);
     return { ...result, chapterId: saveAsChapter(input, result) };
-  });
+  }, { seriesId: input.series?.id });
 });
 
 // สรุปโควตาของแต่ละโมเดล (ป้ายโควตาในหน้าเว็บ)

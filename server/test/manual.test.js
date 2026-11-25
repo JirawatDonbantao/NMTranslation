@@ -144,7 +144,7 @@ test('จำนวนย่อหน้าไม่ตรง → ไม่รว
   assert.equal((await call('POST', `/chapters/${id}/unmerge`)).status, 409);
   const dropped = await call('DELETE', `/chapters/${id}/translation`);
   assert.equal(dropped.data.manual, false);
-  assert.equal(dropped.data.error, null);
+  assert.match(dropped.data.error, /^ย่อหน้าเกิน 1/);
 });
 
 test('เริ่มแปลเองแต่ยังไม่พิมพ์อะไร แล้วให้ AI แปล → เป็นฉบับ AI ล้วน (บัคบท 13)', async () => {

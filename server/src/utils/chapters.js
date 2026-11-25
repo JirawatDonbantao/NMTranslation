@@ -78,7 +78,7 @@ function translatedTitleOf(sourceText, translation, number) {
 function normalizeTranslatedHeading(sourceText, translation, number) {
   const title = translatedTitleOf(sourceText, translation, number);
   if (!title) return translation;
-  return translation.replace(firstLine(translation), title);
+  return translation.replace(firstLine(translation), () => title); // ฟังก์ชัน: ชื่อที่มี $ ไม่ถูกตีความ
 }
 
 // เลขตอนจากชื่อ (ใช้เรียงไฟล์หลายไฟล์) "Chapter1 Nightmare" → 1, "2 Slave Caravan" → 2, "บท 3: ..." → 3
