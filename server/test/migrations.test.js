@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { PGlite } = require('@electric-sql/pglite');
 const sqlite = require('../src/db/database');
 const { MIGRATIONS, TABLES, migrate, splitSql, RESET_TRANSLATING, LATEST } = require('../src/db/migrations');
+const ALL = MIGRATIONS.map((m) => m.version);
 
 const pgRunner = (pg) => ({
   dialect: 'postgres',
@@ -43,13 +44,32 @@ test('รุ่นเรียงเลขไม่ซ้ำ ไม่ข้า�
 });
 
 test('รันครั้งแรกสร้างครบ · รันซ้ำไม่ทำอะไร · SQLite เดิมแค่จดรุ่น ข้อมูลไม่หาย', async () => {
-  assert.deepEqual(await migrate(pgRunner(pg)), [1]);
+  assert.deepEqual(await migrate(pgRunner(pg)), ALL);
   assert.deepEqual(await migrate(pgRunner(pg)), []);
-  sqlite.prepare("INSERT INTO series (name) VALUES ('เดิม')").run();
-  assert.deepEqual(await migrate(sqliteRunner), [1]);
+  // ข้อมูลรุ่นเดิมที่มีลูกอ้างถึงเรื่อง (ตอน ศัพท์ แจ้ง รูป) ต้องอยู่ครบหลังสร้างตาราง series ใหม่ในรุ่น 2
+  const sid = sqlite.prepare("INSERT INTO series (name, cover) VALUES ('เดิม', x'0102')").run().lastInsertRowid;
+  const cid = sqlite.prepare("INSERT INTO chapters (series_id, position, source_text, source_hash, created_at) VALUES (?, 1, 'a', 'm1', 1)").run(sid).lastInsertRowid;
+  const gid = sqlite.prepare("INSERT INTO glossary_entries (series_id, source, target) VALUES (?, 'A', 'เอ')").run(sid).lastInsertRowid;
+  sqlite.prepare("INSERT INTO chapter_flags (chapter_id, paragraph_index, reason, created_at) VALUES (?, 0, 'other', 1)").run(cid);
+  sqlite.prepare("INSERT INTO character_images (entry_id, data, type, updated_at) VALUES (?, x'00', 'image/png', 1)").run(gid);
+  sqlite.prepare("INSERT INTO glossary_rejections (series_id, source_lower) VALUES (?, 'b')").run(sid);
+  sqlite.prepare("INSERT INTO translation_cache (source_text, profile, context_hash, translated_text) VALUES ('t', 'novel', 'h', 'แปล')").run();
+  sqlite.prepare("INSERT INTO model_state (model, exhausted_until) VALUES ('m', 5)").run();
+  assert.deepEqual(await migrate(sqliteRunner), ALL);
   assert.deepEqual(await migrate(sqliteRunner), []);
-  assert.deepEqual(sqlite.prepare('SELECT name FROM series').all(), [{ name: 'เดิม' }]);
-  assert.deepEqual(sqlite.prepare('SELECT version, name FROM schema_migrations').all(), [{ version: 1, name: 'baseline' }]);
+  assert.deepEqual(sqlite.prepare('SELECT id, name, hex(cover) AS cover, owner_id FROM series').all(), [{ id: Number(sid), name: 'เดิม', cover: '0102', owner_id: 'local' }]);
+  const count = (table) => sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+  assert.deepEqual(['chapters', 'glossary_entries', 'chapter_flags', 'character_images', 'glossary_rejections', 'translation_cache', 'model_state'].map(count), [1, 1, 1, 1, 1, 1, 1]);
+  assert.equal(sqlite.pragma('foreign_keys', { simple: true }), 1, 'เปิด foreign key กลับแล้ว');
+  assert.deepEqual(sqlite.prepare('PRAGMA foreign_key_check').all(), []);
+  // ลบเรื่อง → ลูกถูกลบตาม (ความสัมพันธ์ยังชี้ตาราง series ใหม่)
+  sqlite.prepare("INSERT INTO series (owner_id, name) VALUES ('other', 'เดิม')").run();
+  assert.throws(() => sqlite.prepare("INSERT INTO series (owner_id, name) VALUES ('local', 'เดิม')").run(), /UNIQUE/);
+  sqlite.prepare('DELETE FROM series WHERE id = ?').run(sid);
+  assert.deepEqual(['chapters', 'glossary_entries', 'chapter_flags', 'character_images', 'glossary_rejections'].map(count), [0, 0, 0, 0, 0]);
+  sqlite.prepare("DELETE FROM series WHERE owner_id = 'other'").run();
+  assert.equal(sqlite.prepare("SELECT role FROM users WHERE id = 'local'").get().role, 'admin');
+  assert.deepEqual(sqlite.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all(), MIGRATIONS.map(({ version, name }) => ({ version, name })));
 });
 
 test('ทุกตารางมีคอลัมน์ตรงกันทั้ง SQLite และ Postgres (กันลืมเพิ่มฝั่งใดฝั่งหนึ่ง)', async () => {
@@ -73,8 +93,8 @@ test('Postgres: เปิด RLS ทุกตาราง (Supabase อ่าน
     assert.equal(c.data_type, want, `${c.table_name}.${c.column_name}`);
   }
   // ต้นฉบับยาวมากเก็บในแคชได้ (ดัชนีใช้ md5)
-  await pg.query("INSERT INTO translation_cache (source_text, profile, context_hash, translated_text) VALUES (repeat('x', 400000), 'novel', 'h', 'แปล')");
-  await pg.query("INSERT INTO translation_cache (source_text, profile, context_hash, translated_text) VALUES (repeat('x', 400000), 'novel', 'h', 'ซ้ำ') ON CONFLICT DO NOTHING");
+  await pg.query("INSERT INTO translation_cache (owner_id, source_text, profile, context_hash, translated_text) VALUES ('local', repeat('x', 400000), 'novel', 'h', 'แปล')");
+  await pg.query("INSERT INTO translation_cache (owner_id, source_text, profile, context_hash, translated_text) VALUES ('local', repeat('x', 400000), 'novel', 'h', 'ซ้ำ') ON CONFLICT DO NOTHING");
   assert.equal((await pg.query('SELECT COUNT(*)::int AS n FROM translation_cache')).rows[0].n, 1);
 });
 
@@ -83,7 +103,7 @@ test('เปิด server: ตอนที่ค้าง "กำลังแป
     [(sql) => pg.query(sql), (sql) => pg.query(sql)],
     [(sql) => sqlite.exec(sql), (sql) => sqlite.exec(sql)],
   ]) {
-    await insert("INSERT INTO series (name) VALUES ('ค้าง')");
+    await insert("INSERT INTO series (owner_id, name) VALUES ('local', 'ค้าง')");
     await insert(`INSERT INTO chapters (series_id, position, source_text, source_hash, status, created_at, queued_at, ai_translation) VALUES
       ((SELECT id FROM series WHERE name = 'ค้าง'), 1, 'a', 'h1', 'translating', 1, 5, NULL),
       ((SELECT id FROM series WHERE name = 'ค้าง'), 2, 'b', 'h2', 'translating', 1, NULL, NULL),

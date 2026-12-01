@@ -141,9 +141,142 @@ ALTER TABLE chapters ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chapter_flags ENABLE ROW LEVEL SECURITY;
 `;
 
-const MIGRATIONS = [{ version: 1, name: 'baseline', sqlite: null, postgres: POSTGRES_BASELINE }];
+// ---------- รุ่น 2 (4.3c): ผู้ใช้ บัตรเชิญ คีย์ แจ้งปัญหา + เจ้าของข้อมูล ----------
+// owner_id = users.id (ข้อความ: ในเครื่อง = 'local', บนเว็บ = id จาก Supabase Auth) · ไม่ผูก FK เพื่อให้สองฐานเหมือนกัน (SQLite เพิ่มคอลัมน์ที่มี FK ไม่ได้)
+// ชื่อเรื่องห้ามซ้ำเฉพาะในบัญชีเดียวกัน · แคชคำแปล / บันทึกคำขอ / สถานะโควตา แยกตามเจ้าของ (แต่ละคนใช้คีย์ของตัวเอง)
+const NEW_TABLES = (pk, time) => `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE,
+  name TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'member',
+  status TEXT NOT NULL DEFAULT 'active',
+  terms_accepted_at ${time},
+  created_at ${time} NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invites (
+  id ${pk},
+  code_hash TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL REFERENCES users(id),
+  expires_at ${time} NOT NULL,
+  used_by TEXT REFERENCES users(id),
+  used_at ${time},
+  revoked_at ${time},
+  created_at ${time} NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_keys (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL DEFAULT 'gemini',
+  encrypted TEXT NOT NULL,
+  last4 TEXT NOT NULL DEFAULT '',
+  key_version INTEGER NOT NULL DEFAULT 1,
+  updated_at ${time} NOT NULL,
+  PRIMARY KEY (user_id, provider)
+);
+CREATE TABLE IF NOT EXISTS feedback (
+  id ${pk},
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL DEFAULT 'bug',
+  message TEXT NOT NULL,
+  page TEXT NOT NULL DEFAULT '',
+  created_at ${time} NOT NULL,
+  resolved_at ${time}
+);
+`;
+const LOCAL_USER = (now) => `INSERT INTO users (id, email, name, role, status, created_at) VALUES ('local', NULL, 'ในเครื่อง', 'admin', 'active', ${now}) ON CONFLICT DO NOTHING`;
 
-const TABLES = ['series', 'translation_cache', 'glossary_entries', 'api_usage', 'model_state', 'character_images', 'glossary_rejections', 'chapters', 'chapter_flags'];
+// SQLite เปลี่ยน UNIQUE/PRIMARY KEY เดิมไม่ได้ ต้องสร้างตารางใหม่แล้วย้ายข้อมูล (วิธีที่ SQLite แนะนำ: ปิด foreign key ระหว่างทำ)
+const SERIES_SQLITE = `CREATE TABLE series_v2 (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  style_note TEXT NOT NULL DEFAULT '',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  genres TEXT NOT NULL DEFAULT '[]',
+  last_read_chapter_id INTEGER,
+  last_read_at INTEGER,
+  last_read_percent REAL NOT NULL DEFAULT 0,
+  synopsis TEXT NOT NULL DEFAULT '',
+  cover BLOB,
+  cover_type TEXT,
+  cover_updated_at INTEGER,
+  style_suggestion TEXT,
+  pronoun_rule TEXT NOT NULL DEFAULT '',
+  style_rules TEXT NOT NULL DEFAULT '',
+  style_suggested INTEGER NOT NULL DEFAULT 0,
+  model_pref TEXT NOT NULL DEFAULT '',
+  rights TEXT NOT NULL DEFAULT 'private',
+  owner_id TEXT NOT NULL DEFAULT 'local',
+  UNIQUE (owner_id, name)
+)`;
+const CACHE_SQLITE = `CREATE TABLE translation_cache_v2 (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_text TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  context_hash TEXT NOT NULL,
+  translated_text TEXT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  model TEXT,
+  owner_id TEXT NOT NULL DEFAULT 'local',
+  UNIQUE (owner_id, source_text, profile, context_hash)
+)`;
+const MODEL_STATE_SQLITE = `CREATE TABLE model_state_v2 (
+  model TEXT NOT NULL,
+  exhausted_until INTEGER,
+  owner_id TEXT NOT NULL DEFAULT 'local',
+  PRIMARY KEY (owner_id, model)
+)`;
+
+async function ownersSqlite({ exec, query }) {
+  for (const statement of splitSql(NEW_TABLES('INTEGER PRIMARY KEY AUTOINCREMENT', 'INTEGER'))) await exec(statement);
+  await exec(LOCAL_USER(Date.now()));
+  const rebuild = async (table, ddl) => {
+    const old = (await query(`PRAGMA table_info(${table})`)).map((c) => c.name);
+    await exec(ddl);
+    const cols = old.join(', ');
+    await exec(`INSERT INTO ${table}_v2 (${cols}) SELECT ${cols} FROM ${table}`);
+    await exec(`DROP TABLE ${table}`);
+    await exec(`ALTER TABLE ${table}_v2 RENAME TO ${table}`);
+  };
+  await rebuild('series', SERIES_SQLITE);
+  await rebuild('translation_cache', CACHE_SQLITE);
+  await rebuild('model_state', MODEL_STATE_SQLITE);
+  await exec("ALTER TABLE api_usage ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'");
+  await exec('CREATE INDEX IF NOT EXISTS idx_api_usage_owner_model_day ON api_usage (owner_id, model, quota_day)');
+  const broken = await query('PRAGMA foreign_key_check');
+  if (broken.length) throw new Error(`ย้ายตารางแล้วความสัมพันธ์เสีย ${JSON.stringify(broken.slice(0, 3))}`);
+}
+
+const OWNERS_POSTGRES = () => `${NEW_TABLES('SERIAL PRIMARY KEY', 'BIGINT')}
+${LOCAL_USER(Date.now())};
+ALTER TABLE series ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+ALTER TABLE series DROP CONSTRAINT series_name_key;
+ALTER TABLE series ADD CONSTRAINT series_owner_name_key UNIQUE (owner_id, name);
+ALTER TABLE translation_cache ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+DROP INDEX IF EXISTS idx_translation_cache_key;
+CREATE UNIQUE INDEX idx_translation_cache_key ON translation_cache (owner_id, md5(source_text), profile, context_hash);
+ALTER TABLE api_usage ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+CREATE INDEX IF NOT EXISTS idx_api_usage_owner_model_day ON api_usage (owner_id, model, quota_day);
+ALTER TABLE model_state ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+ALTER TABLE model_state DROP CONSTRAINT model_state_pkey;
+ALTER TABLE model_state ADD PRIMARY KEY (owner_id, model);
+-- บนเว็บ: ทุกแถวต้องบอกเจ้าของเอง ลืมใส่ = error (ไม่ตกเป็นของ 'local' เงียบๆ)
+ALTER TABLE series ALTER COLUMN owner_id DROP DEFAULT;
+ALTER TABLE translation_cache ALTER COLUMN owner_id DROP DEFAULT;
+ALTER TABLE api_usage ALTER COLUMN owner_id DROP DEFAULT;
+ALTER TABLE model_state ALTER COLUMN owner_id DROP DEFAULT;
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE invites ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_keys ENABLE ROW LEVEL SECURITY;
+ALTER TABLE feedback ENABLE ROW LEVEL SECURITY;
+`;
+
+const MIGRATIONS = [
+  { version: 1, name: 'baseline', sqlite: null, postgres: POSTGRES_BASELINE },
+  { version: 2, name: 'owners', sqlite: ownersSqlite, postgres: OWNERS_POSTGRES, foreignKeysOff: true },
+];
+
+const TABLES = ['series', 'translation_cache', 'glossary_entries', 'api_usage', 'model_state', 'character_images', 'glossary_rejections', 'chapters', 'chapter_flags', 'users', 'invites', 'user_keys', 'feedback'];
 
 const splitSql = (sql) =>
   sql
@@ -160,12 +293,19 @@ async function migrate({ dialect, exec, query, tx }) {
   const ran = [];
   for (const m of MIGRATIONS) {
     if (done.has(m.version)) continue;
-    await tx(async () => {
-      const sql = m[dialect];
-      if (typeof sql === 'function') await sql({ exec, query });
-      else if (sql) for (const statement of splitSql(sql)) await exec(statement);
-      await exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (${m.version}, '${m.name}', ${Date.now()})`);
-    });
+    // SQLite สร้างตารางใหม่แทนตารางที่ถูกอ้างถึง: ต้องปิด foreign key นอก tx (ในนั้นเปลี่ยนไม่ได้) ไม่งั้น DROP TABLE จะลบข้อมูลลูกตาม
+    const fkOff = m.foreignKeysOff && dialect === 'sqlite';
+    if (fkOff) await exec('PRAGMA foreign_keys = OFF');
+    try {
+      await tx(async () => {
+        const sql = typeof m[dialect] === 'function' && dialect === 'postgres' ? m[dialect]() : m[dialect];
+        if (typeof sql === 'function') await sql({ exec, query });
+        else if (sql) for (const statement of splitSql(sql)) await exec(statement);
+        await exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (${m.version}, '${m.name}', ${Date.now()})`);
+      });
+    } finally {
+      if (fkOff) await exec('PRAGMA foreign_keys = ON');
+    }
     ran.push(m.version);
   }
   return ran;

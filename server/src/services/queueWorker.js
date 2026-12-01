@@ -7,6 +7,7 @@ const chapterRepo = require('../db/chapterRepo');
 const seriesRepo = require('../db/glossaryRepo');
 const { translateChapter, toErrorResponse } = require('./translationService');
 const batch = require('./batchTranslate');
+const { runAs } = require('./owner');
 
 // ขนาดรวด: ไม่เกิน BATCH_SIZE ตอน และต้นฉบับรวมไม่เกิน BATCH_MAX_CHARS ตัวอักษร
 // (คำแปลไทยยาวกว่าต้นฉบับอังกฤษ และโมเดลตอบได้ ~65K โทเคน · บท Shadow Slave ~10–15K ตัวอักษร)
@@ -84,8 +85,13 @@ function finishIdle() {
   waiters.forEach((resolve) => resolve());
 }
 
-// คำขอหนึ่งครั้ง (รวดหรือเดี่ยว) คืน 'continue' | 'wait'
+// คำขอหนึ่งครั้ง (รวดหรือเดี่ยว) คืน 'continue' | 'wait' · ทำในนามเจ้าของเรื่อง (คิวรวมทุกบัญชี แต่แคช/โควตาเป็นของคนนั้น)
 async function runOnce(seriesId) {
+  const owner = await seriesRepo.ownerOfSeries(seriesId);
+  if (!owner) return 'continue';
+  return runAs(owner, () => runOnceAsOwner(seriesId));
+}
+async function runOnceAsOwner(seriesId) {
   const series = await seriesRepo.getSeries(seriesId);
   const queued = await chapterRepo.listQueued(seriesId);
   if (!series || !queued.length) return 'continue';

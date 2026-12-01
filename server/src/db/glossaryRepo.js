@@ -1,4 +1,5 @@
 const db = require('./client');
+const { currentOwner } = require('../services/owner');
 const { parseProfile, serializeProfile } = require('../services/characterProfile');
 const { parseRules, serializeRules } = require('../services/styleRules');
 const { parseRule, serializeRule } = require('../services/pronounRule');
@@ -51,7 +52,13 @@ const SERIES_SELECT = `
   FROM series s LEFT JOIN chapters lc ON lc.id = s.last_read_chapter_id`;
 
 async function listSeries() {
-  return (await db.all(`${SERIES_SELECT} ORDER BY LOWER(s.name)`)).map(toSeries);
+  // ห้องสมุด: เฉพาะเรื่องของเจ้าของ (กันข้ามบัญชีครบทุกเส้นทางใน 4.6)
+  return (await db.all(`${SERIES_SELECT} WHERE s.owner_id = ? ORDER BY LOWER(s.name)`, [currentOwner()])).map(toSeries);
+}
+
+// เจ้าของเรื่อง (งานเบื้องหลังอย่างคิวแปลต้องทำในนามเจ้าของ: แคช/โควตาของคนนั้น) · ไม่พบ = null
+async function ownerOfSeries(id) {
+  return (await db.get('SELECT owner_id AS owner FROM series WHERE id = ?', [id]))?.owner ?? null;
 }
 
 async function getSeries(id) {
@@ -59,7 +66,8 @@ async function getSeries(id) {
 }
 
 async function createSeries(name, styleNote = '', genres = [], synopsis = '', modelPref = '', rights = 'private', pronounRule = null) {
-  const { id } = await db.get('INSERT INTO series (name, style_note, genres, synopsis, model_pref, rights, pronoun_rule) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id', [
+  const { id } = await db.get('INSERT INTO series (owner_id, name, style_note, genres, synopsis, model_pref, rights, pronoun_rule) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', [
+    currentOwner(),
     name,
     styleNote,
     JSON.stringify(genres),
@@ -305,6 +313,7 @@ function deleteEntry(id) {
 module.exports = {
   listSeries,
   getSeries,
+  ownerOfSeries,
   createSeries,
   updateSeries,
   setCover,
