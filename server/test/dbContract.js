@@ -88,8 +88,9 @@ module.exports = function contract(db) {
       await wait(40);
       throw new Error('ล้ม');
     });
+    const otherFailed = assert.rejects(other, /ล้ม/); // ผูกไว้ก่อน ไม่ให้ error หลุดเป็น unhandled ระหว่างรอ late
     await late;
-    await assert.rejects(other, /ล้ม/);
+    await otherFailed;
     assert.ok(await db.get('SELECT id FROM contract_items WHERE name = ?', ['late']), 'งานที่แตกออกมาต้องอยู่');
     assert.equal(await db.get('SELECT id FROM contract_items WHERE name = ?', ['other-tx']), undefined);
   });
