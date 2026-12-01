@@ -81,7 +81,8 @@ function sqliteDriver() {
 
 function pgliteDriver() {
   const { PGlite } = require('@electric-sql/pglite');
-  const pg = new PGlite();
+  // int8 (COUNT, เวลาแบบ ms) → ตัวเลข ให้เหมือน SQLite และ pg ข้างล่าง
+  const pg = new PGlite({ parsers: { 20: (v) => Number(v), 1700: (v) => Number(v) } });
   const conn = singleConnection({
     query: async (sql, params) => {
       const result = await pg.query(convert(sql, true), params);
@@ -98,7 +99,13 @@ function postgresDriver(url) {
   const { Pool, types } = require('pg');
   types.setTypeParser(20, (v) => Number(v)); // COUNT(*) เป็น bigint → ตัวเลข
   types.setTypeParser(1700, (v) => Number(v));
-  const pool = new Pool({ connectionString: url, max: Number(process.env.NMT_DB_POOL) || 5 });
+  // allowExitOnIdle: ไม่มีงานค้าง = ให้โปรเซสจบได้ (สคริปต์/test) · server มีพอร์ตเปิดค้างอยู่แล้ว
+  const pool = new Pool({ connectionString: url, max: Number(process.env.NMT_DB_POOL) || 5, allowExitOnIdle: true });
+  // test บน Postgres จริง: แต่ละโปรเซสใช้ schema ของตัวเอง (ไฟล์ test รันพร้อมกันได้ ไม่เห็นข้อมูลกัน)
+  if (process.env.NMT_TEST_ISOLATE === '1') {
+    const schema = `t_${process.pid}_${Date.now().toString(36)}`;
+    pool.on('connect', (client) => client.query(`CREATE SCHEMA IF NOT EXISTS ${schema}; SET search_path TO ${schema}`));
+  }
   const run = async (client, sql, params) => {
     const result = await client.query(convert(sql, true), params);
     return { rows: result.rows, changes: result.rowCount ?? 0 };
@@ -139,6 +146,22 @@ function pick() {
 
 let driver = null;
 const current = () => (driver ??= pick());
+
+// ก่อนคำสั่งแรก: รันรุ่นโครงตารางที่ยังไม่ได้รัน + คืนสถานะตอนที่ค้าง "กำลังแปล" (server ดับกลางทาง) · ล้ม = ลองใหม่ครั้งหน้า
+let readyPromise = null;
+function ready() {
+  readyPromise ??= (async () => {
+    const d = current();
+    const { migrate, RESET_TRANSLATING } = require('./migrations');
+    const query = async (sql) => (await d.query(sql, [])).rows;
+    await migrate({ dialect: d.dialect, exec: (sql) => d.query(sql, []), query, tx: (fn) => d.tx(fn) });
+    await d.query(RESET_TRANSLATING, []);
+  })().catch((error) => {
+    readyPromise = null;
+    throw error;
+  });
+  return readyPromise;
+}
 const params = (list) => (Array.isArray(list) ? list : list === undefined ? [] : [list]);
 
 const db = {
@@ -150,16 +173,23 @@ const db = {
     return current().raw;
   },
   async all(sql, list) {
+    await ready();
     return (await current().query(sql, params(list))).rows;
   },
   async get(sql, list) {
+    await ready();
     return (await current().query(sql, params(list))).rows[0];
   },
   async run(sql, list) {
+    await ready();
     const { changes } = await current().query(sql, params(list));
     return { changes };
   },
-  tx: (fn) => current().tx(fn),
+  async tx(fn) {
+    await ready();
+    return current().tx(fn);
+  },
+  ready,
   insideTx: () => Boolean(openTx()), // อยู่ใน tx อยู่ไหม (ไม่ใช่ async)
   close: () => current().close(),
   convert,

@@ -8,7 +8,7 @@ delete process.env.NMT_DISABLE_GEMINI;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../index');
-const db = require('../src/db/database');
+const sql = require('./sql');
 const modelClient = require('../src/services/modelClient');
 const gemini = require('../src/services/geminiTranslate');
 const usageRepo = require('../src/db/usageRepo');
@@ -26,8 +26,8 @@ test.after(() => {
   modelClient.callModel = original;
   server.close();
 });
-test.beforeEach(() => {
-  db.exec('DELETE FROM api_usage; DELETE FROM model_state; DELETE FROM translation_cache;');
+test.beforeEach(async () => {
+  await sql.exec('DELETE FROM api_usage; DELETE FROM model_state; DELETE FROM translation_cache;');
   gemini.resetBusy();
   delete process.env.NMT_MAX_PART_CHARS;
   // ปิดการแปลต่ออัตโนมัติ เพื่อทดสอบเส้นทางกด "แปลต่อ" เอง (เปิดเฉพาะ test ที่ทดสอบการแปลต่ออัตโนมัติ)

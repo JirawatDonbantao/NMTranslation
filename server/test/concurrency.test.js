@@ -5,7 +5,7 @@ process.env.NMT_DISABLE_GEMINI = '1';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../index');
-const db = require('../src/db/database');
+const sql = require('./sql');
 const gemini = require('../src/services/geminiTranslate');
 const client = require('../src/db/client');
 
@@ -38,7 +38,7 @@ async function translatedChapter(lines = 6) {
   const body = Array.from({ length: lines }, (_, i) => `Line ${i}.`).join('\n\n');
   const { added } = (await call('POST', `/series/${series.id}/chapters`, { items: [{ text: `Chapter 1: R${n}\n\n${body}` }] })).data;
   const thai = Array.from({ length: lines }, (_, i) => `บรรทัด ${i}`).join('\n\n');
-  db.prepare("UPDATE chapters SET status = 'done', ai_translation = ? WHERE id = ?").run(`บทที่ 1: ร\n\n${thai}`, added[0].id);
+  await sql.run("UPDATE chapters SET status = 'done', ai_translation = ? WHERE id = ?", [`บทที่ 1: ร\n\n${thai}`, added[0].id]);
   return { seriesId: series.id, id: added[0].id };
 }
 
@@ -52,7 +52,7 @@ test('แก้หลายย่อหน้าพร้อมกัน (หล
 
 test('กดแปลตอนเดียวกันสองครั้งพร้อมกัน → แปลครั้งเดียว อีกครั้งได้ 409', async () => {
   const { id } = await translatedChapter(2);
-  db.prepare("UPDATE chapters SET status = 'draft', ai_translation = NULL WHERE id = ?").run(id);
+  await sql.run("UPDATE chapters SET status = 'draft', ai_translation = NULL WHERE id = ?", [id]);
   const original = gemini.translateText;
   let calls = 0;
   gemini.translateText = async (text, profile, options) => {
@@ -102,7 +102,7 @@ test('เปิดฟอร์มตัวละครค้างไว้ (ข
   const base = (await call('GET', `/series/${seriesId}/glossary`)).data.find((e) => e.id === hero.id).profile;
   // ระหว่างที่ฟอร์มเปิดค้าง: ผู้ใช้ทิ้งข้อเสนอในอีกหน้า แล้ว AI เสนอใหม่ + มีคนแก้บทบาท
   await call('DELETE', `/glossary/${hero.id}/profile-suggestion`);
-  db.prepare('UPDATE glossary_entries SET profile = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(db.prepare('SELECT profile FROM glossary_entries WHERE id = ?').get(hero.id).profile), role: 'แม่ทัพ' }), hero.id);
+  await sql.run('UPDATE glossary_entries SET profile = ? WHERE id = ?', [JSON.stringify({ ...JSON.parse((await sql.get('SELECT profile FROM glossary_entries WHERE id = ?', [hero.id])).profile), role: 'แม่ทัพ' }), hero.id]);
   const saved = await call('PUT', `/glossary/${hero.id}`, { profile: { ...base, self: 'ฉัน' }, profileBase: base });
   assert.equal(saved.status, 200);
   assert.deepEqual([saved.data.profile.self, saved.data.profile.role, saved.data.profile.suggested, saved.data.profile.noSuggest], ['ฉัน', 'แม่ทัพ', undefined, true]);
@@ -125,11 +125,11 @@ test('กดแปลกับกดเข้าคิวตอนเดีย�
   try {
     for (let round = 0; round < 4; round++) {
       const { seriesId, id } = await translatedChapter(2);
-      db.prepare("UPDATE chapters SET status = 'draft', ai_translation = NULL WHERE id = ?").run(id);
+      await sql.run("UPDATE chapters SET status = 'draft', ai_translation = NULL WHERE id = ?", [id]);
       calls = 0;
       await Promise.all([call('POST', `/chapters/${id}/translate/stream`), wait(round * 3).then(() => call('POST', `/series/${seriesId}/queue`, { chapterIds: [id] }))]);
       await queue.whenIdle();
-      const row = db.prepare('SELECT status, queued_at FROM chapters WHERE id = ?').get(id);
+      const row = (await sql.get('SELECT status, queued_at FROM chapters WHERE id = ?', [id]));
       assert.deepEqual([calls, row.status, row.queued_at], [1, 'done', null], `รอบ ${round}`);
     }
   } finally {
@@ -139,9 +139,9 @@ test('กดแปลกับกดเข้าคิวตอนเดีย�
 
 test('เข้าคิวระหว่างที่กดแปลเองอยู่ → ตอนที่กำลังแปลไม่ถูกดึงเข้าคิว', async () => {
   const { seriesId, id } = await translatedChapter(2);
-  db.prepare("UPDATE chapters SET status = 'translating', ai_translation = NULL WHERE id = ?").run(id);
+  await sql.run("UPDATE chapters SET status = 'translating', ai_translation = NULL WHERE id = ?", [id]);
   const queued = await call('POST', `/series/${seriesId}/queue`, { chapterIds: [id] });
   assert.equal(queued.data.added, 0);
-  assert.equal(db.prepare('SELECT queued_at FROM chapters WHERE id = ?').get(id).queued_at, null);
-  db.prepare("UPDATE chapters SET status = 'draft' WHERE id = ?").run(id);
+  assert.equal((await sql.get('SELECT queued_at FROM chapters WHERE id = ?', [id])).queued_at, null);
+  await sql.run("UPDATE chapters SET status = 'draft' WHERE id = ?", [id]);
 });

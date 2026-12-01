@@ -7,7 +7,8 @@
     "start": "node index.js",
     "test": "node --test test/*.test.js",
     "test:unit": "npm test",
-    "smoke": "node scripts/smoke-gemini.js"
+    "smoke": "node scripts/smoke-gemini.js",
+    "test:pglite": "node scripts/test-pglite.js"
   },
   "keywords": [],
   "author": "",

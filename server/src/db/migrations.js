@@ -1,0 +1,180 @@
+// เลขรุ่นโครงตาราง (เฟส 4.3b) · ตาราง schema_migrations จำว่ารันรุ่นไหนไปแล้ว รันครั้งเดียวต่อรุ่น เรียงตามเลข
+// รุ่น 1 = โครงตารางทั้งหมดก่อน 4.3b
+//   SQLite: database.js สร้าง/เติมคอลัมน์แบบเดิมอยู่แล้ว (ไฟล์ของวัฒน์มีข้อมูลจริง ห้ามสร้างใหม่) → แค่จดว่ารุ่น 1 แล้ว
+//   Postgres: สร้างตารางทั้งหมดใหม่ (ฐานว่าง)
+// เพิ่มรุ่นใหม่: ต่อท้าย MIGRATIONS ด้วยเลขถัดไป ใส่ทั้ง sqlite และ postgres · ห้ามแก้รุ่นที่ปล่อยไปแล้ว
+// เวลาทั้งหมดเป็น ms (BIGINT ใน Postgres เพราะเกิน int 32 บิต)
+
+const POSTGRES_BASELINE = `
+CREATE TABLE IF NOT EXISTS series (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  style_note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ DEFAULT now(),
+  genres TEXT NOT NULL DEFAULT '[]',
+  last_read_chapter_id INTEGER,
+  last_read_at BIGINT,
+  last_read_percent DOUBLE PRECISION NOT NULL DEFAULT 0,
+  synopsis TEXT NOT NULL DEFAULT '',
+  cover BYTEA,
+  cover_type TEXT,
+  cover_updated_at BIGINT,
+  style_suggestion TEXT,
+  pronoun_rule TEXT NOT NULL DEFAULT '',
+  style_rules TEXT NOT NULL DEFAULT '',
+  style_suggested INTEGER NOT NULL DEFAULT 0,
+  model_pref TEXT NOT NULL DEFAULT '',
+  rights TEXT NOT NULL DEFAULT 'private'
+);
+
+-- คีย์ไม่ซ้ำของแคชใช้ md5 ของต้นฉบับ (ต้นฉบับยาวหลายแสนตัว ใส่ดัชนีตรงๆ ไม่ได้)
+CREATE TABLE IF NOT EXISTS translation_cache (
+  id SERIAL PRIMARY KEY,
+  source_text TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  context_hash TEXT NOT NULL,
+  translated_text TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  model TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_translation_cache_key ON translation_cache (md5(source_text), profile, context_hash);
+
+CREATE TABLE IF NOT EXISTS glossary_entries (
+  id SERIAL PRIMARY KEY,
+  series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  target TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'term',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ DEFAULT now(),
+  origin TEXT NOT NULL DEFAULT 'manual',
+  avoid TEXT NOT NULL DEFAULT '',
+  profile TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'confirmed',
+  UNIQUE (series_id, source)
+);
+
+CREATE TABLE IF NOT EXISTS api_usage (
+  id SERIAL PRIMARY KEY,
+  model TEXT NOT NULL,
+  quota_day TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  status TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  duration_ms INTEGER,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_api_usage_model_day ON api_usage (model, quota_day);
+
+CREATE TABLE IF NOT EXISTS model_state (
+  model TEXT PRIMARY KEY,
+  exhausted_until BIGINT
+);
+
+CREATE TABLE IF NOT EXISTS character_images (
+  entry_id INTEGER PRIMARY KEY REFERENCES glossary_entries(id) ON DELETE CASCADE,
+  data BYTEA NOT NULL,
+  type TEXT NOT NULL,
+  updated_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS glossary_rejections (
+  series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+  source_lower TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (series_id, source_lower)
+);
+
+CREATE TABLE IF NOT EXISTS chapters (
+  id SERIAL PRIMARY KEY,
+  series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  source_text TEXT NOT NULL,
+  source_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  error TEXT,
+  ai_translation TEXT,
+  edited_translation TEXT,
+  summary TEXT,
+  model TEXT,
+  translated_at BIGINT,
+  read_at BIGINT,
+  created_at BIGINT NOT NULL,
+  title_th TEXT,
+  queued_at BIGINT,
+  number INTEGER,
+  title_custom INTEGER NOT NULL DEFAULT 0,
+  partial_translation TEXT,
+  partial_count INTEGER,
+  partial_skipped TEXT NOT NULL DEFAULT '[]',
+  refine_json TEXT,
+  manual INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (series_id, source_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_chapters_series_position ON chapters (series_id, position);
+CREATE INDEX IF NOT EXISTS idx_chapters_queued ON chapters (status, queued_at);
+
+CREATE TABLE IF NOT EXISTS chapter_flags (
+  id SERIAL PRIMARY KEY,
+  chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  paragraph_index INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  excerpt TEXT NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL,
+  resolved_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS idx_chapter_flags_chapter ON chapter_flags (chapter_id, resolved_at);
+CREATE INDEX IF NOT EXISTS idx_glossary_series ON glossary_entries (series_id);
+
+-- Supabase เปิด API อ่านตารางตรงจากหน้าเว็บได้ถ้าไม่ปิด: เปิด RLS ทุกตารางโดยไม่ให้สิทธิ์ใคร (server ต่อด้วยเจ้าของตาราง จึงไม่ติด)
+ALTER TABLE series ENABLE ROW LEVEL SECURITY;
+ALTER TABLE translation_cache ENABLE ROW LEVEL SECURITY;
+ALTER TABLE glossary_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE api_usage ENABLE ROW LEVEL SECURITY;
+ALTER TABLE model_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE character_images ENABLE ROW LEVEL SECURITY;
+ALTER TABLE glossary_rejections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chapters ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chapter_flags ENABLE ROW LEVEL SECURITY;
+`;
+
+const MIGRATIONS = [{ version: 1, name: 'baseline', sqlite: null, postgres: POSTGRES_BASELINE }];
+
+const TABLES = ['series', 'translation_cache', 'glossary_entries', 'api_usage', 'model_state', 'character_images', 'glossary_rejections', 'chapters', 'chapter_flags'];
+
+const splitSql = (sql) =>
+  sql
+    .split(/;\s*(?:\r?\n|$)/)
+    .map((s) => s.replace(/^\s*--.*$/gm, '').trim())
+    .filter(Boolean);
+
+// exec(sql) = คำสั่งเดียว (ไม่ผ่านตัวแปลง ?) · tx(fn) · dialect
+// คืนรุ่นที่เพิ่งรัน
+async function migrate({ dialect, exec, query, tx }) {
+  const now = dialect === 'postgres' ? 'BIGINT' : 'INTEGER';
+  await exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at ${now} NOT NULL)`);
+  const done = new Set((await query('SELECT version FROM schema_migrations')).map((r) => Number(r.version)));
+  const ran = [];
+  for (const m of MIGRATIONS) {
+    if (done.has(m.version)) continue;
+    await tx(async () => {
+      const sql = m[dialect];
+      if (typeof sql === 'function') await sql({ exec, query });
+      else if (sql) for (const statement of splitSql(sql)) await exec(statement);
+      await exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (${m.version}, '${m.name}', ${Date.now()})`);
+    });
+    ran.push(m.version);
+  }
+  return ran;
+}
+
+// server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า (ตอนที่อยู่ในคิว = กลับเข้าคิว) · รันตอนเปิดครั้งแรก
+const RESET_TRANSLATING = `UPDATE chapters SET status = CASE
+    WHEN queued_at IS NOT NULL THEN 'queued'
+    WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END
+  WHERE status = 'translating'`;
+
+module.exports = { MIGRATIONS, TABLES, migrate, splitSql, RESET_TRANSLATING, LATEST: MIGRATIONS.at(-1).version };

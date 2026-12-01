@@ -7,7 +7,7 @@ delete process.env.NMT_DISABLE_GEMINI;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../index');
-const db = require('../src/db/database');
+const sql = require('./sql');
 const modelClient = require('../src/services/modelClient');
 const gemini = require('../src/services/geminiTranslate');
 const queue = require('../src/services/queueWorker');
@@ -24,8 +24,8 @@ test.after(() => {
   modelClient.callModel = original;
   server.close();
 });
-test.beforeEach(() => {
-  db.exec('DELETE FROM api_usage; DELETE FROM model_state; DELETE FROM translation_cache; DELETE FROM series;');
+test.beforeEach(async () => {
+  await sql.exec('DELETE FROM api_usage; DELETE FROM model_state; DELETE FROM translation_cache; DELETE FROM series;');
   gemini.resetBusy();
   queue.reset();
   delete process.env.NMT_FIRST_CHUNK_MS;
@@ -68,7 +68,7 @@ test('แคชเก่าที่ย่อหน้าไม่ตรงไ�
   const { ids } = await story('Chapter 1: A\n\nOne.\n\nTwo.');
   modelClient.callModel = reply('บทที่ 1: เอ\n\nหนึ่ง\n\nสอง');
   await stream(`/chapters/${ids[0]}/translate/stream`);
-  db.prepare('UPDATE translation_cache SET translated_text = ?').run('ขาด');
+  await sql.run('UPDATE translation_cache SET translated_text = ?', ['ขาด']);
   assert.equal((await stream(`/chapters/${ids[0]}/translate/stream`)).at(-1).fromCache, false);
 });
 
@@ -76,7 +76,7 @@ test('กดหยุดกลางทาง: เก็บย่อหน้า
   const { ids } = await story('Chapter 1: A\n\nOne.\n\nTwo.\n\nThree.');
   const partialText = 'บทที่ 1: เอ\n\nหนึ่ง\n\nสอ';
   for (const quiet of [false, true]) {
-    db.prepare('UPDATE chapters SET partial_count = NULL, partial_translation = NULL').run();
+    await sql.run('UPDATE chapters SET partial_count = NULL, partial_translation = NULL');
     modelClient.callModel = ({ onChunk, signal }) =>
       new Promise((resolve, reject) => {
         onChunk(partialText);
@@ -127,7 +127,7 @@ test('ย่อหน้าเกินต้นฉบับ: เตือน �
   await stream(`/chapters/${ids[0]}/translate/stream`);
   assert.match((await chapter(ids[0])).error, /^ย่อหน้าเกิน 1/);
   assert.equal((await call('GET', `/series/${series.id}`)).data.warnCount, 1);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM translation_cache').get().n, 0);
+  assert.equal((await sql.get('SELECT COUNT(*) AS n FROM translation_cache')).n, 0);
   assert.equal((await call('PUT', `/chapters/${ids[0]}/translation`, { text: 'บทที่ 1: เอ\n\nหนึ่ง' })).data.error, null);
 });
 
@@ -179,7 +179,7 @@ test('ลบเรื่อง/ตอนระหว่างแปล: หย�
 test('AI ตอบมาพอดีกับที่เรื่องถูกลบ: ไม่มี FOREIGN KEY error', async () => {
   const { series, ids } = await story('Chapter 1: A\n\nArin met Boros.');
   modelClient.callModel = async (a) => {
-    db.prepare('DELETE FROM series WHERE id = ?').run(series.id);
+    await sql.run('DELETE FROM series WHERE id = ?', [series.id]);
     return reply(`บทที่ 1: เอ\n\nอาริน${TERMS}`)(a);
   };
   assert.equal((await stream(`/chapters/${ids[0]}/translate/stream`)).at(-1).error, 'ยกเลิกการแปลแล้ว');
@@ -222,7 +222,7 @@ test('ยกเลิกคิวพอดีกับที่รวดตอ�
 test('เริ่มแปลเองไม่ได้ขณะอยู่ในคิวหรือกำลังแปล', async () => {
   const { ids } = await story('Chapter 1: A\n\nOne.');
   for (const status of ['queued', 'translating']) {
-    db.prepare('UPDATE chapters SET status = ? WHERE id = ?').run(status, ids[0]);
+    await sql.run('UPDATE chapters SET status = ? WHERE id = ?', [status, ids[0]]);
     const r = await call('POST', `/chapters/${ids[0]}/manual`);
     assert.equal(r.status, 409);
     assert.match(r.data.error, /คิว/);

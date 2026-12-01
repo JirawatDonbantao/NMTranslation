@@ -21,7 +21,7 @@ function asyncNames() {
     for (const m of text.matchAll(/const (\w+) = \([^)]*\) =>\s*(?:\r?\n\s*)?db\.(?:tx|all|get|run)\(/g)) names.add(m[1]);
   }
   // ชื่อซ้ำกับฟังก์ชันธรรมดาในที่อื่น (ตัดออก ไม่งั้นเตือนผิด)
-  for (const common of ['run', 'get', 'all', 'start', 'call', 'send', 'stream', 'load', 'find', 'reset', 'put', 'block', 'id', 'check', 'fetchLinks', 'whenIdle', 'status', 'cancel', 'resolve', 'reject']) names.delete(common);
+  for (const common of ['run', 'get', 'all', 'start', 'call', 'send', 'stream', 'load', 'find', 'reset', 'put', 'block', 'id', 'check', 'fetchLinks', 'whenIdle', 'status', 'cancel', 'resolve', 'reject', 'query', 'exec', 'ready', 'migrate']) names.delete(common);
   return names;
 }
 

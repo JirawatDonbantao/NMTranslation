@@ -218,12 +218,7 @@ if (!chapterColumns.includes('manual')) db.exec('ALTER TABLE chapters ADD COLUMN
 // เฟส 3.7: สิทธิ์ของเรื่อง (config/rights.js) · เรื่องเดิมทั้งหมด = ส่วนตัว
 if (!seriesColumns.includes('rights')) db.exec("ALTER TABLE series ADD COLUMN rights TEXT NOT NULL DEFAULT 'private'");
 
-// server ปิดกลางทางระหว่างแปล → ตอนที่ค้าง "กำลังแปล" กลับไปสถานะก่อนหน้า (ตอนที่อยู่ในคิว = กลับเข้าคิว)
-db.exec(`
-  UPDATE chapters SET status = CASE
-      WHEN queued_at IS NOT NULL THEN 'queued'
-      WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END
-  WHERE status = 'translating'
-`);
+// คืนสถานะตอนที่ค้าง "กำลังแปล" ย้ายไป client.js ready() (ใช้ทั้ง SQLite และ Postgres) · เฟส 4.3b
+// โครงตารางที่เพิ่มหลังจากนี้: เพิ่มเป็นรุ่นใหม่ใน migrations.js ไม่เติมในไฟล์นี้แล้ว
 
 module.exports = db;

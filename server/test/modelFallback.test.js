@@ -5,7 +5,7 @@ process.env.GEMINI_MODELS = 'gemini-3.6-flash,gemini-3.8-flash,gemini-4-hydrogen
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const db = require('../src/db/database');
+const sql = require('./sql');
 const modelClient = require('../src/services/modelClient');
 const gemini = require('../src/services/geminiTranslate');
 const usageRepo = require('../src/db/usageRepo');
@@ -27,8 +27,8 @@ function fakeModels(behaviour) {
   return called;
 }
 
-test.beforeEach(() => {
-  db.exec('DELETE FROM api_usage; DELETE FROM model_state;');
+test.beforeEach(async () => {
+  await sql.exec('DELETE FROM api_usage; DELETE FROM model_state;');
   gemini.resetBusy();
 });
 test.after(() => {

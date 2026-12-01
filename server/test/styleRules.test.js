@@ -5,7 +5,7 @@ process.env.NMT_DISABLE_GEMINI = '1';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../index');
-const db = require('../src/db/database');
+const sql = require('./sql');
 const { STYLE_RULES, findStyleHits, findStyleMatches } = require('../src/utils/styleCheck');
 const { findIssues } = require('../src/utils/issues');
 const { LIMITS, activeRules, effectiveRules, parseRules, putRule, serializeRules, validateRule } = require('../src/services/styleRules');
@@ -27,7 +27,7 @@ let n = 0;
 async function story(...translations) {
   const series = (await call('POST', '/series', { name: `Style ${++n}` })).data;
   const { added } = (await call('POST', `/series/${series.id}/chapters`, { items: translations.map((t, i) => ({ text: `Chapter ${i + 1}: A ${n}\n\n${t.split('\n').map((_, k) => `Line ${k}.`).join('\n\n')}` })) })).data;
-  added.forEach((c, i) => db.prepare("UPDATE chapters SET status = 'done', ai_translation = ? WHERE id = ?").run(`บทที่ ${i + 1}: ก\n\n${translations[i].split('\n').join('\n\n')}`, c.id));
+  for (const [i, c] of added.entries()) await sql.run("UPDATE chapters SET status = 'done', ai_translation = ? WHERE id = ?", [`บทที่ ${i + 1}: ก\n\n${translations[i].split('\n').join('\n\n')}`, c.id]);
   return { url: `/series/${series.id}`, ids: added.map((c) => c.id) };
 }
 const rule = (word, extra = {}) => ({ word, max: 0, hint: '', except: [], ...extra });
@@ -116,7 +116,7 @@ test('API: ตัวอย่างก่อนบันทึก ไม่เ�
   assert.equal((await call('GET', url)).data.styleRules.length, 0);
   // ต้นฉบับค้างอยู่ในคำแปล (แปลเองยังไม่ครบ)
   const source = (await call('GET', `/chapters/${ids[0]}`)).data.sourceText;
-  db.prepare('UPDATE chapters SET ai_translation = ? WHERE id = ?').run(source, ids[0]);
+  await sql.run('UPDATE chapters SET ai_translation = ? WHERE id = ?', [source, ids[0]]);
   assert.equal((await preview(rule('Line'))).count, 0);
 });
 

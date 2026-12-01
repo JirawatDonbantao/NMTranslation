@@ -9,7 +9,7 @@
 | 2 | ลืม `await` แล้วเขียนไม่เสร็จหรือ error หาย | สูง | สูง | ✅ 4.3a: `test/asyncCalls.test.js` อ่านโค้ดหาการเรียก async ที่ไม่ได้ await (ไม่ต้องลง lint เพิ่ม) | 4.3a |
 | 3 | กดแปลซ้อน/ชนคิว: ตอนนี้กันด้วยการเช็กสถานะแบบ sync | กลาง | กลาง | ✅ 4.3a: `claimForTranslate` / `claimQueued` / เข้าคิวเฉพาะตอนที่ยังว่าง ในคำสั่งเดียว | 4.3a |
 | 4 | บันทึกหลายคำสั่งที่ยังไม่อยู่ใน transaction (`saveTranslation`, `saveEdited`, `mergeWithAi`, `unmerge`) server ดับกลางทาง = สถานะค้างครึ่ง | ต่ำ | กลาง | ✅ 4.3a: ทั้งสี่ + markFailed/markCancelled/addChapters/enqueue อยู่ใน tx | 4.3a |
-| 5 | SQL ใช้ได้เฉพาะ SQLite: `INSERT OR IGNORE`, `COLLATE NOCASE`, `PRAGMA`, `lastInsertRowid`, จริง/เท็จเป็น 0/1, `COUNT` ของ Postgres เป็นข้อความ, error code ซ้ำ | สูง | กลาง | รันชุด test เดียวกันกับทั้งสองฐานใน CI | 4.3e |
+| 5 | SQL ใช้ได้เฉพาะ SQLite: `INSERT OR IGNORE`, `COLLATE NOCASE`, `PRAGMA`, `lastInsertRowid`, จริง/เท็จเป็น 0/1, `COUNT` ของ Postgres เป็นข้อความ, error code ซ้ำ | สูง | กลาง | ✅ 4.3b: test ทั้งชุดรันบน SQLite, PGlite และ Postgres จริงใน CI · ตารางสองฐานตรวจว่าคอลัมน์ตรงกัน | 4.3e |
 | 6 | ย้ายข้อมูลแล้วข้อความเพี้ยนหรือไม่ครบ | กลาง | สูง | สำรอง, โหมดลอง, เทียบทุกตอน, ไม่แตะไฟล์เดิม | 4.3e |
 | 7 | คิวจำสถานะบางส่วนในหน่วยความจำ (ตอนที่ต้องแปลเดี่ยว, เวลารอ) และคิดว่ามี server ตัวเดียว | กลาง | กลาง | รัน server ตัวเดียวใน V1 และเขียนไว้ในคู่มือ deploy | 4.8 |
 
