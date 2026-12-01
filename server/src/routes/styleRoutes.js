@@ -2,7 +2,7 @@
 const express = require('express');
 const chapterRepo = require('../db/chapterRepo');
 const repo = require('../db/glossaryRepo');
-const db = require('../db/client');
+const { txRoute } = require('../utils/txRoute');
 const { LIMITS, SHORT, builtinOf, conflictWith, effectiveRules, putRule, validateRule } = require('../services/styleRules');
 const { findStyleMatches } = require('../utils/styleCheck');
 const { splitParagraphs } = require('../utils/paragraphs');
@@ -87,7 +87,7 @@ router.post('/series/:id/style-rules/preview', async (req, res) => {
 });
 
 // body: { word, max, hint, except, off, previous?, isNew? }
-router.put('/series/:id/style-rules', (req, res) => db.tx(async () => {
+router.put('/series/:id/style-rules', txRoute(async (req, res) => {
   const series = await seriesOf(req, res);
   if (!series) return undefined;
   const previous = typeof req.body?.previous === 'string' ? req.body.previous : null;
@@ -97,7 +97,7 @@ router.put('/series/:id/style-rules', (req, res) => db.tx(async () => {
 }));
 
 // ?word= · ของระบบ = คืนค่าเดิม · ที่เพิ่มเอง = ลบ
-router.delete('/series/:id/style-rules', (req, res) => db.tx(async () => {
+router.delete('/series/:id/style-rules', txRoute(async (req, res) => {
   const series = await seriesOf(req, res);
   if (!series) return undefined;
   const word = typeof req.query.word === 'string' ? req.query.word : '';

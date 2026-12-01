@@ -19,6 +19,7 @@ const { streamNdjson } = require('../utils/ndjson');
 const { protectedTerms, replaceInText, PRIVATE_USE } = require('../utils/replace');
 const activeJobs = require('../services/activeJobs');
 const queueWorker = require('../services/queueWorker');
+const { txRoute } = require('../utils/txRoute');
 const { MODELS } = require('../config/models');
 const { refineChapter } = require('../services/refine');
 const { MAX_PEOPLE, surveyCandidates, surveyCharacters } = require('../services/characterSurvey');
@@ -241,7 +242,7 @@ router.delete('/chapters/:id/translation', async (req, res) => {
 
 // แก้ทีละย่อหน้า body: { text } หรือ { revert: true } (ย้อนย่อหน้านี้เป็นฉบับ AI)
 // index = ลำดับย่อหน้า (นับเฉพาะบรรทัดที่มีเนื้อหา เริ่ม 0) ของฉบับที่แสดงอยู่
-router.put('/chapters/:id/paragraphs/:index', (req, res) => chapterRepo.inTransaction(() => editParagraph(req, res)));
+router.put('/chapters/:id/paragraphs/:index', txRoute((req, res) => editParagraph(req, res)));
 async function editParagraph(req, res) {
   const id = toId(req.params.id);
   const chapter = id ? await chapterRepo.getChapter(id) : null;
@@ -310,7 +311,8 @@ router.post('/flags/:id/resolve', async (req, res) => {
 // ---------- ค้น-แทนที่ทุกตอน (เช่น แก้ศัพท์แล้วอยากเปลี่ยนในตอนที่แปลไปแล้ว) ----------
 // body: { from, to, dryRun? } · dryRun = นับให้ดูก่อน (จำนวนจุด/ตอน + ตัวอย่าง) ยังไม่บันทึก
 // บันทึกเป็นฉบับแก้ของแต่ละตอน (ฉบับ AI ไม่ถูกแตะ ย้อนได้) · คำที่เป็นส่วนของศัพท์ที่ยาวกว่าจะไม่ถูกแตะ
-router.post('/series/:id/replace', (req, res) => (req.body?.dryRun ? replaceAll(req, res) : chapterRepo.inTransaction(() => replaceAll(req, res))));
+const replaceInTx = txRoute((req, res) => replaceAll(req, res));
+router.post('/series/:id/replace', (req, res) => (req.body?.dryRun ? replaceAll(req, res) : replaceInTx(req, res)));
 async function replaceAll(req, res) {
   const id = toId(req.params.id);
   if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
@@ -639,7 +641,7 @@ router.post('/chapters/:id/refine', async (req, res) => {
 
 // รับ/ไม่รับข้อเสนอเกลา body: { accept: [เลขย่อหน้า], reject: [เลขย่อหน้า] } หรือ { acceptAll: true } / { rejectAll: true }
 // รับ = แทนย่อหน้านั้นในฉบับแก้ (ฉบับ AI ยังอยู่) · ย่อหน้าที่ถูกแก้ไปแล้วหลังกดเกลา (ไม่ตรงกับตอนเกลา) ไม่ทับ → คืนใน stale
-router.post('/chapters/:id/refine/resolve', (req, res) => chapterRepo.inTransaction(() => resolveRefine(req, res)));
+router.post('/chapters/:id/refine/resolve', txRoute((req, res) => resolveRefine(req, res)));
 async function resolveRefine(req, res) {
   const id = toId(req.params.id);
   const chapter = id ? await chapterRepo.getChapter(id) : null;

@@ -3,7 +3,6 @@ const { MODELS } = require('../config/models');
 const { isRights } = require('../config/rights');
 const { mergeProfile, normalizeProfile, serializeProfile, applySuggestion, normalizeSuggestion, aliasNames, MAX_ALIASES } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
-const db = require('../db/client');
 const activeJobs = require('../services/activeJobs');
 const queueWorker = require('../services/queueWorker');
 const { listCharacters, mergeSuggestions } = require('../services/characterIndex');
@@ -21,8 +20,8 @@ const MAX_NAME = 200;
 const cleanText = (value) => (typeof value === 'string' ? value.trim() : '');
 // ซ้ำ: SQLite = SQLITE_CONSTRAINT_UNIQUE · Postgres = 23505
 const isUniqueError = (error) => error?.code === 'SQLITE_CONSTRAINT_UNIQUE' || error?.code === '23505';
-// อ่าน → ตรวจ → เขียน ต้องอยู่ใน tx เดียว (สองหน้าจอแก้พร้อมกัน ไม่ทับกันเงียบๆ)
-const inTx = (handler) => (req, res) => db.tx(() => handler(req, res));
+// อ่าน → ตรวจ → เขียน ต้องอยู่ใน tx เดียว (สองหน้าจอแก้พร้อมกัน ไม่ทับกันเงียบๆ) · ตอบหลัง commit
+const { txRoute: inTx } = require('../utils/txRoute');
 
 // ตรวจข้อมูลศัพท์หนึ่งรายการ คืน { entry } หรือ { error }
 function validateEntry(body, { partial = false } = {}) {
