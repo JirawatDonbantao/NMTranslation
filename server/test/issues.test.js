@@ -51,3 +51,12 @@ test('ระบายสี: ช่วงทับกันเหลืออั
   assert.deepEqual([stepPlace(issues[0], 1, 1), stepPlace(issues[0], 0, -1)], [0, 1]);
   assert.deepEqual(issuesAt(issues, 2).map((i) => i.key), ['a']);
 });
+
+test('เตือนเครื่องหมายความคิดผิด: ต้นฉบับเป็นความคิดแต่คำแปลไม่ใช่ ‘…’ · ดอกจันที่ต้นฉบับไม่มี', () => {
+  const source = "Chapter 1: A\n\n'What?'\n\n'Fine.'\n\nHe left.\n\n*Bold* move.";
+  const text = 'บทที่ 1: เอ\n\n*อะไรนะ?*\n\n‘ก็ได้’\n\nเขา*จาก*ไป\n\n*กล้า*มาก';
+  const issues = findIssues(text, { source }).filter((i) => i.key === 'typo:thought');
+  assert.equal(issues.length, 1);
+  assert.deepEqual(issues[0].places.map((p) => p.index), [1, 3]);
+  assert.deepEqual(findIssues(text, {}).filter((i) => i.key === 'typo:thought'), [], 'ไม่มีต้นฉบับ = ไม่เตือน');
+});

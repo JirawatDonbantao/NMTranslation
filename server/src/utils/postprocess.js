@@ -199,7 +199,42 @@ function restoreQuestionMarks(sourceText, translation) {
   return { text: lines.join('\n'), restored };
 }
 
-// sourceText (ถ้าส่งมา) ใช้เติม ? คืนตามต้นฉบับ
+// ---------- ความคิดในใจ ----------
+// ต้นฉบับเขียนความคิดทั้งย่อหน้าใน ' ' (Shadow Slave) → คำแปลต้องเป็น ‘…’ เสมอ
+// AI บางรอบใส่ *…* (ตัวเอียง markdown) หรือ “…” (กลายเป็นบทพูด) หรือ ' ตรงที่แปลงไม่ได้ · เจอจริง 2 ธ.ค. 2026: 60 ย่อหน้าใน 362 บท
+// เทียบรายย่อหน้า: จำนวนย่อหน้าไม่ตรงต้นฉบับ = ไม่แตะ (ตัวเตือนจับแทน)
+const isThoughtSource = (s) => /^'[^\n]*[^\s'][^\n]*'$/.test(s.trim()) && !/^'[^']*'\s+\S/.test(s.trim());
+const THOUGHT_WRAPPERS = [/^\*+([^*\n]+?)\*+$/, /^'([^\n]+)'$/, /^“([^\n]+)”$/, /^"([^\n]+)"$/, /^‘([^\n]+)’$/, /^‘([^\n]+)'$/, /^'([^\n]+)’$/];
+function thoughtText(line) {
+  const t = line.trim();
+  for (const re of THOUGHT_WRAPPERS) {
+    const m = re.exec(t);
+    if (m) return m[1].trim();
+  }
+  return /^[*'"“‘]|[*'"”’]$/.test(t) ? null : t; // ไม่มีเครื่องหมายเลย = ห่อให้ · มีครึ่งเดียว = ไม่เดา
+}
+function fixThoughtMarks(sourceText, translation) {
+  if (!sourceText) return { text: translation, fixed: 0 };
+  const sourceLines = splitParagraphs(sourceText).map((p) => p.text);
+  const lines = translation.split('\n');
+  const contentIndexes = splitParagraphs(translation).map((p) => p.index);
+  if (sourceLines.length !== contentIndexes.length) return { text: translation, fixed: 0 };
+  let fixed = 0;
+  contentIndexes.forEach((lineIndex, i) => {
+    if (!isThoughtSource(sourceLines[i])) return;
+    const line = lines[lineIndex];
+    const inner = thoughtText(line);
+    if (inner === null || !inner) return;
+    const next = `‘${inner}’`;
+    if (next !== line.trim()) {
+      lines[lineIndex] = next;
+      fixed += 1;
+    }
+  });
+  return { text: lines.join('\n'), fixed };
+}
+
+// sourceText (ถ้าส่งมา) ใช้เติม ? คืนตามต้นฉบับ และจัดเครื่องหมายความคิดในใจ
 function postprocessTranslation(text, sourceText = '') {
   const normalized = removeMidSentenceColons(
     removeAddedEndMarker(
@@ -210,7 +245,8 @@ function postprocessTranslation(text, sourceText = '') {
     ),
     sourceText
   );
-  const { text: withQuestions, restored } = restoreQuestionMarks(sourceText, normalized);
+  const { text: thoughts } = fixThoughtMarks(sourceText, normalized);
+  const { text: withQuestions, restored } = restoreQuestionMarks(sourceText, thoughts);
   return { text: withQuestions, leftovers: findLeftovers(withQuestions), questionMarksRestored: restored };
 }
 
@@ -226,5 +262,7 @@ module.exports = {
   findLeftovers,
   findLeftoverMatches,
   restoreQuestionMarks,
+  fixThoughtMarks,
+  isThoughtSource,
   postprocessTranslation,
 };

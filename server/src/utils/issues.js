@@ -2,7 +2,7 @@
 // ตัวตรวจเดิมนับทั้งบทอย่างเดียว ผู้ใช้หาไม่เจอ (25 พ.ย. 2026 บท 29 “ทั้้ง”)
 const { splitParagraphs } = require('./paragraphs');
 const { STYLE_RULES, TYPO_RULES, findStyleMatches } = require('./styleCheck');
-const { findLeftoverMatches } = require('./postprocess');
+const { findLeftoverMatches, isThoughtSource } = require('./postprocess');
 const { parseAvoid } = require('../services/glossary');
 
 const MAX_PLACES = 50; // ต่อเรื่องที่เตือน
@@ -38,8 +38,8 @@ function occurrences(text, word) {
 
 // text = คำแปลเต็ม · skip = เลขย่อหน้าที่ยังไม่แปล (แปลเอง) · entries = ศัพท์ ณ บทนี้ · pronounHits = ผลจากตัวตรวจสรรพนาม
 // คืน [{ key, kind, title, hint, count, places: [{ index, start, end, text }] }] · start/end นับในข้อความย่อหน้าที่ตัดช่องว่างหัวท้ายแล้ว
-// styleRules = สำนวนที่ใช้ของเรื่อง (ไม่ส่ง = ชุดของระบบ)
-function findIssues(text, { skip = [], entries = [], pronounHits = [], styleRules = STYLE_RULES } = {}) {
+// styleRules = สำนวนที่ใช้ของเรื่อง (ไม่ส่ง = ชุดของระบบ) · source = ต้นฉบับ (เทียบเครื่องหมายความคิด)
+function findIssues(text, { skip = [], entries = [], pronounHits = [], styleRules = STYLE_RULES, source = '' } = {}) {
   if (!text) return [];
   const skipped = new Set(skip);
   const paragraphs = splitParagraphs(text).map((p, index) => ({ index, text: p.text.trim() })).filter((p) => !skipped.has(p.index));
@@ -93,6 +93,18 @@ function findIssues(text, { skip = [], entries = [], pronounHits = [], styleRule
     const unique = found.filter(([a, b], i) => found.findIndex(([c, d]) => c === a && d === b) === i).sort((x, y) => x[0] - y[0]);
     if (!unique.length) add('pronoun', `${hit.index}:${hit.name}:${hit.word}`, title, hit.expected, { index: p.index, start: 0, end: 0, text: hit.word });
     for (const [start, end] of unique) add('pronoun', `${hit.index}:${hit.name}:${hit.word}`, title, hit.expected, { index: p.index, start, end, text: p.text.slice(start, end) });
+  }
+
+  // ความคิดในใจ: ต้นฉบับเป็น '…' แต่คำแปลไม่ใช่ ‘…’ (ดอกจัน / “บทพูด” / ' ตรง) · ดอกจันที่ต้นฉบับไม่มี
+  const sourceParagraphs = source ? splitParagraphs(source).map((p) => p.text.trim()) : [];
+  const aligned = sourceParagraphs.length === splitParagraphs(text).length;
+  for (const p of paragraphs) {
+    const src = aligned ? sourceParagraphs[p.index] : null;
+    const wrongThought = src && isThoughtSource(src) && !/^‘[^\n]*’$/.test(p.text);
+    const strayStar = src !== null && /\*/.test(p.text) && !/\*/.test(src ?? '');
+    if (wrongThought || strayStar) {
+      add('typo', 'thought', 'เครื่องหมายความคิดผิด', 'ความคิดในใจใช้ ‘…’ (ไม่ใช่ *…* หรือ “…”)', { index: p.index, start: 0, end: Math.min(p.text.length, 40), text: p.text.slice(0, 40) });
+    }
   }
 
   const ORDER = { typo: 0, avoid: 1, leftover: 2, pronoun: 3, style: 4 };

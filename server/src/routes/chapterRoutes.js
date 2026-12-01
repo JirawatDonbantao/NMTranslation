@@ -162,7 +162,7 @@ async function chapterView(chapter) {
     styleHits: findStyleHits(checked, styleRules, entries.map((e) => e.target)),
     typoHits: findTypoHits(checked),
     pronounHits,
-    issues: findIssues(text, { skip: progress?.untranslated, entries, pronounHits, styleRules }), // จุดที่ต้องตรวจ + ตำแหน่ง
+    issues: findIssues(text, { skip: progress?.untranslated, entries, pronounHits, styleRules, source: chapter.sourceText }), // จุดที่ต้องตรวจ + ตำแหน่ง
     manualProgress: progress,
     flags: await flagRepo.listForChapter(chapter.id),
   };

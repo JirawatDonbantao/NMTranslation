@@ -166,3 +166,17 @@ test('เตือนลิงก์เว็บที่หลุดในค�
   const found = findLeftovers('ไปที่ https://foo.com/bar นะ');
   assert.deepEqual(found.map((f) => [f.type, f.text]), [['ลิงก์', 'https://foo.com/bar']]);
 });
+
+// 2 ธ.ค. 2026 บท 151: ความคิด 'What is going on?' ออกมาเป็น *…* · ทั้งเรื่องเจอ 60 ย่อหน้า (ดอกจัน / “บทพูด” / ' ตรง)
+test('ความคิดในใจ: ต้นฉบับ \'…\' ทั้งย่อหน้า → คำแปลเป็น ‘…’ เสมอ · ไม่แตะบทพูด ประโยคผสม และย่อหน้าที่จำนวนไม่ตรง', () => {
+  const { fixThoughtMarks, isThoughtSource, postprocessTranslation } = require('../src/utils/postprocess');
+  const src = "Chapter 1: A\n\n'What is going on? Are we expecting trouble?'\n\n'Damn,' he thought.\n\n\"Hi.\"\n\n'Okay.'\n\n'Why?'\n\n'It's Sunny's.'";
+  const tr = 'บทที่ 1: เอ\n\n*เกิดอะไรขึ้น? เรากำลังรอรับมือกับปัญหาอยู่หรือไง?*\n\n‘ให้ตายสิ’ เขาคิด\n\n“ไง”\n\n“โอเค”\n\nทำไม?\n\n\'มันของซันนี่\'';
+  const out = fixThoughtMarks(src, tr);
+  assert.equal(out.fixed, 4);
+  assert.deepEqual(out.text.split('\n\n').slice(1), ['‘เกิดอะไรขึ้น? เรากำลังรอรับมือกับปัญหาอยู่หรือไง?’', '‘ให้ตายสิ’ เขาคิด', '“ไง”', '‘โอเค’', '‘ทำไม?’', '‘มันของซันนี่’']);
+  assert.deepEqual(fixThoughtMarks(src, 'บทที่ 1: เอ\n\n*คิด*').fixed, 0, 'ย่อหน้าไม่ตรง = ไม่เดา');
+  assert.deepEqual(["'Damn,' he thought.", "'Okay.'", "'Sunny' was here.", "''"].map(isThoughtSource), [false, true, false, false]);
+  // ผ่านขั้นหลังแปลทั้งหมด (ตัวที่ใช้จริงตอนแปล)
+  assert.equal(postprocessTranslation('บทที่ 1: เอ\n\n*เกิดอะไรขึ้น?*', "Chapter 1: A\n\n'What is going on?'").text, 'บทที่ 1: เอ\n\n‘เกิดอะไรขึ้น?’');
+});
