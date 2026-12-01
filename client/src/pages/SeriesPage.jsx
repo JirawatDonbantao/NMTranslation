@@ -13,6 +13,7 @@ import { useElapsed, useTranslateRunner } from '../lib/useTranslateRunner'
 import { attemptText } from '../lib/attempt'
 import { shortLabel } from '../lib/chapters'
 import ChapterList from '../components/ChapterList'
+import TrashPanel from '../components/TrashPanel'
 import SeriesNav from '../components/SeriesNav'
 import { useToast } from '../lib/useToast'
 import { useSeriesDraft } from '../lib/useSeriesDraft'
@@ -33,6 +34,7 @@ function SeriesPage({ seriesId, mode, route }) {
   const translator = mode === 'translator'
   const inSettings = translator && route.query.get('tab') === 'settings'
   const [toast, showToast] = useToast()
+  const [trashKey, setTrashKey] = useState(0) // เปลี่ยน = ถังขยะโหลดใหม่
 
   const load = useCallback(
     () =>
@@ -223,14 +225,16 @@ function SeriesPage({ seriesId, mode, route }) {
   const deleteChapter = async (chapter) => {
     const ok = await confirm({
       title: `ลบ “${chapter.titleTh ?? chapter.title}”?`,
-      lines: ['ต้นฉบับ คำแปล และจุดที่แก้ของตอนนี้หายถาวร', 'กู้คืนไม่ได้ ต้องเพิ่มตอนใหม่', 'ไม่ใช้คำขอ'],
-      confirmLabel: 'ลบตอนนี้',
+      lines: ['ย้ายไปถังขยะ กู้คืนได้ภายใน 30 วัน แล้วระบบจะลบจริง', 'ไม่ใช้คำขอ'],
+      confirmLabel: 'ย้ายไปถังขยะ',
       cancelLabel: 'เก็บไว้',
       tone: 'danger',
     })
     if (!ok) return
     try {
       await apiRequest(`/chapters/${chapter.id}`, { method: 'DELETE' })
+      setTrashKey((k) => k + 1)
+      showToast('ย้ายไปถังขยะแล้ว กู้คืนได้ท้ายรายการตอน')
       load()
     } catch (err) {
       setError(err.message)
@@ -511,6 +515,7 @@ function SeriesPage({ seriesId, mode, route }) {
               remove: deleteChapter,
             }}
           />
+          {translator && <TrashPanel seriesId={seriesId} refreshKey={trashKey} onRestored={load} confirm={confirm} showToast={showToast} />}
           {translator && chapters.length > 0 && (
             <details className="text-sm">
               <summary className="min-h-11 cursor-pointer py-2 text-text-muted">โมเดลสำหรับแปลทีละตอน</summary>

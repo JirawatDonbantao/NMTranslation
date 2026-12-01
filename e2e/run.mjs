@@ -280,6 +280,31 @@ test('ข้อมูลตัวละคร: แก้ช่องหนึ่
   assert.deepEqual([saved.profile.others, saved.profile.suggested], ['เจ้า', { self: 'ข้า' }])
 })
 
+test('ถังขยะ: ลบตอน = ย้ายไปถัง กู้คืนได้ · ลบถาวรต้องยืนยัน', async (b) => {
+  const { series, chapters } = await story(2, { done: true })
+  await b.load(`#/s/${series.id}`)
+  await b.click('คำสั่งของ บทที่ 1')
+  await b.click('ลบตอน')
+  await b.see('กู้คืนได้ภายใน 30 วัน')
+  await b.click('ย้ายไปถังขยะ', 'dialog[open]')
+  await b.see('ถังขยะ (1 ตอน)')
+  assert.equal(await b.run(`(${row(1)}).length`), 0, 'ตอนหายจากรายการ')
+  await b.run(`document.querySelector('details summary') && [...document.querySelectorAll('details')].find((d) => d.innerText.includes('ถังขยะ')).setAttribute('open', '')`)
+  await b.click('กู้คืน')
+  await b.until(`(${row(1)}).length > 0`)
+  await b.until(`!document.body.innerText.includes('ถังขยะ (')`)
+  assert.deepEqual((await api('GET', `/series/${series.id}/chapters`)).map((c) => c.id), chapters.map((c) => c.id))
+  await api('DELETE', `/chapters/${chapters[1].id}`)
+  await b.cdp('Page.reload') // ลบจากอีกเครื่อง → รีเฟรชแล้วเห็นในถัง
+  await b.see('ถังขยะ (1 ตอน)')
+  await b.run(`[...document.querySelectorAll('details')].find((d) => d.innerText.includes('ถังขยะ')).setAttribute('open', '')`)
+  await b.click('ลบ บทที่ 2')
+  await b.see('กู้คืนไม่ได้')
+  await b.click('ลบถาวร', 'dialog[open]')
+  await b.until(`!document.body.innerText.includes('ถังขยะ (')`)
+  assert.deepEqual((await api('GET', `/series/${series.id}/trash`)).chapters, [])
+})
+
 // เลือกคำในย่อหน้าคำแปลแบบลากเมาส์
 const select = (index, word, side = 'target') => `(() => { const box = document.querySelector('[data-pick=${side}][data-para="${index}"]'); const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); let n; while ((n = walk.nextNode())) { const at = n.data.indexOf(${JSON.stringify(word)}); if (at < 0) continue; const r = document.createRange(); r.setStart(n, at); r.setEnd(n, at + ${word.length}); getSelection().removeAllRanges(); getSelection().addRange(r); return true } return false })()`
 

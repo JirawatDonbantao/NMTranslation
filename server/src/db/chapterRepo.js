@@ -69,7 +69,7 @@ function mergeWarning(sourceText, typedText, aiText) {
 }
 
 async function listChapters(seriesId) {
-  const rows = (await db.all(`SELECT ${LIST_COLUMNS} FROM chapters WHERE series_id = ? ORDER BY position, id`, [seriesId])).map(toListItem);
+  const rows = (await db.all(`SELECT ${LIST_COLUMNS} FROM chapters WHERE series_id = ? AND deleted_at IS NULL ORDER BY position, id`, [seriesId])).map(toListItem);
   const out = [];
   for (const c of rows) out.push(c.manual && c.hasEdit ? { ...c, manualCounts: await manualCounts(c.id) } : c);
   return out;
@@ -90,14 +90,14 @@ async function getChapter(id) {
     `SELECT ${LIST_COLUMNS}, source_text AS sourceText, ai_translation AS aiTranslation,
       edited_translation AS editedTranslation, summary,
       partial_translation AS partialTranslation, partial_skipped AS partialSkippedJson, refine_json AS refineJson
-     FROM chapters WHERE id = ?`,
+     FROM chapters WHERE id = ? AND deleted_at IS NULL`,
     [id]
   );
   if (!row) return null;
   const neighbour = async (op, order) =>
     (
       await db.get(
-        `SELECT id FROM chapters WHERE series_id = ? AND (position ${op} ? OR (position = ? AND id ${op} ?))
+        `SELECT id FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND (position ${op} ? OR (position = ? AND id ${op} ?))
          ORDER BY position ${order}, id ${order} LIMIT 1`,
         [row.seriesId, row.position, row.position, row.id]
       )
@@ -117,7 +117,7 @@ async function listTexts(seriesId) {
   const rows = await db.all(
     `SELECT id, position, title, title_th AS titleTh, source_text AS sourceText,
        COALESCE(edited_translation, ai_translation) AS text, (edited_translation IS NOT NULL) AS hasEdit
-     FROM chapters WHERE series_id = ? ORDER BY position, id`,
+     FROM chapters WHERE series_id = ? AND deleted_at IS NULL ORDER BY position, id`,
     [seriesId]
   );
   return rows.map((row) => ({ ...row, hasEdit: Boolean(row.hasEdit) }));
@@ -128,7 +128,7 @@ async function listBook(seriesId) {
   const rows = await db.all(
     `SELECT id, title, title_th AS titleTh, title_custom AS titleCustom, COALESCE(edited_translation, ai_translation) AS text,
        (ai_translation IS NOT NULL OR (manual = 1 AND edited_translation IS NOT NULL)) AS hasTranslation
-     FROM chapters WHERE series_id = ? ORDER BY position, id`,
+     FROM chapters WHERE series_id = ? AND deleted_at IS NULL ORDER BY position, id`,
     [seriesId]
   );
   return rows.map((row) => ({ ...row, hasTranslation: Boolean(row.hasTranslation) }));
@@ -136,7 +136,7 @@ async function listBook(seriesId) {
 
 // สรุปตอน + ชื่อตอนที่ผู้ใช้ตั้งเอง (ค้น-แทนที่ชื่อ: สองที่นี้ไม่อยู่ในคำแปล)
 function listExtras(seriesId) {
-  return db.all('SELECT id, summary, CASE WHEN title_custom = 1 THEN title_th END AS customTitle FROM chapters WHERE series_id = ? ORDER BY position, id', [seriesId]);
+  return db.all('SELECT id, summary, CASE WHEN title_custom = 1 THEN title_th END AS customTitle FROM chapters WHERE series_id = ? AND deleted_at IS NULL ORDER BY position, id', [seriesId]);
 }
 async function setCustomTitle(id, titleTh) {
   await db.run('UPDATE chapters SET title_th = ? WHERE id = ? AND title_custom = 1', [titleTh, id]);
@@ -148,7 +148,7 @@ const inTransaction = (fn) => db.tx(fn);
 function listTranslatedSources(seriesId) {
   return db.all(
     `SELECT id, number, source_text AS sourceText FROM chapters
-     WHERE series_id = ? AND COALESCE(edited_translation, ai_translation) IS NOT NULL ORDER BY position, id`,
+     WHERE series_id = ? AND deleted_at IS NULL AND COALESCE(edited_translation, ai_translation) IS NOT NULL ORDER BY position, id`,
     [seriesId]
   );
 }
@@ -160,7 +160,7 @@ async function numberAt(id) {
   return (
     (
       await db.get(
-        'SELECT number FROM chapters WHERE series_id = ? AND number IS NOT NULL AND (position < ? OR (position = ? AND id < ?)) ORDER BY position DESC, id DESC LIMIT 1',
+        'SELECT number FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND number IS NOT NULL AND (position < ? OR (position = ? AND id < ?)) ORDER BY position DESC, id DESC LIMIT 1',
         [row.seriesId, row.position, row.position, id]
       )
     )?.number ?? 0
@@ -168,23 +168,23 @@ async function numberAt(id) {
 }
 // บทล่าสุดที่แปลแล้ว (0 = ยังไม่มี)
 async function latestTranslated(seriesId) {
-  return (await db.get('SELECT MAX(number) AS n FROM chapters WHERE series_id = ? AND COALESCE(edited_translation, ai_translation) IS NOT NULL', [seriesId]))?.n ?? 0;
+  return (await db.get('SELECT MAX(number) AS n FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND COALESCE(edited_translation, ai_translation) IS NOT NULL', [seriesId]))?.n ?? 0;
 }
 async function listTranslatedIds(seriesId) {
-  const rows = await db.all('SELECT id FROM chapters WHERE series_id = ? AND COALESCE(edited_translation, ai_translation) IS NOT NULL ORDER BY position, id', [seriesId]);
+  const rows = await db.all('SELECT id FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND COALESCE(edited_translation, ai_translation) IS NOT NULL ORDER BY position, id', [seriesId]);
   return rows.map((row) => row.id);
 }
 
 // ต้นฉบับทุกตอน
 function listSources(seriesId) {
-  return db.all('SELECT id, number, source_text AS sourceText FROM chapters WHERE series_id = ? ORDER BY position, id', [seriesId]);
+  return db.all('SELECT id, number, source_text AS sourceText FROM chapters WHERE series_id = ? AND deleted_at IS NULL ORDER BY position, id', [seriesId]);
 }
 
 // ตอนเดียวสำหรับใช้ภายใน server (มีต้นฉบับ)
 async function getChapterRow(id) {
   const row = await db.get(
     `SELECT id, series_id AS seriesId, source_text AS sourceText, status, (ai_translation IS NOT NULL) AS hasTranslation
-     FROM chapters WHERE id = ?`,
+     FROM chapters WHERE id = ? AND deleted_at IS NULL`,
     [id]
   );
   return row ? { ...row, hasTranslation: Boolean(row.hasTranslation) } : null;
@@ -209,7 +209,7 @@ async function previousSummaryFor(id) {
   const row = await db.get('SELECT series_id AS seriesId, position FROM chapters WHERE id = ?', [id]);
   if (!row) return '';
   const prev = await db.get(
-    `SELECT summary FROM chapters WHERE series_id = ? AND (position < ? OR (position = ? AND id < ?))
+    `SELECT summary FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND (position < ? OR (position = ? AND id < ?))
      ORDER BY position DESC, id DESC LIMIT 1`,
     [row.seriesId, row.position, row.position, id]
   );
@@ -221,12 +221,17 @@ async function listHashes(seriesId) {
   return (await db.all('SELECT source_hash AS hash FROM chapters WHERE series_id = ?', [seriesId])).map((r) => r.hash);
 }
 
-// เลขบทที่มีอยู่แล้วในเรื่อง (ไม่นับตอนนำ number = null)
-async function listNumbers(seriesId) {
-  return (await db.all('SELECT number FROM chapters WHERE series_id = ? AND number IS NOT NULL', [seriesId])).map((r) => r.number);
+// hash ของตอนในถังขยะ (ดูก่อนเพิ่มตอน: บอกว่าตอนนี้อยู่ในถัง กู้คืนแทนการเพิ่มใหม่)
+async function listTrashHashes(seriesId) {
+  return (await db.all('SELECT source_hash AS hash FROM chapters WHERE series_id = ? AND deleted_at IS NOT NULL', [seriesId])).map((r) => r.hash);
 }
 
-const findByHash = async (seriesId, hash) => (await db.get('SELECT id, title FROM chapters WHERE series_id = ? AND source_hash = ?', [seriesId, hash])) || null;
+// เลขบทที่มีอยู่แล้วในเรื่อง (ไม่นับตอนนำ number = null)
+async function listNumbers(seriesId) {
+  return (await db.all('SELECT number FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND number IS NOT NULL', [seriesId])).map((r) => r.number);
+}
+
+const findByHash = async (seriesId, hash) => (await db.get('SELECT id, title, deleted_at AS deletedAt FROM chapters WHERE series_id = ? AND source_hash = ?', [seriesId, hash])) || null;
 
 const nextPosition = async (seriesId) => ((await db.get('SELECT MAX(position) AS max FROM chapters WHERE series_id = ?', [seriesId])).max ?? 0) + 1;
 
@@ -241,7 +246,7 @@ const addChaptersTx = (seriesId, chapters) =>
     for (const chapter of chapters) {
       const existing = await findByHash(seriesId, chapter.hash);
       if (existing || seen.has(chapter.hash)) {
-        duplicates.push({ title: chapter.title, existingId: existing?.id ?? null });
+        duplicates.push({ title: chapter.title, existingId: existing?.id ?? null, ...(existing?.deletedAt ? { inTrash: true } : {}) });
         continue;
       }
       seen.add(chapter.hash);
@@ -263,7 +268,7 @@ const addChaptersTx = (seriesId, chapters) =>
 // ตอนที่ไม่มีเลขบทอยู่ต่อจากตอนที่มีเลขที่อยู่ก่อนหน้ามันเดิม · เรียงแบบคงลำดับเดิมเมื่อเลขเท่ากัน
 function sortByNumber(seriesId) {
   return db.tx(async () => {
-  const rows = await db.all('SELECT id, position, number FROM chapters WHERE series_id = ? ORDER BY position, id', [seriesId]);
+  const rows = await db.all('SELECT id, position, number FROM chapters WHERE series_id = ? AND deleted_at IS NULL ORDER BY position, id', [seriesId]);
   let lastKey = -Infinity;
   const keyed = rows.map((row, index) => {
     if (row.number != null) lastKey = row.number;
@@ -288,6 +293,7 @@ function addChapters(seriesId, chapters) {
 // มีตอนนี้อยู่แล้ว (เช่นแปลจากหน้าแปลด่วนซ้ำ) → คืนตอนเดิม ไม่งั้นเพิ่มใหม่
 async function ensureChapter(seriesId, chapter) {
   const existing = await findByHash(seriesId, chapter.hash);
+  if (existing?.deletedAt) await restoreChapter(existing.id);
   if (existing) return existing.id;
   return (await addChapters(seriesId, [chapter])).added[0]?.id ?? null;
 }
@@ -519,7 +525,7 @@ function enqueue(seriesId, ids = null) {
   return db.tx(async () => {
     const rows = (
       await db.all(
-        `SELECT id, manual FROM chapters WHERE series_id = ? AND ai_translation IS NULL AND status IN ('draft', 'failed')
+        `SELECT id, manual FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND ai_translation IS NULL AND status IN ('draft', 'failed')
          ORDER BY position, id`,
         [seriesId]
       )
@@ -551,13 +557,13 @@ async function dequeueOne(id) {
 
 // เรื่องที่ต้องทำต่อ = เรื่องที่มีตอนเข้าคิวก่อนสุด · คืนตอนในคิวของเรื่องนั้นเรียงตามลำดับตอน (มีต้นฉบับ)
 async function nextQueuedSeries() {
-  return (await db.get("SELECT series_id AS seriesId FROM chapters WHERE status = 'queued' ORDER BY queued_at, position, id LIMIT 1"))?.seriesId ?? null;
+  return (await db.get("SELECT series_id AS seriesId FROM chapters WHERE status = 'queued' AND deleted_at IS NULL ORDER BY queued_at, position, id LIMIT 1"))?.seriesId ?? null;
 }
 
 async function listQueued(seriesId) {
   const rows = await db.all(
     `SELECT id, position, title, source_text AS sourceText, (partial_translation IS NOT NULL) AS hasPartial FROM chapters
-     WHERE series_id = ? AND status = 'queued' ORDER BY position, id`,
+     WHERE series_id = ? AND deleted_at IS NULL AND status = 'queued' ORDER BY position, id`,
     [seriesId]
   );
   return rows.map((row) => ({ ...row, hasPartial: Boolean(row.hasPartial) }));
@@ -580,7 +586,7 @@ async function requeue(id) {
 
 // สรุปคิวของเรื่อง: { queued, translating }
 async function queueCounts(seriesId) {
-  const rows = await db.all('SELECT status, COUNT(*) AS n FROM chapters WHERE series_id = ? AND queued_at IS NOT NULL GROUP BY status', [seriesId]);
+  const rows = await db.all('SELECT status, COUNT(*) AS n FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND queued_at IS NOT NULL GROUP BY status', [seriesId]);
   const count = (status) => rows.find((r) => r.status === status)?.n ?? 0;
   return { queued: count('queued'), translating: count('translating') };
 }
@@ -589,7 +595,7 @@ async function queueCounts(seriesId) {
 function listUntranslated(seriesId) {
   return db.all(
     `SELECT id, LENGTH(source_text) AS sourceLength FROM chapters
-     WHERE series_id = ? AND ai_translation IS NULL AND manual <> 1 AND status IN ('draft', 'failed') ORDER BY position, id`,
+     WHERE series_id = ? AND deleted_at IS NULL AND ai_translation IS NULL AND manual <> 1 AND status IN ('draft', 'failed') ORDER BY position, id`,
     [seriesId]
   );
 }
@@ -598,12 +604,57 @@ async function markRead(id) {
   await db.run('UPDATE chapters SET read_at = COALESCE(read_at, ?) WHERE id = ?', [Date.now(), id]);
 }
 
-// ลบตอน + ล้างตำแหน่งที่อ่านล่าสุดถ้าชี้มาที่ตอนนี้
+// ---------- ถังขยะ (4.3d) ----------
+// ลบ = ย้ายไปถังขยะ เก็บ ${TRASH_DAYS} วันแล้วลบจริง · ตอนในถังไม่นับสถิติ ไม่เข้าคิว ไม่ส่งออก ไม่อยู่ในรายการตอน
+const TRASH_DAYS = 30;
+const DAY = 86_400_000;
+// ล้างตำแหน่งที่อ่านล่าสุดถ้าชี้มาที่ตอนนี้ · ออกจากคิว · กำลังแปล = กลับสถานะเดิม (ผู้เรียกหยุดงาน AI เอง)
 const deleteTx = (id) =>
   db.tx(async () => {
     await db.run('UPDATE series SET last_read_chapter_id = NULL, last_read_percent = 0 WHERE last_read_chapter_id = ?', [id]);
-    return (await db.run('DELETE FROM chapters WHERE id = ?', [id])).changes > 0;
+    return (
+      await db.run(
+        `UPDATE chapters SET deleted_at = ?, queued_at = NULL,
+           status = CASE WHEN status IN ('queued', 'translating') THEN (CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END) ELSE status END
+         WHERE id = ? AND deleted_at IS NULL`,
+        [Date.now(), id]
+      )
+    ).changes > 0;
   });
+
+async function listTrash(seriesId) {
+  const rows = await db.all(
+    `SELECT id, number, title, title_th AS titleTh, deleted_at AS deletedAt,
+       (COALESCE(edited_translation, ai_translation) IS NOT NULL) AS hasTranslation
+     FROM chapters WHERE series_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC`,
+    [seriesId]
+  );
+  return rows.map((r) => ({ ...r, hasTranslation: Boolean(r.hasTranslation), purgeAt: r.deletedAt + TRASH_DAYS * DAY }));
+}
+// ตอนในถัง (กู้คืน/ลบถาวร) → { id, seriesId } หรือ null
+const getTrashed = async (id) => (await db.get('SELECT id, series_id AS seriesId FROM chapters WHERE id = ? AND deleted_at IS NOT NULL', [id])) ?? null;
+
+// กู้คืน: กลับที่เดิมตามเลขบท
+function restoreChapter(id) {
+  return db.tx(async () => {
+    const row = await getTrashed(id);
+    if (!row) return null;
+    await db.run('UPDATE chapters SET deleted_at = NULL WHERE id = ?', [id]);
+    await sortByNumber(row.seriesId);
+    return getChapter(id);
+  });
+}
+// ลบถาวร (เฉพาะตอนที่อยู่ในถังแล้ว)
+async function purgeChapter(id) {
+  return (await db.run('DELETE FROM chapters WHERE id = ? AND deleted_at IS NOT NULL', [id])).changes > 0;
+}
+async function emptyTrash(seriesId) {
+  return (await db.run('DELETE FROM chapters WHERE series_id = ? AND deleted_at IS NOT NULL', [seriesId])).changes;
+}
+// ครบกำหนดแล้วลบจริง (ทุกเรื่อง ทุกเจ้าของ) · คืนจำนวนที่ลบ
+async function purgeExpired(now = Date.now()) {
+  return (await db.run('DELETE FROM chapters WHERE deleted_at IS NOT NULL AND deleted_at < ?', [now - TRASH_DAYS * DAY])).changes;
+}
 
 function deleteChapter(id) {
   return deleteTx(id);
@@ -627,6 +678,7 @@ module.exports = {
   setCustomTitle,
   inTransaction,
   listHashes,
+  listTrashHashes,
   listNumbers,
   startManual,
   mergeWithAi,
@@ -646,6 +698,13 @@ module.exports = {
   saveRefine,
   markRead,
   deleteChapter,
+  listTrash,
+  getTrashed,
+  restoreChapter,
+  purgeChapter,
+  emptyTrash,
+  purgeExpired,
+  TRASH_DAYS,
   enqueue,
   dequeueAll,
   dequeueOne,

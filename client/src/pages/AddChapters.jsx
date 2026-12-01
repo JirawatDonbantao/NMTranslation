@@ -369,7 +369,7 @@ function AddChapters({ seriesId }) {
                 <span className="min-w-0 flex-1 truncate">{c.title}</span>
                 {c.duplicate ? (
                   <span className="inline-flex items-center gap-1 text-sm">
-                    <AlertTriangle size={14} aria-hidden="true" /> {c.sameNumber ? 'มีบทนี้แล้ว ข้าม' : 'มีแล้ว ข้าม'}
+                    <AlertTriangle size={14} aria-hidden="true" /> {c.sameNumber ? 'มีบทนี้แล้ว ข้าม' : c.inTrash ? 'อยู่ในถังขยะ กู้คืนที่หน้าเรื่อง' : 'มีแล้ว ข้าม'}
                   </span>
                 ) : (
                   <span className="text-sm text-text-muted tabular-nums">{formatNumber(c.words)} คำ</span>

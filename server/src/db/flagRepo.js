@@ -23,7 +23,7 @@ function listOpenForSeries(seriesId) {
   return db.all(
     `SELECT ${COLUMNS}, COALESCE(c.title_th, c.title) AS chapterTitle, c.position
      FROM chapter_flags f JOIN chapters c ON c.id = f.chapter_id
-     WHERE c.series_id = ? AND f.resolved_at IS NULL ORDER BY c.position, f.paragraph_index`,
+     WHERE c.series_id = ? AND c.deleted_at IS NULL AND f.resolved_at IS NULL ORDER BY c.position, f.paragraph_index`,
     [seriesId]
   );
 }

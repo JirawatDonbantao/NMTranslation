@@ -79,13 +79,14 @@ router.post('/series/:id/chapters', async (req, res) => {
 
   if (req.body?.dryRun) {
     const existing = new Set(await chapterRepo.listHashes(id));
+    const trashed = new Set(await chapterRepo.listTrashHashes(id));
     const seen = new Set();
     return res.json({
       chapters: all.map(({ title, text, words, number, hash }) => {
         const exists = sameNumber({ number });
         const duplicate = exists || existing.has(hash) || seen.has(hash);
         seen.add(hash);
-        return { title, words, number, duplicate, sameNumber: exists, thai: isThaiText(text) };
+        return { title, words, number, duplicate, sameNumber: exists, inTrash: !exists && trashed.has(hash), thai: isThaiText(text) };
       }),
     });
   }
@@ -466,6 +467,7 @@ router.put('/chapters/:id', async (req, res) => {
   return res.json(await chapterRepo.updateChapter(id, { title, position, number, name: name || undefined, nameTh }));
 });
 
+// ลบ = ย้ายไปถังขยะ (กู้คืนได้ใน 30 วัน) · หยุดงาน AI ของตอนนี้ก่อน
 router.delete('/chapters/:id', async (req, res) => {
   const id = toId(req.params.id);
   if (!id || !await chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
@@ -473,6 +475,34 @@ router.delete('/chapters/:id', async (req, res) => {
   queueWorker.stopChapter(id);
   await chapterRepo.deleteChapter(id);
   return res.status(204).end();
+});
+
+// ---------- ถังขยะ (4.3d) ----------
+router.get('/series/:id/trash', async (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  await chapterRepo.purgeExpired();
+  return res.json({ days: chapterRepo.TRASH_DAYS, chapters: await chapterRepo.listTrash(id) });
+});
+
+router.post('/chapters/:id/restore', async (req, res) => {
+  const id = toId(req.params.id);
+  const chapter = id ? await chapterRepo.restoreChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้ในถังขยะ (อาจกู้คืนหรือลบถาวรไปแล้ว)' });
+  return res.json(chapter);
+});
+
+// ลบถาวร: เฉพาะตอนที่อยู่ในถังแล้ว (กันลบตอนที่ใช้อยู่ทิ้งทันที)
+router.delete('/chapters/:id/permanent', async (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !await chapterRepo.purgeChapter(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้ในถังขยะ' });
+  return res.status(204).end();
+});
+
+router.delete('/series/:id/trash', async (req, res) => {
+  const id = toId(req.params.id);
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json({ removed: await chapterRepo.emptyTrash(id) });
 });
 
 // ตอนถูกลบระหว่างรอ AI = ถือว่ายกเลิก

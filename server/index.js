@@ -96,6 +96,10 @@ if (require.main === module) {
   app.listen(port, () => {
     console.log(`Server running on port ${port}`);
     require('./src/services/queueWorker').start(); // มีคิวค้างจากรอบก่อน → ทำต่อ
+    // ถังขยะ: ตอนที่ลบเกิน 30 วันลบจริง ตอนเปิดและทุกวัน
+    const purge = () => chapterRepo.purgeExpired().catch((error) => console.error('ล้างถังขยะไม่สำเร็จ', error));
+    purge(); // ไม่รอ: ทำเบื้องหลัง ดัก error แล้ว
+    setInterval(purge, 86_400_000).unref();
   });
 }
 

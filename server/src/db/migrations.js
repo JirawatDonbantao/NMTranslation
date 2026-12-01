@@ -274,6 +274,13 @@ ALTER TABLE feedback ENABLE ROW LEVEL SECURITY;
 const MIGRATIONS = [
   { version: 1, name: 'baseline', sqlite: null, postgres: POSTGRES_BASELINE },
   { version: 2, name: 'owners', sqlite: ownersSqlite, postgres: OWNERS_POSTGRES, foreignKeysOff: true },
+  // 4.3d ถังขยะตอน: deleted_at (ms) · null = ไม่ได้ลบ
+  {
+    version: 3,
+    name: 'chapter_trash',
+    sqlite: 'ALTER TABLE chapters ADD COLUMN deleted_at INTEGER;\nCREATE INDEX IF NOT EXISTS idx_chapters_series_deleted ON chapters (series_id, deleted_at);',
+    postgres: 'ALTER TABLE chapters ADD COLUMN deleted_at BIGINT;\nCREATE INDEX IF NOT EXISTS idx_chapters_series_deleted ON chapters (series_id, deleted_at);',
+  },
 ];
 
 const TABLES = ['series', 'translation_cache', 'glossary_entries', 'api_usage', 'model_state', 'character_images', 'glossary_rejections', 'chapters', 'chapter_flags', 'users', 'invites', 'user_keys', 'feedback'];
