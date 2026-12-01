@@ -224,11 +224,10 @@ function SeriesPage({ seriesId, mode, route }) {
 
   const deleteChapter = async (chapter) => {
     const ok = await confirm({
-      title: `ลบ “${chapter.titleTh ?? chapter.title}”?`,
+      title: `ย้าย “${chapter.titleTh ?? chapter.title}” ไปถังขยะ?`,
       lines: ['ย้ายไปถังขยะ กู้คืนได้ภายใน 30 วัน แล้วระบบจะลบจริง', 'ไม่ใช้คำขอ'],
       confirmLabel: 'ย้ายไปถังขยะ',
       cancelLabel: 'เก็บไว้',
-      tone: 'danger',
     })
     if (!ok) return
     try {

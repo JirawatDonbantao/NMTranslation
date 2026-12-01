@@ -493,11 +493,15 @@ export function ReaderByNumber({ seriesId, number, mode }) {
   useEffect(() => {
     let cancelled = false
     apiRequest(`/series/${seriesId}/chapters`)
-      .then((list) => {
+      .then(async (list) => {
         if (cancelled) return
         const found = list.find((c) => c.number === number)
-        if (found) setChapterId(found.id)
-        else setError(`ไม่พบบทที่ ${number} ในเรื่องนี้`)
+        if (found) return setChapterId(found.id)
+        // ลบไปแล้วแต่ยังอยู่ในถังขยะ → บอกว่ากู้คืนได้ (โหมดนักอ่านก็เห็น เพราะลิงก์อาจถูกบันทึกไว้)
+        const trash = await apiRequest(`/series/${seriesId}/trash`).catch(() => null)
+        if (cancelled) return
+        const inTrash = trash?.chapters.some((c) => c.number === number)
+        setError(inTrash ? `บทที่ ${number} อยู่ในถังขยะ กู้คืนได้ที่ท้ายรายการตอนในหน้าเรื่อง (โหมดนักแปล)` : `ไม่พบบทที่ ${number} ในเรื่องนี้`)
       })
       .catch((err) => !cancelled && setError(err.message))
     return () => {
