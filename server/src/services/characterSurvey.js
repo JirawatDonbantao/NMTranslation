@@ -35,8 +35,8 @@ const cutText = (s) => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s);
 
 // ใครสำรวจได้บ้าง: การ์ดหลักที่เจอในบทที่แปลแล้ว · missing = ช่องที่ยังว่าง
 // wanted = ติ๊กให้ก่อน (มีช่องว่าง ไม่มีข้อเสนอค้าง และผู้ใช้ไม่เคยกดทิ้ง)
-function surveyCandidates(seriesId) {
-  return listCharacters(seriesId)
+async function surveyCandidates(seriesId) {
+  return (await listCharacters(seriesId))
     .filter((c) => c.aliasOf === null && c.chapterCount > 0)
     .map((c) => {
       const missing = missingFields(c.profile).filter((f) => FIELDS.includes(f));
@@ -49,10 +49,10 @@ function surveyCandidates(seriesId) {
 }
 
 // ย่อหน้าหลักฐานของแต่ละคน: ครั้งแรกที่เจอ + ย่อหน้าที่มีบทพูด กระจายหลายบท
-function collectEvidence(seriesId, people) {
-  const chapters = chapterRepo.listTexts(seriesId).filter((c) => c.text);
-  const numbers = new Map(chapterRepo.listTranslatedSources(seriesId).map((c) => [c.id, c.number]));
-  const targetOf = new Map(glossaryRepo.listEntries(seriesId).map((e) => [e.source.toLowerCase(), e.target]));
+async function collectEvidence(seriesId, people) {
+  const chapters = (await chapterRepo.listTexts(seriesId)).filter((c) => c.text);
+  const numbers = new Map((await chapterRepo.listTranslatedSources(seriesId)).map((c) => [c.id, c.number]));
+  const targetOf = new Map((await glossaryRepo.listEntries(seriesId)).map((e) => [e.source.toLowerCase(), e.target]));
   let next = 1;
   return people.map((person) => {
     const names = [person.source, ...aliasNames(person)].sort((a, b) => b.length - a.length);
@@ -173,14 +173,14 @@ const running = new Set(); // เรื่องที่กำลังสำ�
 
 async function surveyCharacters({ series, ids, modelId = null, signal, onEvent }) {
   if (running.has(series.id)) throw makeError('กำลังสำรวจเรื่องนี้อยู่ รอให้เสร็จก่อน', 'SURVEY_RUNNING', { status: 409 });
-  const allowed = new Map(surveyCandidates(series.id).map((c) => [c.id, c]));
+  const allowed = new Map((await surveyCandidates(series.id)).map((c) => [c.id, c]));
   const wanted = [...new Set(ids)].filter((id) => allowed.has(id));
   if (!wanted.length) throw makeError('ไม่มีตัวละครที่ต้องสำรวจ', 'SURVEY_EMPTY', { status: 400 });
   if (wanted.length > MAX_PEOPLE) throw makeError(`สำรวจได้ครั้งละไม่เกิน ${MAX_PEOPLE} คน`, 'SURVEY_TOO_MANY', { status: 400 });
   running.add(series.id);
   try {
-    const known = entriesAt(glossaryRepo.listEntries(series.id), chapterRepo.latestTranslated(series.id));
-    const evidence = collectEvidence(series.id, wanted.map((id) => known.find((e) => e.id === id)));
+    const known = entriesAt(await glossaryRepo.listEntries(series.id), await chapterRepo.latestTranslated(series.id));
+    const evidence = await collectEvidence(series.id, wanted.map((id) => known.find((e) => e.id === id)));
     const text = buildSurveyRequest(evidence);
     if (!text) throw makeError('ไม่เจอตัวละครที่เลือกในบทที่แปลแล้ว', 'SURVEY_EMPTY', { status: 400 });
     console.log(`🔎 สำรวจตัวละคร ${wanted.length} คน (${text.length} ตัวอักษร)`);
@@ -203,11 +203,11 @@ async function surveyCharacters({ series, ids, modelId = null, signal, onEvent }
       const answer = answers.find((a) => typeof a?.source === 'string' && a.source.trim().toLowerCase() === item.person.source.toLowerCase());
       if (!answer) continue;
       // ผู้ใช้อาจแก้/ลบ/รวมชื่อระหว่างรอ → อ่านล่าสุดก่อนเขียน
-      const latest = glossaryRepo.getEntry(item.person.id);
+      const latest = await glossaryRepo.getEntry(item.person.id);
       if (!latest || latest.kind !== 'character') continue;
       const suggestion = checkAnswer(answer, item, latest.profile);
       if (!suggestion) continue;
-      glossaryRepo.setProfile(latest.id, normalizeProfile({ ...latest.profile, suggested: suggestion, noSuggest: false }));
+      await glossaryRepo.setProfile(latest.id, normalizeProfile({ ...latest.profile, suggested: suggestion, noSuggest: false }));
       suggested.push(latest.id);
     }
     console.log(`🔎 ได้ข้อเสนอที่ผ่านการตรวจ ${suggested.length}/${wanted.length} คน`);

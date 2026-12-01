@@ -16,7 +16,7 @@ const { parseHeading, formatThaiTitle } = require('../utils/chapterTitle');
 const { looksLikeTitle } = require('../utils/chapters');
 
 // ตรวจคำขอ คืน { error } (400) หรือ { input }
-function validateTranslateRequest(body) {
+async function validateTranslateRequest(body) {
   const text = body?.text;
   const profile = body?.profile ?? 'novel';
   const seriesId = body?.seriesId ?? null;
@@ -26,7 +26,7 @@ function validateTranslateRequest(body) {
 
   let series = null;
   if (seriesId !== null) {
-    series = Number.isInteger(seriesId) ? glossaryRepo.getSeries(seriesId) : null;
+    series = Number.isInteger(seriesId) ? await glossaryRepo.getSeries(seriesId) : null;
     if (!series) return { error: 'ไม่พบเรื่องที่เลือก' };
   }
   // เฟส 3 ก้อน D: model = 'auto' | id · ไม่ส่ง = โมเดลประจำเรื่อง (ถ้ามี) ไม่งั้นอัตโนมัติ
@@ -39,8 +39,8 @@ function validateTranslateRequest(body) {
 // systemInstruction + คีย์แคช จากสถานะ Glossary ตอนนี้
 // previousSummary = สรุปของตอนก่อนหน้า (เฟส 3) แนบเป็นบริบท · ขอสรุปตอนนี้ + โน้ตสไตล์ (ครั้งแรก) เฉพาะตอนเลือกเรื่อง
 // continuationOf = คำแปลส่วนต้นของตอนเดียวกัน (แปลต่อ/บทยาว) · wantSummary = ขอสรุป (ส่วนกลางของบทยาวไม่ขอ) · allowStyle = ขอโน้ตสไตล์ได้ (ส่วนแรกเท่านั้น)
-function buildContext({ text, profile, series, previousSummary = '', continuationOf = '', wantSummary = true, allowStyle = true, chapterNumber = null }) {
-  const allEntries = series ? glossaryRepo.listEntries(series.id) : [];
+async function buildContext({ text, profile, series, previousSummary = '', continuationOf = '', wantSummary = true, allowStyle = true, chapterNumber = null }) {
+  const allEntries = series ? await glossaryRepo.listEntries(series.id) : [];
   const glossaryEntries = matchEntries(text, entriesAt(allEntries, chapterNumber)); // กันสปอยล์ตามบทที่แปล
   const collectStyle = allowStyle && wantsStyleSuggestion(series);
   const systemInstruction = gemini.buildSystemInstruction(profile, {
@@ -70,10 +70,10 @@ function buildContext({ text, profile, series, previousSummary = '', continuatio
 const wantsStyleSuggestion = (series) => Boolean(series && !series.styleNote?.trim() && !series.styleSuggested);
 
 // บันทึกข้อเสนอโน้ตสไตล์ที่ได้มา (ถ้าขอไว้) · ไม่ได้มา = ไม่บันทึก รอบหน้าจะขอใหม่
-function saveStyleSuggestion(series, style) {
+async function saveStyleSuggestion(series, style) {
   if (!wantsStyleSuggestion(series) || !style) return null;
   console.log('🎨 ได้โน้ตสไตล์ที่ระบบเสนอ รอผู้ใช้กดใช้/ทิ้ง');
-  glossaryRepo.setStyleSuggestion(series.id, style);
+  await glossaryRepo.setStyleSuggestion(series.id, style);
   return style;
 }
 
@@ -209,8 +209,8 @@ async function translateChapter(input, onChunk, signal, onEvent) {
 
   // แคช: เฉพาะการแปลทั้งบทในคำขอเดียว (prompt เหมือนเดิมทุกตัวอักษร คีย์แคชเดิมยังใช้ได้)
   // input.force = ผู้ใช้กด "แปลใหม่" → ข้ามแคช
-  const firstContext = whole ? buildContext(input) : null;
-  const cached = whole && !input.force ? getCached(text, profile, [firstContext.contextHash, firstContext.legacyHash]) : null;
+  const firstContext = whole ? await buildContext(input) : null;
+  const cached = whole && !input.force ? await getCached(text, profile, [firstContext.contextHash, firstContext.legacyHash]) : null;
   // แคชที่ย่อหน้าไม่ตรงต้นฉบับ (เก็บไว้ก่อนแก้บัค 25 พ.ย.) = ไม่ใช้
   if (cached !== null && paragraphCounts(text, cached.text).sourceCount === paragraphCounts(text, cached.text).translationCount) {
     console.log('✅ ดึงจาก Cache');
@@ -245,7 +245,7 @@ async function translateChapter(input, onChunk, signal, onEvent) {
     const continuing = Boolean(doneText);
     const context = whole
       ? firstContext
-      : buildContext({ ...input, text: segment, continuationOf: doneText, wantSummary: isLast, allowStyle: !continuing });
+      : await buildContext({ ...input, text: segment, continuationOf: doneText, wantSummary: isLast, allowStyle: !continuing });
     context.glossaryEntries.forEach((e) => glossaryUsed.set(e.source, e));
     if (parts.length > 1) onEvent?.({ type: 'part', index: i + 1, total: parts.length });
     console.log(
@@ -323,8 +323,8 @@ async function translateChapter(input, onChunk, signal, onEvent) {
 
     if (series) {
       if (isLast) summary = finished.summary;
-      if (context.collectStyle) styleSuggestion = saveStyleSuggestion(series, finished.style);
-      const collected = collectTerms({ series, termsRaw: finished.termsRaw, sourceText: segment, translation: finished.translation, allEntries: context.allEntries });
+      if (context.collectStyle) styleSuggestion = await saveStyleSuggestion(series, finished.style);
+      const collected = await collectTerms({ series, termsRaw: finished.termsRaw, sourceText: segment, translation: finished.translation, allEntries: context.allEntries });
       newTerms.push(...collected.newTerms);
       profilesSuggested += collected.suggested;
       if (finished.termsRaw === null) console.log('ℹ️ Gemini ไม่ได้ส่งรายการศัพท์มา');
@@ -334,7 +334,7 @@ async function translateChapter(input, onChunk, signal, onEvent) {
     shownPrefix = doneText;
   }
 
-  const allEntries = series ? glossaryRepo.listEntries(series.id) : [];
+  const allEntries = series ? await glossaryRepo.listEntries(series.id) : [];
   const result = buildResult(text, doneText, false, [...glossaryUsed.values()], [], usedModel, allEntries, activeRules(series?.styleRules));
   result.skipped = skipped;
   result.parts = parts.length;
@@ -356,11 +356,11 @@ async function translateChapter(input, onChunk, signal, onEvent) {
     console.log(`⚠️ ย่อหน้าไม่ตรงต้นฉบับ (${result.paragraphs.sourceCount} → ${result.paragraphs.translationCount}) ไม่เก็บลงแคช`);
     return result;
   }
-  saveTranslation(text, profile, firstContext.contextHash, result.translation, usedModel?.id);
+  await saveTranslation(text, profile, firstContext.contextHash, result.translation, usedModel?.id);
   // พอจดศัพท์ใหม่แล้ว Glossary เปลี่ยน → คีย์แคชของการแปลบทเดิมรอบหน้าจะเปลี่ยนตาม
   // บันทึกคำแปลนี้ไว้ใต้คีย์ใหม่ด้วย (คำแปลนี้ใช้ศัพท์ชุดนั้นอยู่แล้ว) กันการเสียโควตาแปลบทเดิมซ้ำ
   if (result.newTerms.length || profilesSuggested) {
-    saveTranslation(text, profile, buildContext(input).contextHash, result.translation, usedModel?.id);
+    await saveTranslation(text, profile, (await buildContext(input)).contextHash, result.translation, usedModel?.id);
   }
   return result;
 }

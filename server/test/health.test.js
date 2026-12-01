@@ -4,7 +4,7 @@ process.env.NMT_DISABLE_GEMINI = '1';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../index');
-const db = require('../src/db/database');
+const db = require('../src/db/client');
 
 test('/api/health: ปกติ 200 · ฐานข้อมูลไม่ตอบ 503 · ไม่บอกข้อมูลอื่น', async () => {
   const server = app.listen(0);
@@ -13,8 +13,8 @@ test('/api/health: ปกติ 200 · ฐานข้อมูลไม่ต�
     const ok = await fetch(url, { headers: { Origin: 'https://elsewhere.example' } });
     assert.equal(ok.status, 200);
     assert.deepEqual(await ok.json(), { ok: true });
-    const real = db.prepare;
-    db.prepare = () => {
+    const real = db.get;
+    db.get = async () => {
       throw new Error('db down');
     };
     try {
@@ -22,7 +22,7 @@ test('/api/health: ปกติ 200 · ฐานข้อมูลไม่ต�
       assert.equal(bad.status, 503);
       assert.deepEqual(await bad.json(), { ok: false });
     } finally {
-      db.prepare = real;
+      db.get = real;
     }
   } finally {
     server.close();

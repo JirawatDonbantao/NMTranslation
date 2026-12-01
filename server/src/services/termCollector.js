@@ -51,11 +51,11 @@ function usableSuggestion(raw, translation, current, { source, entries, sourceTe
 // single = ต้นฉบับเป็นตอนเดียว (แปลรวด = false)
 // requireTarget = คำแปลของศัพท์ต้องอยู่ในคำแปลจริง (หาศัพท์ตอนแปลเอง: ย่อหน้าที่ยังไม่แปลไม่มีคำไทยให้เทียบ → false)
 // คืน { newTerms: [ศัพท์ที่บันทึก], suggested: จำนวนตัวละครเดิมที่ได้ข้อเสนอ }
-function collectTerms({ series, termsRaw, sourceText, translation, allEntries, requireTarget = true, single = true }) {
-  if (!glossaryRepo.getSeries(series.id)) return { newTerms: [], suggested: 0 }; // เรื่องถูกลบระหว่างรอ AI
+async function collectTerms({ series, termsRaw, sourceText, translation, allEntries, requireTarget = true, single = true }) {
+  if (!(await glossaryRepo.getSeries(series.id))) return { newTerms: [], suggested: 0 }; // เรื่องถูกลบระหว่างรอ AI
   const items = parseTermsJson(termsRaw);
   const chapterNumber = single ? parseHeading(sourceText.split(/\r?\n/).find((l) => l.trim())?.trim() ?? '')?.number ?? null : null;
-  const rejectedSources = glossaryRepo.listRejected(series.id);
+  const rejectedSources = await glossaryRepo.listRejected(series.id);
   const bySource = new Map(allEntries.map((e) => [e.source.toLowerCase(), e]));
   const owned = new Set(allEntries.flatMap(aliasNames).map((n) => n.toLowerCase()));
   const proposals = new Map();
@@ -75,18 +75,18 @@ function collectTerms({ series, termsRaw, sourceText, translation, allEntries, r
     const suggested = term.kind === 'character' ? usableSuggestion(proposals.get(term.source.toLowerCase()), translation, null, { source: term.source, entries: allEntries, sourceText, chapterNumber }) : null;
     return { ...term, profile: serializeProfile(normalizeProfile({ suggested })) };
   });
-  const newTerms = glossaryRepo.addAutoEntries(series.id, candidates);
+  const newTerms = await glossaryRepo.addAutoEntries(series.id, candidates);
 
   let suggestedCount = 0;
   for (const [source, raw] of proposals) {
     const entry = bySource.get(source);
     if (entry?.kind !== 'character' || owned.has(source) || entry.profile?.noSuggest || entry.profile?.suggested) continue;
     // ผู้ใช้อาจแก้ระหว่างรอ AI → อ่านล่าสุดก่อนเขียน
-    const latest = glossaryRepo.getEntry(entry.id);
+    const latest = await glossaryRepo.getEntry(entry.id);
     if (!latest || latest.profile?.noSuggest || latest.profile?.suggested) continue;
     const suggested = usableSuggestion(raw, translation, latest.profile, { source: latest.source, entries: allEntries, sourceText, chapterNumber });
     if (!suggested) continue;
-    glossaryRepo.setProfile(entry.id, normalizeProfile({ ...latest.profile, suggested }));
+    await glossaryRepo.setProfile(entry.id, normalizeProfile({ ...latest.profile, suggested }));
     suggestedCount += 1;
   }
   return { newTerms, suggested: suggestedCount };

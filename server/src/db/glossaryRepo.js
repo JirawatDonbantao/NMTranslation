@@ -1,4 +1,4 @@
-const db = require('./database');
+const db = require('./client');
 const { parseProfile, serializeProfile } = require('../services/characterProfile');
 const { parseRules, serializeRules } = require('../services/styleRules');
 const { parseRule, serializeRule } = require('../services/pronounRule');
@@ -50,85 +50,83 @@ const SERIES_SELECT = `
       WHERE c.series_id = s.id AND f.resolved_at IS NULL) AS flagCount
   FROM series s LEFT JOIN chapters lc ON lc.id = s.last_read_chapter_id`;
 
-function listSeries() {
-  return db.prepare(`${SERIES_SELECT} ORDER BY LOWER(s.name)`).all().map(toSeries);
+async function listSeries() {
+  return (await db.all(`${SERIES_SELECT} ORDER BY LOWER(s.name)`)).map(toSeries);
 }
 
-function getSeries(id) {
-  return toSeries(db.prepare(`${SERIES_SELECT} WHERE s.id = ?`).get(id));
+async function getSeries(id) {
+  return toSeries(await db.get(`${SERIES_SELECT} WHERE s.id = ?`, [id]));
 }
 
-function createSeries(name, styleNote = '', genres = [], synopsis = '', modelPref = '', rights = 'private', pronounRule = null) {
-  const info = db
-    .prepare('INSERT INTO series (name, style_note, genres, synopsis, model_pref, rights, pronoun_rule) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(name, styleNote, JSON.stringify(genres), synopsis, modelPref, rights, serializeRule(pronounRule));
-  return getSeries(info.lastInsertRowid);
+async function createSeries(name, styleNote = '', genres = [], synopsis = '', modelPref = '', rights = 'private', pronounRule = null) {
+  const { id } = await db.get('INSERT INTO series (name, style_note, genres, synopsis, model_pref, rights, pronoun_rule) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id', [
+    name,
+    styleNote,
+    JSON.stringify(genres),
+    synopsis,
+    modelPref,
+    rights,
+    serializeRule(pronounRule),
+  ]);
+  return getSeries(id);
 }
 
 // modelPref: '' = อัตโนมัติ (สลับโมเดลสำรองเอง) · id โมเดล = ใช้ตัวนั้นตัวเดียว (เฟส 3 ก้อน D)
 // rights: ดู config/rights.js (เฟส 3.7)
-function updateSeries(id, { name, styleNote, genres, synopsis, modelPref, rights, pronounRule }) {
-  db.prepare(
+async function updateSeries(id, { name, styleNote, genres, synopsis, modelPref, rights, pronounRule }) {
+  await db.run(
     `UPDATE series SET name = COALESCE(?, name), style_note = COALESCE(?, style_note), genres = COALESCE(?, genres),
        synopsis = COALESCE(?, synopsis), model_pref = COALESCE(?, model_pref), rights = COALESCE(?, rights),
-       pronoun_rule = COALESCE(?, pronoun_rule) WHERE id = ?`
-  ).run(name ?? null, styleNote ?? null, genres ? JSON.stringify(genres) : null, synopsis ?? null, modelPref ?? null, rights ?? null, pronounRule === undefined ? null : serializeRule(pronounRule), id);
+       pronoun_rule = COALESCE(?, pronoun_rule) WHERE id = ?`,
+    [name ?? null, styleNote ?? null, genres ? JSON.stringify(genres) : null, synopsis ?? null, modelPref ?? null, rights ?? null, pronounRule === undefined ? null : serializeRule(pronounRule), id]
+  );
   return getSeries(id);
 }
 
 // โน้ตสไตล์ที่ระบบเสนอ (เฟส 3) · บันทึกครั้งเดียวต่อเรื่อง (style_suggested = 1 → ไม่ขอจาก AI ซ้ำ)
-function setStyleSuggestion(id, text) {
-  db.prepare('UPDATE series SET style_suggestion = ?, style_suggested = 1 WHERE id = ?').run(text || null, id);
+async function setStyleSuggestion(id, text) {
+  await db.run('UPDATE series SET style_suggestion = ?, style_suggested = 1 WHERE id = ?', [text || null, id]);
   return getSeries(id);
 }
 // กด "ใช้": ย้ายไปเป็นโน้ตสไตล์จริง · กด "ทิ้ง": ลบข้อเสนอ (ไม่ขอใหม่)
-function acceptStyleSuggestion(id) {
-  db.prepare(
+async function acceptStyleSuggestion(id) {
+  await db.run(
     `UPDATE series SET style_note = COALESCE(style_suggestion, style_note), style_suggestion = NULL, style_suggested = 1
-     WHERE id = ?`
-  ).run(id);
+     WHERE id = ?`,
+    [id]
+  );
   return getSeries(id);
 }
-function dismissStyleSuggestion(id) {
-  db.prepare('UPDATE series SET style_suggestion = NULL, style_suggested = 1 WHERE id = ?').run(id);
+async function dismissStyleSuggestion(id) {
+  await db.run('UPDATE series SET style_suggestion = NULL, style_suggested = 1 WHERE id = ?', [id]);
   return getSeries(id);
 }
 
 // สำนวนที่เตือน (เฉพาะที่ต่างจากชุดของระบบ)
-function setStyleRules(id, rules) {
-  db.prepare('UPDATE series SET style_rules = ? WHERE id = ?').run(serializeRules(rules), id);
+async function setStyleRules(id, rules) {
+  await db.run('UPDATE series SET style_rules = ? WHERE id = ?', [serializeRules(rules), id]);
   return getSeries(id);
 }
 
 // รูปปก: { data: Buffer, type: 'image/webp' } · null = ลบรูป (กลับไปใช้ปกตัวอักษร)
-function setCover(id, cover) {
-  db.prepare('UPDATE series SET cover = ?, cover_type = ?, cover_updated_at = ? WHERE id = ?').run(
-    cover?.data ?? null,
-    cover?.type ?? null,
-    cover ? Date.now() : null,
-    id
-  );
+async function setCover(id, cover) {
+  await db.run('UPDATE series SET cover = ?, cover_type = ?, cover_updated_at = ? WHERE id = ?', [cover?.data ?? null, cover?.type ?? null, cover ? Date.now() : null, id]);
   return getSeries(id);
 }
 
-function getCover(id) {
-  const row = db.prepare('SELECT cover AS data, cover_type AS type FROM series WHERE id = ?').get(id);
+async function getCover(id) {
+  const row = await db.get('SELECT cover AS data, cover_type AS type FROM series WHERE id = ?', [id]);
   return row?.data ? row : null;
 }
 
 // จำตำแหน่งที่อ่านล่าสุดของเรื่อง (percent 0–1)
-function setLastRead(id, chapterId, percent) {
-  db.prepare('UPDATE series SET last_read_chapter_id = ?, last_read_percent = ?, last_read_at = ? WHERE id = ?').run(
-    chapterId,
-    percent,
-    Date.now(),
-    id
-  );
+async function setLastRead(id, chapterId, percent) {
+  await db.run('UPDATE series SET last_read_chapter_id = ?, last_read_percent = ?, last_read_at = ? WHERE id = ?', [chapterId, percent, Date.now(), id]);
 }
 
 // ลบเรื่อง = ลบศัพท์ทั้งหมดของเรื่องนั้นด้วย (ON DELETE CASCADE)
-function deleteSeries(id) {
-  return db.prepare('DELETE FROM series WHERE id = ?').run(id).changes > 0;
+async function deleteSeries(id) {
+  return (await db.run('DELETE FROM series WHERE id = ?', [id])).changes > 0;
 }
 
 // ---------- ศัพท์ (glossary entries) ----------
@@ -140,164 +138,168 @@ const toEntry = (row) => {
   return { ...rest, profile: parseProfile(profileRaw) };
 };
 
-function listEntries(seriesId) {
-  return db
-    .prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? ORDER BY source COLLATE NOCASE`)
-    .all(seriesId)
-    .map(toEntry);
+// เรียงไม่สนตัวพิมพ์ (เดิม COLLATE NOCASE ของ SQLite) · เท่ากันแล้วเรียงตามตัวจริง ให้ผลเหมือนกันทั้งสองฐาน
+async function listEntries(seriesId) {
+  return (await db.all(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? ORDER BY LOWER(source), source`, [seriesId])).map(toEntry);
 }
 
-function getEntry(id) {
-  return toEntry(db.prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE id = ?`).get(id));
+async function getEntry(id) {
+  return toEntry(await db.get(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE id = ?`, [id]));
 }
 
 // ---------- คำที่ผู้ใช้ปฏิเสธ (ลบทิ้ง) ----------
-const rejectStatement = db.prepare(
-  'INSERT OR IGNORE INTO glossary_rejections (series_id, source_lower) VALUES (?, ?)'
-);
-const unrejectStatement = db.prepare('DELETE FROM glossary_rejections WHERE series_id = ? AND source_lower = ?');
+const rejectSource = (seriesId, source) =>
+  db.run('INSERT INTO glossary_rejections (series_id, source_lower) VALUES (?, ?) ON CONFLICT DO NOTHING', [seriesId, source.toLowerCase()]);
+const unrejectSource = (seriesId, source) => db.run('DELETE FROM glossary_rejections WHERE series_id = ? AND source_lower = ?', [seriesId, source.toLowerCase()]);
 
-function listRejected(seriesId) {
-  return db
-    .prepare('SELECT source_lower FROM glossary_rejections WHERE series_id = ?')
-    .all(seriesId)
-    .map((r) => r.source_lower);
+async function listRejected(seriesId) {
+  return (await db.all('SELECT source_lower FROM glossary_rejections WHERE series_id = ?', [seriesId])).map((r) => r.source_lower);
 }
 
 // เพิ่มศัพท์ที่ผู้ใช้ใส่เอง ถ้าคำต้นฉบับนี้มีอยู่แล้วในเรื่องเดียวกัน ให้แทนที่คำแปล/ประเภท/โน้ต (upsert)
 // คำของผู้ใช้ = manual + confirmed เสมอ และถ้าเคยปฏิเสธคำนี้ไว้ ให้ยกเลิกการปฏิเสธ
-const upsertStatement = db.prepare(
-  `INSERT INTO glossary_entries (series_id, source, target, kind, note, avoid, origin, status)
-   VALUES (@seriesId, @source, @target, @kind, @note, COALESCE(@avoid, ''), 'manual', 'confirmed')
-   ON CONFLICT (series_id, source) DO UPDATE SET
-     target = excluded.target, kind = excluded.kind, note = excluded.note,
-     avoid = CASE WHEN @avoid IS NULL THEN glossary_entries.avoid ELSE @avoid END,
-     origin = 'manual', status = 'confirmed'`
-);
 // avoid ไม่ส่งมา (null) = คงคำต้องห้ามเดิมไว้ (นำเข้าซ้ำไม่ลบของเดิม)
-const upsertOne = (seriesId, entry) => {
-  upsertStatement.run({ seriesId, note: '', kind: 'term', ...entry, avoid: entry.avoid ?? null });
-  unrejectStatement.run(seriesId, entry.source.toLowerCase());
+const upsertOne = async (seriesId, entry) => {
+  const e = { note: '', kind: 'term', ...entry, avoid: entry.avoid ?? null };
+  await db.run(
+    `INSERT INTO glossary_entries (series_id, source, target, kind, note, avoid, origin, status)
+     VALUES (?, ?, ?, ?, ?, COALESCE(?, ''), 'manual', 'confirmed')
+     ON CONFLICT (series_id, source) DO UPDATE SET
+       target = excluded.target, kind = excluded.kind, note = excluded.note,
+       avoid = CASE WHEN CAST(? AS TEXT) IS NULL THEN glossary_entries.avoid ELSE excluded.avoid END,
+       origin = 'manual', status = 'confirmed'`,
+    [seriesId, e.source, e.target, e.kind, e.note, e.avoid, e.avoid]
+  );
+  await unrejectSource(seriesId, e.source);
 };
 
 // ศัพท์ที่ระบบจดจากการแปล: เพิ่มเฉพาะคำใหม่ เริ่มเป็น "ทดลอง" ไม่เขียนทับคำที่มีอยู่แล้วเด็ดขาด
-const insertAutoStatement = db.prepare(
-  `INSERT OR IGNORE INTO glossary_entries (series_id, source, target, kind, note, profile, origin, status)
-   VALUES (@seriesId, @source, @target, @kind, @note, @profile, 'auto', 'trial')`
-);
-const insertAutoMany = db.transaction((seriesId, entries) => {
-  const saved = [];
-  for (const entry of entries) {
-    const info = insertAutoStatement.run({ seriesId, profile: '', ...entry });
-    if (info.changes > 0) saved.push(getEntry(info.lastInsertRowid));
-  }
-  return saved;
-});
-
 // คืนรายการที่บันทึกจริง (คำที่ซ้ำของเดิมถูกข้าม)
 function addAutoEntries(seriesId, entries) {
-  return insertAutoMany(seriesId, entries);
+  return db.tx(async () => {
+    const saved = [];
+    for (const entry of entries) {
+      const e = { profile: '', note: '', kind: 'term', ...entry };
+      const row = await db.get(
+        `INSERT INTO glossary_entries (series_id, source, target, kind, note, profile, origin, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'auto', 'trial') ON CONFLICT DO NOTHING RETURNING id`,
+        [seriesId, e.source, e.target, e.kind, e.note, e.profile]
+      );
+      if (row) saved.push(await getEntry(row.id));
+    }
+    return saved;
+  });
 }
 
 // ชั้นที่ 2: ศัพท์ "ทดลอง" ที่ถูกใช้ตรงในการแปลตอนอื่น → ยืนยันอัตโนมัติ คืนจำนวนที่ยืนยัน
-function confirmEntries(ids) {
+async function confirmEntries(ids) {
   if (!ids.length) return 0;
-  const statement = db.prepare("UPDATE glossary_entries SET status = 'confirmed' WHERE id = ? AND status = 'trial'");
-  return db.transaction(() => ids.reduce((count, id) => count + statement.run(id).changes, 0))();
+  return db.tx(async () => {
+    let count = 0;
+    for (const id of ids) count += (await db.run("UPDATE glossary_entries SET status = 'confirmed' WHERE id = ? AND status = 'trial'", [id])).changes;
+    return count;
+  });
 }
 
-function upsertEntry(seriesId, entry) {
-  db.transaction(() => upsertOne(seriesId, entry))();
-  return toEntry(
-    db.prepare(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? AND source = ?`).get(seriesId, entry.source)
-  );
+async function upsertEntry(seriesId, entry) {
+  await db.tx(() => upsertOne(seriesId, entry));
+  return toEntry(await db.get(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? AND source = ?`, [seriesId, entry.source]));
 }
 
 // นำเข้าทีละหลายคำในธุรกรรมเดียว (ทั้งหมดสำเร็จ หรือไม่บันทึกเลย)
-const upsertMany = db.transaction((seriesId, entries) => {
-  for (const entry of entries) upsertOne(seriesId, entry);
-  return entries.length;
-});
-
 function importEntries(seriesId, entries) {
-  return upsertMany(seriesId, entries);
+  return db.tx(async () => {
+    for (const entry of entries) await upsertOne(seriesId, entry);
+    return entries.length;
+  });
 }
 
 // ผู้ใช้แก้หรือกดยืนยัน → กลายเป็นคำของผู้ใช้ (manual + confirmed) ระบบไม่แตะอีก
 // profile: undefined = ไม่แก้ · '' = ลบ · ข้อความ JSON = แทนที่ (validateEntry แปลงมาแล้ว)
-function updateEntry(id, { source, target, kind, note, avoid, profile }) {
-  db.prepare(
+async function updateEntry(id, { source, target, kind, note, avoid, profile }) {
+  await db.run(
     `UPDATE glossary_entries SET source = COALESCE(?, source), target = COALESCE(?, target),
      kind = COALESCE(?, kind), note = COALESCE(?, note), avoid = COALESCE(?, avoid), profile = COALESCE(?, profile),
-     origin = 'manual', status = 'confirmed' WHERE id = ?`
-  ).run(source ?? null, target ?? null, kind ?? null, note ?? null, avoid ?? null, profile ?? null, id);
+     origin = 'manual', status = 'confirmed' WHERE id = ?`,
+    [source ?? null, target ?? null, kind ?? null, note ?? null, avoid ?? null, profile ?? null, id]
+  );
   return getEntry(id);
 }
 
 // เฟส 3.10 E: ตั้งข้อมูลตัวละครอย่างเดียว ไม่เปลี่ยนสถานะ/ที่มาของศัพท์ (ข้อเสนอจาก AI และการกดใช้/ทิ้งข้อเสนอ)
-function setProfile(id, profile) {
-  db.prepare('UPDATE glossary_entries SET profile = ? WHERE id = ?').run(serializeProfile(profile), id);
+async function setProfile(id, profile) {
+  await db.run('UPDATE glossary_entries SET profile = ? WHERE id = ?', [serializeProfile(profile), id]);
   return getEntry(id);
 }
 
 // ตั้งข้อมูลตัวละครสองตัวพร้อมกัน (สลับชื่อหลัก / ผูกชื่อ) สำเร็จทั้งคู่หรือไม่เปลี่ยนเลย
-// images(fn) = ย้าย/คัดลอกรูปในธุรกรรมเดียวกัน
-const setProfiles = db.transaction((pairs, images) => {
-  images?.();
-  return pairs.map(([id, profile]) => setProfile(id, profile));
-});
+// images (async fn) = ย้าย/คัดลอกรูปในธุรกรรมเดียวกัน
+function setProfiles(pairs, images) {
+  return db.tx(async () => {
+    await images?.();
+    const out = [];
+    for (const [id, profile] of pairs) out.push(await setProfile(id, profile));
+    return out;
+  });
+}
 
 // เปลี่ยนชื่อต้นฉบับ + รายการที่อ้างชื่อเดิม สำเร็จทั้งหมดหรือไม่เปลี่ยนเลย
-const renameEntry = db.transaction((id, fields, pairs) => {
-  updateEntry(id, fields);
-  for (const [otherId, profile] of pairs) setProfile(otherId, profile);
-  return getEntry(id);
-});
+function renameEntry(id, fields, pairs) {
+  return db.tx(async () => {
+    await updateEntry(id, fields);
+    for (const [otherId, profile] of pairs) await setProfile(otherId, profile);
+    return getEntry(id);
+  });
+}
 
 // ---------- รูปตัวละคร ----------
 // updated_at ใช้เป็นเลขรุ่นในลิงก์รูป: ต้องไม่ซ้ำของเดิมแม้เปลี่ยนในมิลลิวินาทีเดียวกัน
-const putImage = (entryId, image) => {
-  const old = db.prepare('SELECT updated_at AS at FROM character_images WHERE entry_id = ?').get(entryId)?.at ?? 0;
-  db.prepare(
-    `INSERT INTO character_images (entry_id, data, type, updated_at) VALUES (?, ?, ?, ?)
-     ON CONFLICT (entry_id) DO UPDATE SET data = excluded.data, type = excluded.type, updated_at = excluded.updated_at`
-  ).run(entryId, image.data, image.type, Math.max(Date.now(), old + 1));
-};
-const getImage = (entryId) => db.prepare('SELECT data, type FROM character_images WHERE entry_id = ?').get(entryId) ?? null;
-function setImage(entryId, image) {
-  if (image) putImage(entryId, image);
-  else db.prepare('DELETE FROM character_images WHERE entry_id = ?').run(entryId);
+const putImage = (entryId, image) =>
+  db.tx(async () => {
+    const old = (await db.get('SELECT updated_at AS at FROM character_images WHERE entry_id = ?', [entryId]))?.at ?? 0;
+    await db.run(
+      `INSERT INTO character_images (entry_id, data, type, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (entry_id) DO UPDATE SET data = excluded.data, type = excluded.type, updated_at = excluded.updated_at`,
+      [entryId, image.data, image.type, Math.max(Date.now(), old + 1)]
+    );
+  });
+const getImage = async (entryId) => (await db.get('SELECT data, type FROM character_images WHERE entry_id = ?', [entryId])) ?? null;
+async function setImage(entryId, image) {
+  if (image) await putImage(entryId, image);
+  else await db.run('DELETE FROM character_images WHERE entry_id = ?', [entryId]);
   return getEntry(entryId);
 }
 // รวมชื่อ: ตัวหลักยังไม่มีรูป → ใช้รูปของชื่อที่รวมเข้ามา (ของเดิมยังเก็บไว้ แยกออกแล้วกลับมา)
 function copyImageIfMissing(fromId, toId) {
-  const image = getImage(fromId);
-  if (image && !getImage(toId)) putImage(toId, image);
+  return db.tx(async () => {
+    const image = await getImage(fromId);
+    if (image && !(await getImage(toId))) await putImage(toId, image);
+  });
 }
 // สลับชื่อหลัก: รูปของคนนี้ย้ายตามไปชื่อใหม่ · ชื่อใหม่มีรูปอยู่แล้ว = สลับกัน ไม่มีรูปไหนหาย
 function moveImage(fromId, toId) {
-  const [from, to] = [getImage(fromId), getImage(toId)];
-  if (!from) return;
-  putImage(toId, from);
-  setImage(fromId, to);
+  return db.tx(async () => {
+    const [from, to] = [await getImage(fromId), await getImage(toId)];
+    if (!from) return;
+    await putImage(toId, from);
+    await setImage(fromId, to);
+  });
 }
 
 // แก้โน้ตอย่างเดียว ไม่เปลี่ยนสถานะ/ที่มาของศัพท์ (ค้น-แทนที่ชื่อ)
-function setNote(id, note) {
-  db.prepare('UPDATE glossary_entries SET note = ? WHERE id = ?').run(note, id);
+async function setNote(id, note) {
+  await db.run('UPDATE glossary_entries SET note = ? WHERE id = ?', [note, id]);
 }
 
 // ชั้นที่ 3: ลบ = ปฏิเสธ ระบบจะไม่จดคำนี้ให้เรื่องนี้อีก
-const deleteAndReject = db.transaction((entry) => {
-  db.prepare('DELETE FROM glossary_entries WHERE id = ?').run(entry.id);
-  rejectStatement.run(entry.seriesId, entry.source.toLowerCase());
-});
-
 function deleteEntry(id) {
-  const entry = getEntry(id);
-  if (!entry) return false;
-  deleteAndReject(entry);
-  return true;
+  return db.tx(async () => {
+    const entry = await getEntry(id);
+    if (!entry) return false;
+    await db.run('DELETE FROM glossary_entries WHERE id = ?', [entry.id]);
+    await rejectSource(entry.seriesId, entry.source);
+    return true;
+  });
 }
 
 module.exports = {

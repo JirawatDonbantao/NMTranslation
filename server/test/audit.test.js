@@ -235,7 +235,7 @@ const { pathToFileURL } = require('node:url');
 const { normalizeAvoid, parseImport } = require('../src/services/glossary');
 const lib = (name) => import(pathToFileURL(path.join(__dirname, '../../client/src/lib', name)).href);
 
-test('คำต้องห้ามยาวเกิน: ตัดทั้งคำ ไม่ตัดกลางคำ', () => {
+test('คำต้องห้ามยาวเกิน: ตัดทั้งคำ ไม่ตัดกลางคำ', async () => {
   const words = Array.from({ length: 40 }, (_, i) => `คาราวาน${i}`);
   const kept = normalizeAvoid(words.join(',')).split(', ');
   assert.ok(kept.length < 40 && kept.every((w) => words.includes(w)), kept.at(-1));

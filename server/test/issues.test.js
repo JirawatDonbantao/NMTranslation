@@ -10,7 +10,7 @@ const client = import(pathToFileURL(path.join(__dirname, '../../client/src/lib/i
 const text = ['บทที่ 1: ชื่อ', '', '  ดื่มกาแฟใส่ทั้้งนมจริงและน้ำตาล', '', 'ทว่าเขา ทว่าเธอ', '', 'ทว่าเปิด https://a.b/c แล้วพูดว่า Memory แต่หลับใหล (Dormant) คาราวาน', '', '“ฉันว่าคุณกับนายข้าง”'].join('\n');
 const at = (issues, key) => issues.find((i) => i.key === key);
 
-test('บอกย่อหน้า ช่วงตัวอักษร และคำเต็ม (บท 29 จริง “ทั้้ง”)', () => {
+test('บอกย่อหน้า ช่วงตัวอักษร และคำเต็ม (บท 29 จริง “ทั้้ง”)', async () => {
   const issues = findIssues(text, { entries: [{ source: 'caravan', target: 'ขบวน', avoid: 'คาราวาน' }], pronounHits: [{ index: 4, name: '', word: 'คุณ / นาย', expected: 'ปน' }] });
   const paragraphs = text.split('\n').filter((l) => l.trim()).map((l) => l.trim());
   for (const issue of issues) for (const p of issue.places) assert.equal(paragraphs[p.index].slice(p.start, p.end), p.text, issue.key);
@@ -25,14 +25,14 @@ test('บอกย่อหน้า ช่วงตัวอักษร แล
   assert.equal(issues[0].kind, 'typo');
 });
 
-test('ไม่เกินเกณฑ์สำนวน = ไม่เตือน · ย่อหน้าที่ยังไม่แปลไม่นับ · ไม่มีคำแปล = ว่าง', () => {
+test('ไม่เกินเกณฑ์สำนวน = ไม่เตือน · ย่อหน้าที่ยังไม่แปลไม่นับ · ไม่มีคำแปล = ว่าง', async () => {
   assert.equal(findIssues('ทว่า ทว่า').length, 0);
   assert.equal(findIssues('English words\n\nไทย', { skip: [0] }).length, 0);
   assert.deepEqual(findIssues(null), []);
   assert.deepEqual(findLeftovers('ก Memory ข Memory').map((l) => [l.text, l.count, l.line]), [['Memory', 2, 1]]);
 });
 
-test('จุดเยอะมากจำกัดจำนวน แต่บอกยอดจริง', () => {
+test('จุดเยอะมากจำกัดจำนวน แต่บอกยอดจริง', async () => {
   const [issue] = findIssues(Array(80).fill('คำ oops').join('\n'));
   assert.deepEqual([issue.places.length, issue.count], [50, 80]);
 });

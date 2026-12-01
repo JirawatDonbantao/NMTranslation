@@ -50,9 +50,9 @@ function splitParts(translation) {
 // คืน { model, newTerms, results: [{ id, ok, result?, reason? }] }
 async function translateBatch(chapters, series, signal) {
   const text = buildBatchInput(chapters);
-  const allEntries = glossaryRepo.listEntries(series.id);
+  const allEntries = await glossaryRepo.listEntries(series.id);
   // รวดหลายตอน: ใช้ความรู้ ณ ตอนแรกของรวด (ตอนหลังรู้ช้าไปหน่อย ดีกว่าตอนแรกรู้ก่อนเวลา)
-  const glossaryEntries = matchEntries(text, entriesAt(allEntries, chapters[0].id ? chapterRepo.numberAt(chapters[0].id) : null));
+  const glossaryEntries = matchEntries(text, entriesAt(allEntries, chapters[0].id ? await chapterRepo.numberAt(chapters[0].id) : null));
   const collectStyle = wantsStyleSuggestion(series);
   const systemInstruction = [
     gemini.buildSystemInstruction('novel', {
@@ -63,7 +63,7 @@ async function translateBatch(chapters, series, signal) {
       collectTerms: true,
       profileWanted: wantedProfiles(glossaryEntries),
       // สรุปของตอนก่อนตอนแรกในรวด (ตอนอื่นในรวดอยู่ในคำขอเดียวกันอยู่แล้ว)
-      previousSummary: chapters[0].id ? chapterRepo.previousSummaryFor(chapters[0].id) : '',
+      previousSummary: chapters[0].id ? await chapterRepo.previousSummaryFor(chapters[0].id) : '',
       summaryParts: chapters.length,
       collectStyle,
     }),
@@ -108,7 +108,7 @@ async function translateBatch(chapters, series, signal) {
   const passed = results.filter((r) => r.ok);
   let newTerms = [];
   if (passed.length) {
-    ({ newTerms } = collectTerms({
+    ({ newTerms } = await collectTerms({
       series,
       termsRaw,
       allEntries,
@@ -117,7 +117,7 @@ async function translateBatch(chapters, series, signal) {
       translation: passed.map((r) => r.result.translation).join('\n\n'),
     }));
   }
-  if (collectStyle && passed.length) saveStyleSuggestion(series, style);
+  if (collectStyle && passed.length) await saveStyleSuggestion(series, style);
   console.log(`📦 แปลรวดผ่าน ${passed.length}/${chapters.length} ตอน · ศัพท์ใหม่ ${newTerms.length} คำ`);
   return { model: usedModel, newTerms, results };
 }

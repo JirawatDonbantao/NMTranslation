@@ -83,13 +83,13 @@ async function makeSeries(name, count) {
 
 const chapters = async (seriesId) => (await call('GET', `/series/${seriesId}/chapters`)).data;
 
-test('แยกคำแปลตามเส้นแบ่งส่วน · ส่วนซ้ำใช้อันแรก · ข้อความก่อนส่วนแรกถูกทิ้ง', () => {
+test('แยกคำแปลตามเส้นแบ่งส่วน · ส่วนซ้ำใช้อันแรก · ข้อความก่อนส่วนแรกถูกทิ้ง', async () => {
   const parts = splitParts('คำนำ\n<<<NMT_PART 1>>>\nหนึ่ง\n\n<<<NMT_PART 2>>>\nสอง\n<<<NMT_PART 2>>>\nซ้ำ');
   assert.deepEqual([...parts.entries()], [[1, 'หนึ่ง'], [2, 'สอง']]);
   assert.equal(buildBatchInput([{ sourceText: 'A\n' }, { sourceText: 'B' }]), '<<<NMT_PART 1>>>\nA\n\n<<<NMT_PART 2>>>\nB');
 });
 
-test('ประมาณจำนวนคำขอ: รวดละ 3 ตอน และไม่เกินเพดานตัวอักษร', () => {
+test('ประมาณจำนวนคำขอ: รวดละ 3 ตอน และไม่เกินเพดานตัวอักษร', async () => {
   assert.equal(queueWorker.estimateRequests([100, 100, 100, 100, 100]), 2);
   assert.equal(queueWorker.estimateRequests([]), 0);
   const max = queueWorker.BATCH_MAX_CHARS;

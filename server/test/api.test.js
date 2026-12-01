@@ -90,7 +90,7 @@ test('ลบเรื่องแล้วศัพท์หายด้วย',
   await call('POST', `/series/${series.id}/glossary`, { source: 'A', target: 'เอ' });
   assert.equal((await call('DELETE', `/series/${series.id}`)).status, 204);
   assert.equal((await call('GET', `/series/${series.id}/glossary`)).status, 404);
-  assert.equal(repo.listEntries(series.id).length, 0);
+  assert.equal((await repo.listEntries(series.id)).length, 0);
 });
 
 test('แปล: seriesId ที่ไม่มีได้ 400', async () => {
@@ -104,12 +104,12 @@ test('แปล: แคชแยกตาม Glossary และรายงา�
   const text = 'Check your Aspect first.';
 
   // ใส่คำแปลลงแคชด้วยคีย์เดียวกับที่ server จะคำนวณ (จำลองว่าเคยแปลแล้ว ไม่ต้องเรียก Gemini)
-  const glossaryEntries = matchEntries(text, repo.listEntries(series.id));
+  const glossaryEntries = matchEntries(text, await repo.listEntries(series.id));
   // เลือกเรื่องไว้ = ขอศัพท์ + สรุปตอน · เรื่องใหม่ที่ยังไม่มีโน้ตสไตล์ = ขอโน้ตสไตล์ที่เสนอด้วย (เฟส 3)
   const hash = contextHashFor(
     buildSystemInstruction('novel', { glossaryEntries, styleNote: '', collectTerms: true, summaryParts: 1, collectStyle: true })
   );
-  saveTranslation(text, 'novel', hash, '"ตรวจแง่มุมของแกก่อน"');
+  await saveTranslation(text, 'novel', hash, '"ตรวจแง่มุมของแกก่อน"');
 
   const hit = await call('POST', '/translate', { text, profile: 'novel', seriesId: series.id });
   assert.equal(hit.status, 200);
@@ -181,7 +181,7 @@ test('stream + จดศัพท์อัตโนมัติ: ไม่ส่
       ['Lantern Ward', 'เขตโคมไฟ', 'auto'],
     ]);
     // คำของผู้ใช้ไม่ถูกเขียนทับ
-    const rin = repo.listEntries(series.id).find((e) => e.source === 'Rin');
+    const rin = (await repo.listEntries(series.id)).find((e) => e.source === 'Rin');
     assert.deepEqual([rin.target, rin.origin], ['ริน', 'manual']);
 
     // แปลบทเดิมอีกรอบ: Glossary เปลี่ยนแล้ว แต่ต้องได้จากแคช ไม่เรียก Gemini ซ้ำ
@@ -281,7 +281,7 @@ test('ระบบตรวจศัพท์: ทดลองไม่ถูก
   });
 
   // ผู้ใช้ลบ Ember Gate → ถูกปฏิเสธ
-  const ember = repo.listEntries(series.id).find((e) => e.source === 'Ember Gate');
+  const ember = (await repo.listEntries(series.id)).find((e) => e.source === 'Ember Gate');
   await call('DELETE', `/glossary/${ember.id}`);
 
   // ตอนที่ 2: Kael ถูกใช้ตรง → ยังเป็นทดลอง (ยืนยันได้เฉพาะผู้ใช้) · Gemini เสนอ Ember Gate อีก → ไม่ถูกจด
@@ -292,18 +292,18 @@ test('ระบบตรวจศัพท์: ทดลองไม่ถูก
     assert.equal(r.data.termsConfirmed, 0);
     assert.deepEqual(r.data.newTerms, []);
   });
-  assert.equal(repo.listEntries(series.id).find((e) => e.source === 'Kael').status, 'trial');
+  assert.equal((await repo.listEntries(series.id)).find((e) => e.source === 'Kael').status, 'trial');
 
   // ผู้ใช้ใส่ Ember Gate เอง → ยกเลิกการปฏิเสธ และเป็นคำของผู้ใช้
   const added = await call('POST', `/series/${series.id}/glossary`, { source: 'Ember Gate', target: 'ประตูอัคคี' });
   assert.deepEqual([added.data.origin, added.data.status], ['manual', 'confirmed']);
-  assert.deepEqual(repo.listRejected(series.id), []);
+  assert.deepEqual(await repo.listRejected(series.id), []);
 });
 
 test('แคชเก่า (คีย์แบบก่อนมีโมเดลสำรอง) ยังถูกใช้ ไม่ต้องแปลใหม่', async () => {
   const { legacyContextHashFor } = require('../src/services/geminiTranslate');
   const text = 'Legacy cached chapter text.';
-  saveTranslation(text, 'novel', legacyContextHashFor(buildSystemInstruction('novel', {})), '"แคชรุ่นเก่า"');
+  await saveTranslation(text, 'novel', legacyContextHashFor(buildSystemInstruction('novel', {})), '"แคชรุ่นเก่า"');
   const result = await call('POST', '/translate', { text });
   assert.equal(result.status, 200);
   assert.equal(result.data.fromCache, true);

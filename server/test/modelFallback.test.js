@@ -48,11 +48,11 @@ test('โมเดลหลักโควตารายวันหมด (429
   assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash']);
   assert.deepEqual(used, { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', fallback: true });
 
-  const until = usageRepo.exhaustedUntil('gemini-3.6-flash');
+  const until = await usageRepo.exhaustedUntil('gemini-3.6-flash');
   assert.ok(Math.abs(until - (Date.now() + 90 * 60_000)) < 5_000);
   // บันทึกทั้งคำขอที่ล้มและที่สำเร็จ (Google นับทั้งคู่)
-  assert.equal(usageRepo.countToday('gemini-3.6-flash'), 1);
-  assert.equal(usageRepo.countToday('gemini-3.8-flash'), 1);
+  assert.equal(await usageRepo.countToday('gemini-3.6-flash'), 1);
+  assert.equal(await usageRepo.countToday('gemini-3.8-flash'), 1);
 
   // ครั้งต่อไป ไม่ยิงตัวหลักซ้ำเลย (ไม่เสียโควตาเปล่า)
   called.length = 0;
@@ -70,7 +70,7 @@ test('503 / ถูกบล็อกก่อนมีข้อความ → 
   });
   assert.equal(await gemini.translateText('Hi', 'novel'), 'ตัวที่สามแปลได้');
   assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen']);
-  assert.equal(usageRepo.exhaustedUntil('gemini-3.6-flash'), null);
+  assert.equal(await usageRepo.exhaustedUntil('gemini-3.6-flash'), null);
 });
 
 test('ล้มหลังจากมีคำแปลออกจอแล้ว → ไม่สลับโมเดล (คำแปลจะซ้ำ) โยน error ออกไป', async () => {
@@ -118,7 +118,7 @@ test('โมเดลรับงานแล้วเงียบ (ไม่ม
     assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash']);
     assert.equal(attempts[0].previous, null);
     assert.deepEqual(attempts[1].previous, { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', reason: 'timeout' });
-    assert.equal(usageRepo.exhaustedUntil('gemini-3.6-flash'), null);
+    assert.equal(await usageRepo.exhaustedUntil('gemini-3.6-flash'), null);
   } finally {
     delete process.env.NMT_FIRST_CHUNK_MS;
   }
@@ -178,7 +178,7 @@ test('ถูกบล็อกกลางคำตอบ (PROHIBITED_CONTENT �
   assert.deepEqual(called, ['gemini-3.6-flash', 'gemini-3.8-flash']);
   assert.deepEqual(events, ['ครึ่งแรก', '<restart>', 'ฉบับเต็ม']);
   assert.equal(used.id, 'gemini-3.8-flash');
-  assert.equal(usageRepo.exhaustedUntil('gemini-3.6-flash'), null);
+  assert.equal(await usageRepo.exhaustedUntil('gemini-3.6-flash'), null);
 });
 
 test('ถูกบล็อกกลางคำตอบทุกโมเดล → INCOMPLETE_RESPONSE', async () => {
@@ -209,7 +209,7 @@ test('ทุกโมเดลโควตาหมด → ALL_EXHAUSTED พร�
 });
 
 test('ใช้ครบลิมิตรายวันตามสมุดบันทึกแล้ว → ข้ามโมเดลนั้นโดยไม่ต้องยิง', async () => {
-  for (let i = 0; i < 20; i++) usageRepo.recordCall({ model: 'gemini-3.6-flash', ok: true });
+  for (let i = 0; i < 20; i++) await usageRepo.recordCall({ model: 'gemini-3.6-flash', ok: true });
   const called = fakeModels({ 'gemini-3.8-flash': () => ok() });
   await gemini.translateText('Hi', 'novel');
   assert.deepEqual(called, ['gemini-3.8-flash']);
@@ -229,17 +229,17 @@ test('กดยกเลิก → ABORTED และไม่ลองโมเ�
   assert.deepEqual(called, ['gemini-3.6-flash']);
 });
 
-test('อ่านเวลาที่ Google ให้รอได้ทั้งสองแบบ', () => {
+test('อ่านเวลาที่ Google ให้รอได้ทั้งสองแบบ', async () => {
   assert.equal(gemini.retryDelayMs({ message: 'Please retry in 5h32m16.5s.' }), (5 * 3600 + 32 * 60 + 16.5) * 1000);
   assert.equal(gemini.retryDelayMs({ message: '..."retryDelay":"19936s"...' }), 19_936_000);
   assert.equal(gemini.retryDelayMs({ message: 'no hint' }), null);
 });
 
-test('สรุปโควตา: นับที่ใช้วันนี้ ตัวที่หมดเหลือ 0 และรวมเฉพาะโมเดลในลำดับใช้งาน', () => {
-  usageRepo.recordCall({ model: 'gemini-3.6-flash', ok: true });
-  usageRepo.recordCall({ model: 'gemini-3.6-flash', ok: false, status: 503 });
-  usageRepo.markExhausted('gemini-3.8-flash', Date.now() + 60_000);
-  const snapshot = quotaSnapshot();
+test('สรุปโควตา: นับที่ใช้วันนี้ ตัวที่หมดเหลือ 0 และรวมเฉพาะโมเดลในลำดับใช้งาน', async () => {
+  await usageRepo.recordCall({ model: 'gemini-3.6-flash', ok: true });
+  await usageRepo.recordCall({ model: 'gemini-3.6-flash', ok: false, status: 503 });
+  await usageRepo.markExhausted('gemini-3.8-flash', Date.now() + 60_000);
+  const snapshot = await quotaSnapshot();
   const byId = Object.fromEntries(snapshot.models.map((m) => [m.id, m]));
   assert.deepEqual([byId['gemini-3.6-flash'].used, byId['gemini-3.6-flash'].remaining], [2, 18]);
   assert.equal(byId['gemini-3.8-flash'].remaining, 0);
@@ -259,7 +259,7 @@ test('โมเดลตอบ 503 → พักไว้ คำขอถัด�
   });
   await gemini.translateText('Hi', 'novel');
   assert.deepEqual(calls, ['gemini-3.6-flash', 'gemini-3.8-flash']);
-  const skipped = gemini.availableModels().skipped;
+  const skipped = (await gemini.availableModels()).skipped;
   assert.deepEqual(skipped.map((s) => [s.model.id, s.reason]), [['gemini-3.6-flash', 'busy']]);
   assert.ok(skipped[0].until > Date.now() + 9 * 60_000);
 
@@ -280,7 +280,7 @@ test('เงียบจนหมดเวลา → พักโมเดลน
       },
     });
     await gemini.translateText('Hi', 'novel', { onChunk: () => {} });
-    assert.deepEqual(gemini.availableModels().skipped.map((s) => s.reason), ['busy']);
+    assert.deepEqual((await gemini.availableModels()).skipped.map((s) => s.reason), ['busy']);
   } finally {
     delete process.env.NMT_FIRST_CHUNK_MS;
   }
@@ -314,10 +314,10 @@ test('error เครือข่ายฝั่งเรา (fetch failed) ไ�
     'gemini-3.8-flash': () => ok('ได้'),
   });
   await gemini.translateText('Hi', 'novel');
-  assert.deepEqual(gemini.availableModels().skipped, []);
+  assert.deepEqual((await gemini.availableModels()).skipped, []);
 });
 
-test('ส่งค่าปิดตัวกรอง 4 หมวดที่ปรับได้ไปกับทุกคำขอ', () => {
+test('ส่งค่าปิดตัวกรอง 4 หมวดที่ปรับได้ไปกับทุกคำขอ', async () => {
   const { SAFETY_SETTINGS } = modelClient;
   assert.equal(SAFETY_SETTINGS.length, 4);
   assert.ok(SAFETY_SETTINGS.every((s) => s.threshold === 'BLOCK_NONE'));

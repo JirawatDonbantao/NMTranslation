@@ -19,7 +19,7 @@ const SUNNY = {
   firstChapter: 1,
 };
 
-test('normalizeProfile: ทิ้งค่าที่ไม่รู้จัก · ว่างทั้งหมด = null', () => {
+test('normalizeProfile: ทิ้งค่าที่ไม่รู้จัก · ว่างทั้งหมด = null', async () => {
   const p = normalizeProfile({ ...SUNNY, gender: 'robot', world: 'mars', extra: 'x', special: [{ to: 'A' }, { to: 'B', use: 'C' }] });
   assert.equal(p.gender, '');
   assert.equal(p.world, '');
@@ -29,7 +29,7 @@ test('normalizeProfile: ทิ้งค่าที่ไม่รู้จั�
   assert.equal(normalizeProfile('x'), null);
 });
 
-test('ตารางเสียงตัวละครเข้า prompt เฉพาะตัวละครที่มีข้อมูล · ไม่มีข้อมูล = prompt เดิมทุกตัวอักษร', () => {
+test('ตารางเสียงตัวละครเข้า prompt เฉพาะตัวละครที่มีข้อมูล · ไม่มีข้อมูล = prompt เดิมทุกตัวอักษร', async () => {
   const plain = [{ source: 'Sunny', target: 'ซันนี่', kind: 'character', note: '' }];
   const before = buildGlossaryBlock(plain);
   assert.ok(!before.includes('CHARACTER VOICE TABLE'));

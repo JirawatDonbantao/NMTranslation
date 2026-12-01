@@ -19,7 +19,7 @@ const make = async (options) => {
   return { ...result, bytes: Buffer.concat(parts) };
 };
 
-test('อักษรไทย: วรรณยุกต์บนสระและ ป ฝ ฟ ใช้รูปเฉพาะของฟอนต์ ไม่ลอยไม่ซ้อน', () => {
+test('อักษรไทย: วรรณยุกต์บนสระและ ป ฝ ฟ ใช้รูปเฉพาะของฟอนต์ ไม่ลอยไม่ซ้อน', async () => {
   const type = new Typesetter(new PDFDocument({ autoFirstPage: false }));
   const names = (word) => type.thai.layout(word).glyphs.map((g) => g.name);
   assert.ok(names('ที่').includes('uni0E48.small'));
@@ -27,7 +27,7 @@ test('อักษรไทย: วรรณยุกต์บนสระแล
   assert.ok(names('ญู').includes('yoYingthai.less'));
 });
 
-test('ตัดบรรทัด: ไม่เกินความกว้าง ข้อความครบ ไม่ขึ้นบรรทัดด้วยเครื่องหมายปิด ไม่แยกสระ', () => {
+test('ตัดบรรทัด: ไม่เกินความกว้าง ข้อความครบ ไม่ขึ้นบรรทัดด้วยเครื่องหมายปิด ไม่แยกสระ', async () => {
   const type = new Typesetter(new PDFDocument({ autoFirstPage: false }));
   const text = '“ผู้ใหญ่บ้านเดินไปที่ริมน้ำ” แล้วมองดูท้องฟ้าที่มืดครึ้มอย่างเงียบๆ (The Nightmare Spell) '.repeat(12).trim();
   const lines = type.lines(text, BODY);
@@ -41,7 +41,7 @@ test('ตัดบรรทัด: ไม่เกินความกว้า
   assert.equal(type.lines('กี่'.repeat(400), BODY).join(''), 'กี่'.repeat(400));
 });
 
-test('สัญลักษณ์: แทนตัวใกล้เคียง · ที่ไม่มีในฟอนต์เป็น ? และนับ', () => {
+test('สัญลักษณ์: แทนตัวใกล้เคียง · ที่ไม่มีในฟอนต์เป็น ? และนับ', async () => {
   const type = new Typesetter(new PDFDocument({ autoFirstPage: false }));
   assert.equal(type.clean('❖ 【ระบบ】\u0007\u200b'), '• [ระบบ]');
   assert.equal(type.clean('漢'), '?');

@@ -145,16 +145,16 @@ const isModelUnavailable = (error) =>
   error.status === 404 || (error.status === 400 && /model|thinking/i.test(error.message ?? ''));
 
 // เลือกโมเดลที่ยังใช้ได้ตอนนี้ คืน { usable: [...], skipped: [{ model, reason, until }] }
-function availableModels(now = Date.now(), models = getModelChain()) {
+async function availableModels(now = Date.now(), models = getModelChain()) {
   const usable = [];
   const skipped = [];
   for (const model of models) {
-    const until = usageRepo.exhaustedUntil(model.id);
+    const until = await usageRepo.exhaustedUntil(model.id);
     const busy = busyUntil.get(model.id);
     if (until && until > now) skipped.push({ model, reason: 'exhausted', until });
     else if (busy && busy > now) skipped.push({ model, reason: 'busy', until: busy });
-    else if (usageRepo.countToday(model.id, now) >= model.rpd) skipped.push({ model, reason: 'daily', until: nextQuotaReset(now) });
-    else if (usageRepo.countLastMinute(model.id, now) >= model.rpm) skipped.push({ model, reason: 'minute', until: now + 60_000 });
+    else if ((await usageRepo.countToday(model.id, now)) >= model.rpd) skipped.push({ model, reason: 'daily', until: nextQuotaReset(now) });
+    else if ((await usageRepo.countLastMinute(model.id, now)) >= model.rpm) skipped.push({ model, reason: 'minute', until: now + 60_000 });
     else usable.push(model);
   }
   return { usable, skipped };
@@ -174,12 +174,12 @@ async function translateText(text, profile = 'novel', options = {}) {
   }
 
   const chain = getModelChain();
-  let { usable, skipped } = availableModels();
+  let { usable, skipped } = await availableModels();
   // เฟส 3 ก้อน D: ผู้ใช้เลือกโมเดลเอง → ใช้ตัวนั้นตัวเดียว ไม่สลับไปตัวอื่นเอง (ใช้ไม่ได้ = แจ้งให้เลือกใหม่)
   if (options.modelId) {
     const chosen = getModelChain({ includeAll: true }).find((m) => m.id === options.modelId);
     if (!chosen) throw makeError(`ไม่รู้จักโมเดล ${options.modelId}`, 'UNKNOWN_MODEL', { status: 400 });
-    const blocked = skipped.find((s) => s.model.id === chosen.id) ?? availableModels(Date.now(), [chosen]).skipped[0];
+    const blocked = skipped.find((s) => s.model.id === chosen.id) ?? (await availableModels(Date.now(), [chosen])).skipped[0];
     if (blocked) throw makeError(`${chosen.label} ใช้ไม่ได้ตอนนี้`, 'MODEL_NOT_AVAILABLE', { status: 429, model: chosen, reason: blocked.reason, until: blocked.until });
     usable = [chosen];
     skipped = [];
@@ -243,14 +243,14 @@ async function translateText(text, profile = 'novel', options = {}) {
       });
     } catch (error) {
       if (timedOut && !options.signal?.aborted) {
-        usageRepo.recordCall({ model: model.id, ok: false, status: 'timeout', durationMs: Date.now() - startedAt });
+        await usageRepo.recordCall({ model: model.id, ok: false, status: 'timeout', durationMs: Date.now() - startedAt });
         markBusy(model.id);
         console.log(`⏱️ ${model.id} ไม่ตอบภายใน ${Math.round(firstChunkMs / 1000)} วิ → ลองโมเดลถัดไป`);
         lastError = makeError(`${model.label} ไม่ตอบกลับภายใน ${Math.round(firstChunkMs / 1000)} วินาที`, 'MODEL_TIMEOUT', { status: 504 });
         previous = { id: model.id, label: model.label, reason: 'timeout' };
         continue;
       }
-      usageRepo.recordCall({ model: model.id, ok: false, status: options.signal?.aborted ? 'aborted' : (error.status ?? error.code ?? 'error'), durationMs: Date.now() - startedAt });
+      await usageRepo.recordCall({ model: model.id, ok: false, status: options.signal?.aborted ? 'aborted' : (error.status ?? error.code ?? 'error'), durationMs: Date.now() - startedAt });
       keepPartial(error.partialText, model);
       // กดหยุด: ย่อหน้าที่ครบแล้วยังเก็บไว้แปลต่อได้
       if (options.signal?.aborted || error.name === 'AbortError') throw withPartial(makeError('ยกเลิกการแปลแล้ว', 'ABORTED'));
@@ -261,7 +261,7 @@ async function translateText(text, profile = 'novel', options = {}) {
         const daily = isDailyLimit(error);
         const wait = retryDelayMs(error);
         const until = daily ? (wait ? Date.now() + wait : nextQuotaReset()) : Date.now() + (wait ?? 60_000);
-        usageRepo.markExhausted(model.id, until);
+        await usageRepo.markExhausted(model.id, until);
         console.log(`⛔ ${model.id} โควตา${daily ? 'รายวัน' : 'รายนาที'}หมด → ลองโมเดลถัดไป`);
         lastError = error;
         previous = { id: model.id, label: model.label, reason: 'quota' };
@@ -283,13 +283,13 @@ async function translateText(text, profile = 'novel', options = {}) {
 
     // SDK บางครั้งจบเงียบๆ เมื่อถูกยกเลิก → ไม่นับว่าแปลครบ
     if (options.signal?.aborted) {
-      usageRepo.recordCall({ model: model.id, ok: false, status: 'aborted', durationMs: Date.now() - startedAt });
+      await usageRepo.recordCall({ model: model.id, ok: false, status: 'aborted', durationMs: Date.now() - startedAt });
       keepPartial(result.text, model);
       throw withPartial(makeError('ยกเลิกการแปลแล้ว', 'ABORTED'));
     }
 
     const { usage } = result;
-    usageRepo.recordCall({
+    await usageRepo.recordCall({
       model: model.id,
       ok: true,
       status: result.finishReason ?? 'OK',
@@ -364,7 +364,7 @@ async function translateText(text, profile = 'novel', options = {}) {
   }
   const allQuotaGone = usable.length === 0 || lastError?.status === 429;
   if (allQuotaGone) {
-    const { skipped: nowSkipped } = availableModels();
+    const { skipped: nowSkipped } = await availableModels();
     const resetAt = Math.min(...[...skipped, ...nowSkipped].map((s) => s.until).filter(Boolean), nextQuotaReset());
     throw withPartial(makeError('โควตาของทุกโมเดลหมดแล้ว', 'ALL_EXHAUSTED', { status: 429, resetAt }));
   }

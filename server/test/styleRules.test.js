@@ -33,7 +33,7 @@ async function story(...translations) {
 const rule = (word, extra = {}) => ({ word, max: 0, hint: '', except: [], ...extra });
 const find = (data, word) => data.rules.find((r) => r.word === word);
 
-test('“ความสามารถ” ไม่นับเป็น “สามารถ” (บท 26 จริง) · ทำการบ้านไม่นับเป็นทำการ', () => {
+test('“ความสามารถ” ไม่นับเป็น “สามารถ” (บท 26 จริง) · ทำการบ้านไม่นับเป็นทำการ', async () => {
   const able = STYLE_RULES.find((r) => r.word === 'สามารถ');
   assert.deepEqual(findStyleMatches('ความสามารถของเขาสามารถช่วยได้ ไร้ความสามารถ', able), [[16, 22]]);
   assert.deepEqual(findStyleHits('ความสามารถ ความสามารถ ความสามารถ ความสามารถ'), []);
@@ -41,28 +41,28 @@ test('“ความสามารถ” ไม่นับเป็น “ส
   assert.equal(findStyleHits('เริ่มทำการไต่')[0].count, 1);
 });
 
-test('คลังศัพท์ชนะเสมอ: คำแปลที่สั่งให้ใช้ไม่ถูกเตือน · คำห้ามใช้ไม่เตือนซ้ำ', () => {
+test('คลังศัพท์ชนะเสมอ: คำแปลที่สั่งให้ใช้ไม่ถูกเตือน · คำห้ามใช้ไม่เตือนซ้ำ', async () => {
   const entries = [{ source: 'Aspect Power', target: 'พลังได้รับการอวยพร', avoid: '' }, { source: 'x', target: 'ย', avoid: 'ทำการ' }];
   const issues = findIssues('พลังได้รับการอวยพร แต่เขาได้รับการฝึก\n\nเขาทำการไต่', { entries });
   assert.deepEqual(issues.map((i) => [i.kind, i.count]), [['avoid', 1], ['style', 1]]);
   assert.equal(issues[1].word, 'ได้รับการ');
 });
 
-test('ตรวจข้อมูล: ผิดชนิด ยาว สั้น คำยกเว้นไม่เกี่ยว ตัดคำมาผิด', () => {
+test('ตรวจข้อมูล: ผิดชนิด ยาว สั้น คำยกเว้นไม่เกี่ยว ตัดคำมาผิด', async () => {
   const bad = [null, [], { word: 5, max: 0 }, rule('ก'), rule('..'), rule('x'.repeat(41)), rule('ก\nข'), rule('้งนม'), rule('กขค', { max: -1 }), rule('กขค', { max: 51 }), rule('กขค', { max: '2' }), rule('กขค', { max: 1.5 }), rule('กขค', { except: 'กขคง' }), rule('กขค', { except: ['กขค'] }), rule('กขค', { except: ['งจ'] }), rule('กขค', { except: Array.from({ length: 21 }, (_, i) => `กขค${i}`) }), rule('กขค', { except: [`กขค${'ง'.repeat(60)}`] })];
   for (const input of bad) assert.ok(validateRule(input).error, JSON.stringify(input));
   assert.deepEqual(validateRule({ word: '  ก  ข ', max: 1, hint: 5, except: ['ก ขค', ' ก ขค '], off: 'yes', extra: 1 }).rule, { word: 'ก ข', max: 1, hint: '', except: ['ก ขค'], off: false });
   assert.equal(validateRule(rule('ทํา')).rule.word, 'ทำ');
 });
 
-test('ข้อมูลในฐานข้อมูลเสีย/ซ้ำ = ใช้ชุดของระบบ ไม่พัง', () => {
+test('ข้อมูลในฐานข้อมูลเสีย/ซ้ำ = ใช้ชุดของระบบ ไม่พัง', async () => {
   for (const raw of ['', null, '{', '5', '{"a":1}', '[null,{"word":1}]']) assert.deepEqual(parseRules(raw), []);
   assert.equal(parseRules(JSON.stringify([rule('กขค'), rule('กขค', { max: 3 })])).length, 1);
   assert.equal(serializeRules([]), '');
   assert.equal(activeRules(undefined).length, STYLE_RULES.length);
 });
 
-test('แก้/ปิดของระบบ · แก้กลับเหมือนเดิม = ไม่เก็บ · เพิ่ม/เปลี่ยนคำ/จำกัดจำนวน', () => {
+test('แก้/ปิดของระบบ · แก้กลับเหมือนเดิม = ไม่เก็บ · เพิ่ม/เปลี่ยนคำ/จำกัดจำนวน', async () => {
   let saved = putRule([], { ...rule('ทว่า'), max: 5, hint: 'x' }).saved;
   assert.deepEqual([find({ rules: effectiveRules(saved) }, 'ทว่า').max, effectiveRules(saved).length], [5, STYLE_RULES.length]);
   saved = putRule(saved, { ...STYLE_RULES[0], off: true }).saved;
@@ -132,7 +132,7 @@ test('บันทึกตั้งค่าเรื่องไม่ลบ�
   assert.equal((await call('PUT', `${url}/style-rules`, { ...rule('ราวกับว่า'), previous: 'ราวกับว่า', off: true })).status, 200);
 });
 
-test('ฐานข้อมูลเดิมที่ไม่มีคอลัมน์ได้คอลัมน์ใหม่ ข้อมูลเดิมไม่หาย', () => {
+test('ฐานข้อมูลเดิมที่ไม่มีคอลัมน์ได้คอลัมน์ใหม่ ข้อมูลเดิมไม่หาย', async () => {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');

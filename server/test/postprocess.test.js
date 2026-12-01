@@ -3,21 +3,21 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { normalizeQuotes, findLeftovers, postprocessTranslation } = require('../src/utils/postprocess');
 
-test('แปลง " เป็นคู่ “ ”', () => {
+test('แปลง " เป็นคู่ “ ”', async () => {
   assert.equal(normalizeQuotes('"หยุดก่อน" เขาพูด "มีธุระอะไร"'), '“หยุดก่อน” เขาพูด “มีธุระอะไร”');
 });
 
-test('นับคู่ใหม่ทุกบรรทัด (บทพูดหลายย่อหน้าที่ย่อหน้าแรกไม่ปิด)', () => {
+test('นับคู่ใหม่ทุกบรรทัด (บทพูดหลายย่อหน้าที่ย่อหน้าแรกไม่ปิด)', async () => {
   const input = '"ย่อหน้าแรกยังไม่จบ\n"ย่อหน้าสองจบแล้ว"';
   assert.equal(normalizeQuotes(input), '“ย่อหน้าแรกยังไม่จบ\n“ย่อหน้าสองจบแล้ว”');
 });
 
-test('ไม่แตะเครื่องหมายโค้งที่มีอยู่แล้ว และข้อความที่ไม่มีเครื่องหมาย', () => {
+test('ไม่แตะเครื่องหมายโค้งที่มีอยู่แล้ว และข้อความที่ไม่มีเครื่องหมาย', async () => {
   assert.equal(normalizeQuotes('“ถูกแล้ว”'), '“ถูกแล้ว”');
   assert.equal(normalizeQuotes('ไม่มีบทพูด\n\nย่อหน้าสอง'), 'ไม่มีบทพูด\n\nย่อหน้าสอง');
 });
 
-test('เจอคำอังกฤษที่หลุด พร้อมเลขบรรทัดและจำนวนครั้ง', () => {
+test('เจอคำอังกฤษที่หลุด พร้อมเลขบรรทัดและจำนวนครั้ง', async () => {
   const result = findLeftovers('บรรทัดแรก\nเขาใช้ Hollow Sight แล้ว\n(End) และ Sight อีกครั้ง');
   assert.deepEqual(result, [
     { type: 'อังกฤษ', text: 'Hollow', line: 2, count: 1 },
@@ -26,7 +26,7 @@ test('เจอคำอังกฤษที่หลุด พร้อมเ�
   ]);
 });
 
-test('เจออักษรญี่ปุ่นและเกาหลีที่หลุด', () => {
+test('เจออักษรญี่ปุ่นและเกาหลีที่หลุด', async () => {
   const result = findLeftovers('แสงสว่างス\n안녕 นะ');
   assert.deepEqual(result.map((r) => [r.type, r.text]), [
     ['ญี่ปุ่น/จีน', 'ス'],
@@ -34,11 +34,11 @@ test('เจออักษรญี่ปุ่นและเกาหลี�
   ]);
 });
 
-test('ไม่เตือนตัวเลข ตัวอักษรเดี่ยว หรือข้อความไทยล้วน', () => {
+test('ไม่เตือนตัวเลข ตัวอักษรเดี่ยว หรือข้อความไทยล้วน', async () => {
   assert.deepEqual(findLeftovers('เวลาที่เหลือ: 71:59:58 ระดับ A'), []);
 });
 
-test('postprocessTranslation ทำทั้งสองอย่าง', () => {
+test('postprocessTranslation ทำทั้งสองอย่าง', async () => {
   const { text, leftovers } = postprocessTranslation('"สวัสดี" (End)');
   assert.equal(text, '“สวัสดี” (End)');
   assert.equal(leftovers.length, 1);
@@ -50,7 +50,7 @@ test('แปลง \' เป็น ‘ ’ เฉพาะบรรทัดท�
   assert.equal(normalizeSingleQuotes("he don't"), "he don't");
 });
 
-test('ลบ : ท้ายบรรทัดบรรยายที่ตามด้วยบทพูด แต่ไม่แตะข้อความระบบ', () => {
+test('ลบ : ท้ายบรรทัดบรรยายที่ตามด้วยบทพูด แต่ไม่แตะข้อความระบบ', async () => {
   const { removeColonBeforeDialogue } = require('../src/utils/postprocess');
   assert.equal(removeColonBeforeDialogue('เขาพูดต่อ:\n\n“ฟังนะ”'), 'เขาพูดต่อ\n\n“ฟังนะ”');
   assert.equal(removeColonBeforeDialogue('รายการ:\n- หนึ่ง'), 'รายการ:\n- หนึ่ง');
@@ -60,7 +60,7 @@ test('ลบ : ท้ายบรรทัดบรรยายที่ตา�
 // ---------- เติม ? คืน ----------
 const { restoreQuestionMarks } = require('../src/utils/postprocess');
 
-test('เติม ? ให้บทพูดที่ต้นฉบับเป็นคำถาม (จับคู่ตามลำดับในย่อหน้า)', () => {
+test('เติม ? ให้บทพูดที่ต้นฉบับเป็นคำถาม (จับคู่ตามลำดับในย่อหน้า)', async () => {
   const source = '"Are you lost, boy?"\n\n"Hey! I\'m talking to you!" he said. "Who are you?"';
   const translation = '“หลงทางเหรอไอ้หนู”\n\n“เฮ้ย! ฉันพูดกับแกอยู่นะ!” เขาว่า “แกเป็นใคร”';
   const result = restoreQuestionMarks(source, translation);
@@ -68,13 +68,13 @@ test('เติม ? ให้บทพูดที่ต้นฉบับเ�
   assert.equal(result.restored, 2);
 });
 
-test('ไม่เติมซ้ำ และไม่เติมหลัง ! ... —', () => {
+test('ไม่เติมซ้ำ และไม่เติมหลัง ! ... —', async () => {
   const source = '"Really?"\n"What?!"\n"Wait...?"\n"You—?"';
   const translation = '“จริงเหรอ?”\n“อะไรนะ!”\n“เดี๋ยว...”\n“แก—”';
   assert.equal(restoreQuestionMarks(source, translation).restored, 0);
 });
 
-test('เติมในความคิด *...* และย่อหน้าบรรยายที่เป็นคำถาม แต่ไม่แตะข้อความระบบ', () => {
+test('เติมในความคิด *...* และย่อหน้าบรรยายที่เป็นคำถาม แต่ไม่แตะข้อความระบบ', async () => {
   const source = '*Why me?* she thought.\nWas it real?\n[Continue?]';
   const translation = '*ทำไมต้องเป็นฉัน* เธอคิด\nมันเป็นเรื่องจริงหรือเปล่า\n[ดำเนินการต่อ]';
   assert.equal(
@@ -83,43 +83,43 @@ test('เติมในความคิด *...* และย่อหน้�
   );
 });
 
-test('จำนวนย่อหน้าหรือจำนวนบทพูดไม่เท่ากัน → ไม่แตะเลย', () => {
+test('จำนวนย่อหน้าหรือจำนวนบทพูดไม่เท่ากัน → ไม่แตะเลย', async () => {
   assert.equal(restoreQuestionMarks('"A?"\n"B?"', '“เอ”').restored, 0);
   assert.equal(restoreQuestionMarks('"A?" "B?"', '“เอ บี”').restored, 0);
   assert.equal(restoreQuestionMarks('', '“เอ”').restored, 0);
 });
 
-test('postprocessTranslation ใช้ต้นฉบับเติม ? ได้ (ทำหลังแปลง " เป็น “ ”)', () => {
+test('postprocessTranslation ใช้ต้นฉบับเติม ? ได้ (ทำหลังแปลง " เป็น “ ”)', async () => {
   const { text, questionMarksRestored } = postprocessTranslation('"ใครน่ะ"', '"Who is it?"');
   assert.equal(text, '“ใครน่ะ?”');
   assert.equal(questionMarksRestored, 1);
 });
 
-test('อังกฤษในวงเล็บที่กำกับคำไทย ไม่นับเป็นคำหลุด แต่คำหลุดจริงยังถูกจับ', () => {
+test('อังกฤษในวงเล็บที่กำกับคำไทย ไม่นับเป็นคำหลุด แต่คำหลุดจริงยังถูกจับ', async () => {
   assert.deepEqual(findLeftovers('● หลับใหล (Dormant)\n● ทรราช (Tyrant)'), []);
   assert.deepEqual(findLeftovers('เขาใช้ Hollow Sight (ดวงตา)').map((l) => l.text), ['Hollow', 'Sight']);
 });
 
-test('จับคำหลุดอักษรอื่น (รัสเซีย กรีก อาหรับ)', () => {
+test('จับคำหลุดอักษรอื่น (รัสเซีย กรีก อาหรับ)', async () => {
   assert.deepEqual(
     findLeftovers('ไม่มีแม้แต่ оружие ที่จะใช้').map((l) => [l.type, l.text]),
     [['อักษรอื่น', 'оружие']]
   );
 });
 
-test('ลบบรรทัด (จบ) ที่โมเดลเติมเอง แต่เก็บไว้ถ้าต้นฉบับจบด้วย end', () => {
+test('ลบบรรทัด (จบ) ที่โมเดลเติมเอง แต่เก็บไว้ถ้าต้นฉบับจบด้วย end', async () => {
   assert.equal(postprocessTranslation('หนึ่ง\n\nสอง\n\n(จบ)\n', 'One.\n\nTwo.').text, 'หนึ่ง\n\nสอง');
   assert.equal(postprocessTranslation('หนึ่ง\n\n(จบ)', 'One.\n\n(The End)').text, 'หนึ่ง\n\n(จบ)');
   assert.equal(postprocessTranslation('จบแล้วจริงๆ', 'Done.').text, 'จบแล้วจริงๆ');
 });
 
-test('ลบจุดท้ายบรรทัดภาษาไทย แต่ไม่แตะ ... ตัวเลข หรือภาษาอังกฤษ', () => {
+test('ลบจุดท้ายบรรทัดภาษาไทย แต่ไม่แตะ ... ตัวเลข หรือภาษาอังกฤษ', async () => {
   const { removeThaiTrailingPeriods } = require('../src/utils/postprocess');
   assert.equal(removeThaiTrailingPeriods('ระดับ: ผู้ท้าชิง.\nก้าว. ก้าว. อีกก้าว.'), 'ระดับ: ผู้ท้าชิง\nก้าว. ก้าว. อีกก้าว');
   assert.equal(removeThaiTrailingPeriods('แต่ว่า...\nรุ่น 2.\nOK.'), 'แต่ว่า...\nรุ่น 2.\nOK.');
 });
 
-test('จุดไข่ปลา ... เปลี่ยนเป็น … ทุกที่ (รวมก่อน ? และในบทพูด)', () => {
+test('จุดไข่ปลา ... เปลี่ยนเป็น … ทุกที่ (รวมก่อน ? และในบทพูด)', async () => {
   const { normalizeEllipsis } = require('../src/utils/postprocess');
   assert.equal(normalizeEllipsis('แต่ว่า...\n“ไม่นะ....”\nจริงเหรอ...?'), 'แต่ว่า…\n“ไม่นะ…”\nจริงเหรอ…?');
   assert.equal(normalizeEllipsis('รุ่น 2. ก้าว.'), 'รุ่น 2. ก้าว.');
@@ -131,29 +131,29 @@ test('จุดไข่ปลา ... เปลี่ยนเป็น … ท�
 // ---------- เฟส 3: ":" กลางประโยค ----------
 const { removeMidSentenceColons } = require('../src/utils/postprocess');
 
-test('ตัด ":" กลางประโยคบรรยายไทย เมื่อต้นฉบับย่อหน้านั้นไม่มี ":"', () => {
+test('ตัด ":" กลางประโยคบรรยายไทย เมื่อต้นฉบับย่อหน้านั้นไม่มี ":"', async () => {
   const source = 'He took a step forward without hesitating.\n\nAttribute: "Fated".';
   const text = 'เขาก้าวไปข้างหน้าหนึ่งก้าว: โดยไม่ลังเล\n\nคุณลักษณะ: “ลิขิต”';
   assert.equal(removeMidSentenceColons(text, source), 'เขาก้าวไปข้างหน้าหนึ่งก้าว โดยไม่ลังเล\n\nคุณลักษณะ: “ลิขิต”');
 });
 
-test('ไม่แตะ : ที่ต้นฉบับมี / ข้อความระบบ [ ] / เวลา / ไม่มีต้นฉบับ', () => {
+test('ไม่แตะ : ที่ต้นฉบับมี / ข้อความระบบ [ ] / เวลา / ไม่มีต้นฉบับ', async () => {
   assert.equal(removeMidSentenceColons('ระดับ: ผู้หลับใหล', 'Rank: Dormant'), 'ระดับ: ผู้หลับใหล');
   assert.equal(removeMidSentenceColons('[ระดับ: ผู้หลับใหล]', 'You have received a rank.'), '[ระดับ: ผู้หลับใหล]');
   assert.equal(removeMidSentenceColons('เวลา 12:30 น.', 'At 12.30.'), 'เวลา 12:30 น.');
   assert.equal(removeMidSentenceColons('ก้าว: โดย', ''), 'ก้าว: โดย');
 });
 
-test('จับคู่ย่อหน้าไม่ได้: ตัดเฉพาะเมื่อทั้งต้นฉบับไม่มี ":"', () => {
+test('จับคู่ย่อหน้าไม่ได้: ตัดเฉพาะเมื่อทั้งต้นฉบับไม่มี ":"', async () => {
   assert.equal(removeMidSentenceColons('หนึ่ง: สอง\n\nสาม', 'One two three.'), 'หนึ่ง สอง\n\nสาม');
   assert.equal(removeMidSentenceColons('หนึ่ง: สอง\n\nสาม', 'Rank: one.\n\nTwo.\n\nThree.'), 'หนึ่ง: สอง\n\nสาม');
 });
 
-test('postprocess รวมขั้นตอนตัด ":" กลางประโยคไว้แล้ว', () => {
+test('postprocess รวมขั้นตอนตัด ":" กลางประโยคไว้แล้ว', async () => {
   assert.equal(postprocessTranslation('เขาเดินไป: อย่างช้าๆ', 'He walked slowly.').text, 'เขาเดินไป อย่างช้าๆ');
 });
 
-test('ลิงก์ markdown → เหลือข้อความ, รูปลบทิ้ง, ไม่แตะ [ข้อความระบบ]', () => {
+test('ลิงก์ markdown → เหลือข้อความ, รูปลบทิ้ง, ไม่แตะ [ข้อความระบบ]', async () => {
   const { stripMarkdownLinks } = require('../src/utils/postprocess');
   assert.equal(
     stripMarkdownLinks('อ่าน [Chapter 5](https://x.com/a) ต่อ![img](https://x/y.png)\n[ระดับ: ผู้หลับใหล]'),
@@ -162,7 +162,7 @@ test('ลิงก์ markdown → เหลือข้อความ, รู�
   assert.equal(postprocessTranslation('ดู [ที่นี่](https://a.b/c) นะ').text, 'ดู ที่นี่ นะ');
 });
 
-test('เตือนลิงก์เว็บที่หลุดในคำแปล โดยไม่นับ https เป็นคำอังกฤษซ้ำ', () => {
+test('เตือนลิงก์เว็บที่หลุดในคำแปล โดยไม่นับ https เป็นคำอังกฤษซ้ำ', async () => {
   const found = findLeftovers('ไปที่ https://foo.com/bar นะ');
   assert.deepEqual(found.map((f) => [f.type, f.text]), [['ลิงก์', 'https://foo.com/bar']]);
 });

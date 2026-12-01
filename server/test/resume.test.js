@@ -289,7 +289,7 @@ test('เลือกโมเดลประจำเรื่อง → ใช
   assert.equal((await stream(`/chapters/${chapter.id}/translate/stream?force=1`)).last.type, 'done');
   assert.deepEqual(calls.map((c) => c.model), ['gemini-3.8-flash']);
 
-  usageRepo.markExhausted('gemini-3.8-flash', Date.now() + 3600_000);
+  await usageRepo.markExhausted('gemini-3.8-flash', Date.now() + 3600_000);
   calls = fakeModel(() => ({ text: THAI.join('\n\n') }));
   const blocked = await stream(`/chapters/${chapter.id}/translate/stream?force=1`);
   assert.equal(blocked.last.type, 'error');

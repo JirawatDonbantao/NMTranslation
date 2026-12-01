@@ -2,6 +2,7 @@
 const express = require('express');
 const chapterRepo = require('../db/chapterRepo');
 const repo = require('../db/glossaryRepo');
+const db = require('../db/client');
 const { LIMITS, SHORT, builtinOf, conflictWith, effectiveRules, putRule, validateRule } = require('../services/styleRules');
 const { findStyleMatches } = require('../utils/styleCheck');
 const { splitParagraphs } = require('../utils/paragraphs');
@@ -14,18 +15,17 @@ const toId = (value) => {
 const MAX_EXAMPLES = 5;
 const AROUND = 18;
 
-const seriesOf = (req, res) => {
+const seriesOf = async (req, res) => {
   const id = toId(req.params.id);
-  const series = id ? repo.getSeries(id) : null;
+  const series = id ? await repo.getSeries(id) : null;
   if (!series) res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   return series;
 };
 
 // ย่อหน้าที่แปลแล้วของทุกบท (ย่อหน้าที่ยังเป็นต้นฉบับไม่นับ)
-function translatedParagraphs(seriesId) {
-  const numbers = new Map(chapterRepo.listTranslatedSources(seriesId).map((c) => [c.id, c.number]));
-  return chapterRepo
-    .listTexts(seriesId)
+async function translatedParagraphs(seriesId) {
+  const numbers = new Map((await chapterRepo.listTranslatedSources(seriesId)).map((c) => [c.id, c.number]));
+  return (await chapterRepo.listTexts(seriesId))
     .filter((c) => c.text && numbers.has(c.id))
     .map((c) => {
       const source = splitParagraphs(c.sourceText).map((p) => p.text.trim());
@@ -54,32 +54,32 @@ function usageOf(rule, chapters, targets, withExamples = false) {
   return usage;
 }
 
-function listView(series) {
-  const entries = repo.listEntries(series.id);
+async function listView(series) {
+  const entries = await repo.listEntries(series.id);
   const targets = entries.map((e) => e.target);
-  const chapters = translatedParagraphs(series.id);
+  const chapters = await translatedParagraphs(series.id);
   return {
     limits: LIMITS,
     rules: effectiveRules(series.styleRules).map((rule) => ({ ...rule, conflict: conflictWith(rule.word, entries), usage: usageOf(rule, chapters, targets) })),
   };
 }
 
-router.get('/series/:id/style-rules', (req, res) => {
-  const series = seriesOf(req, res);
-  if (series) res.json(listView(series));
+router.get('/series/:id/style-rules', async (req, res) => {
+  const series = await seriesOf(req, res);
+  if (series) res.json(await listView(series));
 });
 
 // ดูก่อนบันทึก (ไม่เก็บ) · คืน error ของข้อมูลใน error เพื่อให้หน้าเว็บบอกขณะพิมพ์
-router.post('/series/:id/style-rules/preview', (req, res) => {
-  const series = seriesOf(req, res);
+router.post('/series/:id/style-rules/preview', async (req, res) => {
+  const series = await seriesOf(req, res);
   if (!series) return undefined;
   const { rule, error } = validateRule(req.body);
   if (error) return res.json({ error });
-  const entries = repo.listEntries(series.id);
+  const entries = await repo.listEntries(series.id);
   const conflict = conflictWith(rule.word, entries);
   const taken = effectiveRules(series.styleRules).find((r) => r.word === rule.word) ?? null;
   return res.json({
-    ...usageOf(rule, translatedParagraphs(series.id), entries.map((e) => e.target), true),
+    ...usageOf(rule, await translatedParagraphs(series.id), entries.map((e) => e.target), true),
     conflict,
     taken, // มีสำนวนนี้อยู่แล้ว
     short: [...rule.word].length < SHORT,
@@ -87,22 +87,22 @@ router.post('/series/:id/style-rules/preview', (req, res) => {
 });
 
 // body: { word, max, hint, except, off, previous?, isNew? }
-router.put('/series/:id/style-rules', (req, res) => {
-  const series = seriesOf(req, res);
+router.put('/series/:id/style-rules', (req, res) => db.tx(async () => {
+  const series = await seriesOf(req, res);
   if (!series) return undefined;
   const previous = typeof req.body?.previous === 'string' ? req.body.previous : null;
-  const result = putRule(series.styleRules, req.body, { previous, isNew: req.body?.isNew === true, entries: repo.listEntries(series.id) });
+  const result = putRule(series.styleRules, req.body, { previous, isNew: req.body?.isNew === true, entries: await repo.listEntries(series.id) });
   if (result.error) return res.status(result.status).json({ error: result.error });
-  return res.json(listView(repo.setStyleRules(series.id, result.saved)));
-});
+  return res.json(await listView(await repo.setStyleRules(series.id, result.saved)));
+}));
 
 // ?word= · ของระบบ = คืนค่าเดิม · ที่เพิ่มเอง = ลบ
-router.delete('/series/:id/style-rules', (req, res) => {
-  const series = seriesOf(req, res);
+router.delete('/series/:id/style-rules', (req, res) => db.tx(async () => {
+  const series = await seriesOf(req, res);
   if (!series) return undefined;
   const word = typeof req.query.word === 'string' ? req.query.word : '';
   if (!series.styleRules.some((r) => r.word === word) && !builtinOf(word)) return res.status(404).json({ error: 'ไม่พบสำนวนนี้' });
-  return res.json(listView(repo.setStyleRules(series.id, series.styleRules.filter((r) => r.word !== word))));
-});
+  return res.json(await listView(await repo.setStyleRules(series.id, series.styleRules.filter((r) => r.word !== word))));
+}));
 
 module.exports = router;

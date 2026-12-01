@@ -25,6 +25,7 @@ const state = {
   singleOnly: new Set(), // ตอนที่รวดแล้วไม่ผ่าน → ต้องแปลเดี่ยว
   runs: new Map(), // seriesId → { total, done, failed, requests, lastError } ของรอบนี้ (ใช้ทำแถบความคืบหน้า)
   idleWaiters: [],
+  again: false, // มีคนสั่งเริ่มระหว่างลูปกำลังจบ → วนอีกรอบ
 };
 
 const runOf = (seriesId) => {
@@ -85,13 +86,18 @@ function finishIdle() {
 
 // คำขอหนึ่งครั้ง (รวดหรือเดี่ยว) คืน 'continue' | 'wait'
 async function runOnce(seriesId) {
-  const series = seriesRepo.getSeries(seriesId);
-  const queued = chapterRepo.listQueued(seriesId);
+  const series = await seriesRepo.getSeries(seriesId);
+  const queued = await chapterRepo.listQueued(seriesId);
   if (!series || !queued.length) return 'continue';
-  const picked = pickBatch(queued);
+  const picked = [];
+  // ตอนที่ถูกกดแปลเอง/ยกเลิกไประหว่างนั้น = หยุดรวดตรงนั้น (ตอนในรวดต้องต่อกัน)
+  for (const c of pickBatch(queued)) {
+    if (!(await chapterRepo.claimQueued(c.id))) break;
+    picked.push(c);
+  }
+  if (!picked.length) return 'continue';
   const run = runOf(seriesId);
   state.current = { seriesId, chapterIds: picked.map((c) => c.id), startedAt: Date.now(), mode: picked.length > 1 ? 'batch' : 'single' };
-  picked.forEach((c) => chapterRepo.setStatus(c.id, 'translating'));
   const controller = new AbortController();
   state.abort = controller;
 
@@ -105,16 +111,16 @@ async function runOnce(seriesId) {
           profile: 'novel',
           series,
           hiddenStream: true,
-          previousSummary: chapterRepo.previousSummaryFor(chapter.id),
-          chapterNumber: chapterRepo.numberAt(chapter.id),
-          resume: chapter.hasPartial ? chapterRepo.getPartial(chapter.id) : null, // แปลต่อจากที่ค้าง
+          previousSummary: await chapterRepo.previousSummaryFor(chapter.id),
+          chapterNumber: await chapterRepo.numberAt(chapter.id),
+          resume: chapter.hasPartial ? await chapterRepo.getPartial(chapter.id) : null, // แปลต่อจากที่ค้าง
           modelId: series.modelPref || null,
         },
         () => {},
         state.abort.signal
       );
-      chapterRepo.saveTranslation(chapter.id, result.translation, result.model?.id);
-      chapterRepo.saveSummary(chapter.id, result.summary);
+      await chapterRepo.saveTranslation(chapter.id, result.translation, result.model?.id);
+      await chapterRepo.saveSummary(chapter.id, result.summary);
       if (result.skipped?.length) console.log(`⚠️ ตอน ${chapter.id} ข้ามย่อหน้าที่แปลไม่ได้ ${result.skipped.length} ย่อหน้า`);
       state.singleOnly.delete(chapter.id);
       run.done += 1;
@@ -122,16 +128,16 @@ async function runOnce(seriesId) {
       const { model, results } = await batch.translateBatch(picked, series, state.abort.signal);
       for (const item of results) {
         if (item.ok) {
-          chapterRepo.saveTranslation(item.id, item.result.translation, model?.id);
-          chapterRepo.saveSummary(item.id, item.result.summary);
+          await chapterRepo.saveTranslation(item.id, item.result.translation, model?.id);
+          await chapterRepo.saveSummary(item.id, item.result.summary);
           run.done += 1;
         } else {
           console.log(`↩️ ตอน ${item.id} รวดแล้วไม่ผ่าน (${item.reason}) → แปลเดี่ยวอีกรอบ`);
           // ผู้ใช้ยกเลิกคิวตอนที่คำตอบกำลังมาพอดี → ไม่เอากลับเข้าคิว
-          if (controller.signal.aborted) chapterRepo.markCancelled(item.id);
+          if (controller.signal.aborted) await chapterRepo.markCancelled(item.id);
           else {
             state.singleOnly.add(item.id);
-            chapterRepo.requeue(item.id);
+            await chapterRepo.requeue(item.id);
           }
         }
       }
@@ -142,16 +148,16 @@ async function runOnce(seriesId) {
   } catch (error) {
     // แปลเดี่ยวแล้วได้คำแปลค้าง → เก็บไว้ (ครั้งหน้าแปลต่อจากตรงนั้น ไม่เสียโควตาส่วนที่แปลแล้ว)
     if (picked.length === 1 && error.partial) {
-      chapterRepo.savePartial(picked[0].id, error.partial);
+      await chapterRepo.savePartial(picked[0].id, error.partial);
       error.partialSaved = true;
     }
     const response = toErrorResponse(error);
     if (error.code === 'ABORTED' || controller.signal.aborted) {
-      picked.forEach((c) => chapterRepo.markCancelled(c.id));
+      for (const c of picked) await chapterRepo.markCancelled(c.id);
       return 'continue';
     }
     if (error.code === 'GEMINI_DISABLED') {
-      picked.forEach((c) => chapterRepo.requeue(c.id));
+      for (const c of picked) await chapterRepo.requeue(c.id);
       run.lastError = response.error;
       state.waiting = { seriesId, until: null, reason: 'disabled' };
       return 'stop';
@@ -159,7 +165,7 @@ async function runOnce(seriesId) {
     run.requests += 1;
     // โควตาหมดทุกโมเดล → กลับเข้าคิว รอถึงเวลารีเซ็ต
     if (error.code === 'ALL_EXHAUSTED') {
-      picked.forEach((c) => chapterRepo.requeue(c.id));
+      for (const c of picked) await chapterRepo.requeue(c.id);
       const until = Math.max(Date.now() + 60_000, error.resetAt ?? 0);
       state.waiting = { seriesId, until, reason: 'quota' };
       run.lastError = response.error;
@@ -169,7 +175,7 @@ async function runOnce(seriesId) {
     // เรื่องนี้ตั้งโมเดลไว้ตัวเดียว (เฟส 3 ก้อน D) แล้วตัวนั้นใช้ไม่ได้ → รอตัวนั้น ไม่สลับเอง (ยังไม่ได้ยิงคำขอ)
     if (error.code === 'MODEL_NOT_AVAILABLE') {
       run.requests -= 1;
-      picked.forEach((c) => chapterRepo.requeue(c.id));
+      for (const c of picked) await chapterRepo.requeue(c.id);
       const until = Math.max(Date.now() + 60_000, error.until ?? 0);
       state.waiting = { seriesId, until, reason: error.reason === 'busy' ? 'busy' : 'quota' };
       run.lastError = response.error;
@@ -178,7 +184,7 @@ async function runOnce(seriesId) {
     // ทุกโมเดลถูกพักเพราะเพิ่งตอบว่าคนใช้เยอะ (ยังไม่ได้ยิงคำขอ) → รอจนพ้นช่วงพัก ไม่นับเป็นครั้งที่ล้ม
     if (error.code === 'ALL_BUSY') {
       run.requests -= 1;
-      picked.forEach((c) => chapterRepo.requeue(c.id));
+      for (const c of picked) await chapterRepo.requeue(c.id);
       const until = Math.max(Date.now() + 30_000, error.busyUntil ?? 0);
       state.waiting = { seriesId, until, reason: 'busy' };
       run.lastError = response.error;
@@ -189,21 +195,21 @@ async function runOnce(seriesId) {
       response.status === 503 || error.code === 'MODEL_TIMEOUT' || ([500, 502, 503, 504].includes(error.status) && !error.code) || /เชื่อมต่อ/.test(response.error);
     run.transient = (run.transient ?? 0) + 1;
     if (transient && run.transient <= MAX_TRANSIENT) {
-      picked.forEach((c) => chapterRepo.requeue(c.id));
+      for (const c of picked) await chapterRepo.requeue(c.id);
       state.waiting = { seriesId, until: Date.now() + TRANSIENT_WAIT_MS, reason: 'busy' };
       run.lastError = response.error;
       return 'wait';
     }
     // รวดแล้วล้ม (เช่น ถูกบล็อก) → แยกแปลเดี่ยวทีละตอน จะได้รู้ว่าติดตอนไหน
     if (picked.length > 1) {
-      picked.forEach((c) => {
+      for (const c of picked) {
         state.singleOnly.add(c.id);
-        chapterRepo.requeue(c.id);
-      });
+        await chapterRepo.requeue(c.id);
+      }
       run.lastError = response.error;
       return 'continue';
     }
-    chapterRepo.markFailed(picked[0].id, response.error);
+    await chapterRepo.markFailed(picked[0].id, response.error);
     state.singleOnly.delete(picked[0].id);
     run.failed += 1;
     run.lastError = response.error;
@@ -218,7 +224,8 @@ async function runOnce(seriesId) {
 async function loop() {
   try {
     for (;;) {
-      const seriesId = chapterRepo.nextQueuedSeries();
+      state.again = false;
+      const seriesId = await chapterRepo.nextQueuedSeries();
       if (seriesId === null) break;
       const outcome = await runOnce(seriesId);
       if (outcome === 'wait') {
@@ -232,24 +239,29 @@ async function loop() {
   } finally {
     // รอบของเรื่องที่คิวหมดแล้วและไม่ได้รออยู่ = จบรอบ (เก็บผลไว้ให้หน้าเว็บอ่านได้จนกว่าจะเริ่มรอบใหม่)
     finishIdle();
+    if (state.again && !state.timer) {
+      state.again = false;
+      start();
+    }
   }
 }
 
 // เริ่มทำงาน (เรียกซ้ำได้ ถ้ากำลังทำอยู่หรือรอเวลาอยู่ก็ไม่ทำอะไร)
+// ลูปดูเองว่ามีคิวไหม (ไม่มี = จบทันที)
 function start() {
+  if (state.running) state.again = true;
   if (state.running || state.timer) return;
-  if (chapterRepo.nextQueuedSeries() === null) return;
   state.running = true;
   state.waiting = null;
-  loop();
+  loop(); // ไม่รอ: ลูปคิวทำงานเบื้องหลัง จบเองและดัก error ข้างในแล้ว
 }
 
 // เพิ่มเข้าคิว ids = null → ทุกตอนที่ยังไม่แปล · คืนจำนวนที่เพิ่ม
-function enqueue(seriesId, ids = null) {
-  const added = chapterRepo.enqueue(seriesId, ids);
+async function enqueue(seriesId, ids = null) {
+  const added = await chapterRepo.enqueue(seriesId, ids);
   if (added) {
     const run = runOf(seriesId);
-    const { queued, translating } = chapterRepo.queueCounts(seriesId);
+    const { queued, translating } = await chapterRepo.queueCounts(seriesId);
     // เริ่มรอบใหม่ถ้าคิวของเรื่องนี้ว่างอยู่ก่อนหน้า
     if (queued + translating === added) Object.assign(run, { total: 0, done: 0, failed: 0, requests: 0, lastError: null, transient: 0 });
     run.total += added;
@@ -265,8 +277,8 @@ function enqueue(seriesId, ids = null) {
 }
 
 // ยกเลิกคิวของเรื่อง: เอาตอนที่รอออก + หยุดคำขอที่กำลังยิงอยู่ (ถ้าเป็นของเรื่องนี้)
-function cancel(seriesId) {
-  const removed = chapterRepo.dequeueAll(seriesId);
+async function cancel(seriesId) {
+  const removed = await chapterRepo.dequeueAll(seriesId);
   if (state.current?.seriesId === seriesId) state.abort?.abort();
   if (state.waiting?.seriesId === seriesId) {
     clearTimeout(state.timer);
@@ -279,16 +291,16 @@ function cancel(seriesId) {
 }
 
 // สถานะคิวของเรื่อง สำหรับหน้าเว็บ
-function status(seriesId) {
-  const { queued, translating } = chapterRepo.queueCounts(seriesId);
+async function status(seriesId) {
+  const { queued, translating } = await chapterRepo.queueCounts(seriesId);
   const run = state.runs.get(seriesId) ?? { total: 0, done: 0, failed: 0, requests: 0, lastError: null };
-  const untranslated = chapterRepo.listUntranslated(seriesId);
+  const untranslated = await chapterRepo.listUntranslated(seriesId);
   const mine = (s) => s?.seriesId === seriesId;
   let phase = 'idle';
   if (mine(state.current)) phase = 'translating';
   else if (mine(state.waiting)) phase = state.waiting.reason === 'quota' ? 'waiting_quota' : state.waiting.reason === 'disabled' ? 'stopped' : 'waiting_retry';
   else if (queued) phase = state.current || state.waiting ? 'waiting_other' : 'queued';
-  const queuedLengths = chapterRepo.listQueued(seriesId).map((c) => c.sourceText.length);
+  const queuedLengths = (await chapterRepo.listQueued(seriesId)).map((c) => c.sourceText.length);
   return {
     phase,
     queued,

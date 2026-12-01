@@ -30,20 +30,20 @@ function bodyLines(text) {
   return lines.length && parseHeading(lines[0]) ? lines.slice(1) : lines;
 }
 
-function keyOf(seriesId, entries) {
-  const hashes = chapterRepo.listHashes(seriesId);
-  return JSON.stringify([hashes, chapterRepo.listNumbers(seriesId), chapterRepo.listTranslatedIds(seriesId), entries.map((e) => [e.id, e.source, e.kind, e.kind === 'character' ? [e.note, e.profile?.aliases, e.profile?.notSame] : 0])]);
+async function keyOf(seriesId, entries) {
+  const hashes = await chapterRepo.listHashes(seriesId);
+  return JSON.stringify([hashes, await chapterRepo.listNumbers(seriesId), await chapterRepo.listTranslatedIds(seriesId), entries.map((e) => [e.id, e.source, e.kind, e.kind === 'character' ? [e.note, e.profile?.aliases, e.profile?.notSame] : 0])]);
 }
 
-function cached(cache, seriesId, key, compute) {
+async function cached(cache, seriesId, key, compute) {
   const saved = cache.get(seriesId);
   if (saved?.key === key) return saved.value;
-  const value = compute();
+  const value = await compute();
   cache.set(seriesId, { key, value });
   return value;
 }
 
-function computeStats(seriesId, characters) {
+async function computeStats(seriesId, characters) {
   const people = characters.map((entry) => {
     const pattern = namePattern(namesOf(entry));
     return {
@@ -54,7 +54,7 @@ function computeStats(seriesId, characters) {
       id: entry.id,
     };
   });
-  for (const chapter of chapterRepo.listTranslatedSources(seriesId)) {
+  for (const chapter of await chapterRepo.listTranslatedSources(seriesId)) {
     let lines = null;
     for (const person of people) {
       if (!person.names.some((n) => chapter.sourceText.includes(n))) continue;
@@ -79,12 +79,12 @@ function computeStats(seriesId, characters) {
 
 // รายการตัวละคร (ศัพท์ประเภทตัวละคร) + สถิติ · aliasOf = เป็นชื่อเรียกอื่นของใคร (id) หรือ null
 // mention = พูดถึงครั้งแรก · appearance = ปรากฏตัวครั้งแรกที่ระบบเดา (null = ยังไม่เจอว่าอยู่ในฉาก) · ผู้ใช้ยืนยันเก็บใน profile.firstChapter
-function listCharacters(seriesId) {
-  const entries = glossaryRepo.listEntries(seriesId);
+async function listCharacters(seriesId) {
+  const entries = await glossaryRepo.listEntries(seriesId);
   // ชื่ออื่นที่ยังไม่ถึงบทที่รู้ = ยังเป็นคนละการ์ด
-  const known = entriesAt(entries, chapterRepo.latestTranslated(seriesId));
+  const known = entriesAt(entries, await chapterRepo.latestTranslated(seriesId));
   const characters = entries.filter((e) => e.kind === 'character');
-  const stats = cached(statsCache, seriesId, keyOf(seriesId, entries), () => computeStats(seriesId, known.filter((e) => e.kind === 'character')));
+  const stats = await cached(statsCache, seriesId, await keyOf(seriesId, entries), () => computeStats(seriesId, known.filter((e) => e.kind === 'character')));
   const owner = new Map();
   for (const e of known) for (const a of aliasNames(e)) owner.set(a.toLowerCase(), e.id);
   return characters.map((e) => ({ ...e, ...stats.get(e.id), aliasOf: owner.get(e.source.toLowerCase()) ?? null }));
@@ -113,8 +113,8 @@ function noteMentions(note, other) {
 }
 
 // คืน [{ mainId, aliasId, type, reasons: [{ kind: 'rank'|'note'|'text', text, number }] }] · แรงสุดก่อน
-function computeMerges(seriesId, entries) {
-  const list = listCharacters(seriesId);
+async function computeMerges(seriesId, entries) {
+  const list = await listCharacters(seriesId);
   const people = list.filter((c) => c.aliasOf === null);
   const ranks = new Set(entries.filter((e) => !['character', 'group'].includes(e.kind)).map((e) => e.source.toLowerCase()));
   const pairs = new Map();
@@ -160,7 +160,7 @@ function computeMerges(seriesId, entries) {
     const any = namePattern([...byName.keys()]);
     const touch = new RegExp(`(${any})(?:\\s|\\s?(?:…|\\.\\.\\.)\\s?|,?\\s(?:also known as|known as|whose real name was|or rather)\\s["“]?)(${any})`, 'g');
     const trueName = new RegExp(`(${any})[^.!?]{0,40}True Name[^.!?A-Z]{0,12}(${any})`, 'g');
-    for (const chapter of chapterRepo.listTranslatedSources(seriesId)) {
+    for (const chapter of await chapterRepo.listTranslatedSources(seriesId)) {
       for (const line of bodyLines(chapter.sourceText)) {
         for (const [re, isTrue] of [[touch, false], [trueName, true]]) {
           for (const m of line.matchAll(re)) {
@@ -175,9 +175,9 @@ function computeMerges(seriesId, entries) {
   return [...pairs.values()].sort((x, y) => y.reasons.length - x.reasons.length);
 }
 
-function mergeSuggestions(seriesId) {
-  const entries = glossaryRepo.listEntries(seriesId);
-  return cached(mergeCache, seriesId, keyOf(seriesId, entries), () => computeMerges(seriesId, entries));
+async function mergeSuggestions(seriesId) {
+  const entries = await glossaryRepo.listEntries(seriesId);
+  return cached(mergeCache, seriesId, await keyOf(seriesId, entries), () => computeMerges(seriesId, entries));
 }
 
 module.exports = { listCharacters, mergeSuggestions };

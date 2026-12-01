@@ -6,16 +6,16 @@ const { validateTranslateRequest, translateChapter, toErrorResponse } = require(
 const { quotaSnapshot } = require('./src/services/quota');
 const chapterRepo = require('./src/db/chapterRepo');
 const { chapterInfoOf, hashSource, countWords } = require('./src/utils/chapters');
-const db = require('./src/db/database');
+const db = require('./src/db/client');
 const { originAllowed, sameSite } = require('./src/middleware/sameSite');
 const { streamNdjson } = require('./src/utils/ndjson');
 
 const app = express();
 
 // เช็กว่า server ตื่นและฐานข้อมูลตอบ (ใช้ตอน deploy) ไม่บอกข้อมูลอื่น จึงไม่ต้องผ่านตัวกันเว็บอื่น
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
   try {
-    db.prepare('SELECT 1').get();
+    await db.get('SELECT 1 AS ok');
     res.json({ ok: true });
   } catch (error) {
     console.error(error);
@@ -33,29 +33,29 @@ app.use('/api', chapterRoutes);
 app.use('/api', require('./src/routes/styleRoutes'));
 
 // แปลด่วนจากหน้า "แปล" ที่เลือกเรื่องไว้ → เก็บเป็นตอนของเรื่องนั้นให้ด้วย (ต้นฉบับซ้ำ = อัปเดตตอนเดิม)
-function saveAsChapter(input, result) {
+async function saveAsChapter(input, result) {
   if (!input.series) return null;
-  const chapterId = chapterRepo.ensureChapter(input.series.id, {
+  const chapterId = await chapterRepo.ensureChapter(input.series.id, {
     ...chapterInfoOf(input.text), // ชื่อ + เลขบท (ไม่มีเลข = ตอนนำ) เรียงตามบทถูก
     text: input.text.replace(/\r\n?/g, '\n').trim(),
     hash: hashSource(input.text),
     words: countWords(input.text),
   });
   if (chapterId) {
-    chapterRepo.saveTranslation(chapterId, result.translation, result.model?.id);
-    chapterRepo.saveSummary(chapterId, result.summary);
+    await chapterRepo.saveTranslation(chapterId, result.translation, result.model?.id);
+    await chapterRepo.saveSummary(chapterId, result.summary);
   }
   return chapterId;
 }
 
 // แปลแล้วตอบทีเดียว (ใช้กับสคริปต์/เครื่องมืออื่น)
 app.post('/api/translate', async (req, res) => {
-  const { input, error } = validateTranslateRequest(req.body);
+  const { input, error } = await validateTranslateRequest(req.body);
   if (error) return res.status(400).json({ error });
 
   try {
     const result = await translateChapter(input);
-    return res.json({ ...result, chapterId: saveAsChapter(input, result) });
+    return res.json({ ...result, chapterId: await saveAsChapter(input, result) });
   } catch (err) {
     console.error(err);
     const { status, error: message } = toErrorResponse(err);
@@ -65,17 +65,17 @@ app.post('/api/translate', async (req, res) => {
 
 // แปลแบบทยอยส่ง (NDJSON ดูรายละเอียดใน src/utils/ndjson.js)
 app.post('/api/translate/stream', async (req, res) => {
-  const { input, error } = validateTranslateRequest(req.body);
+  const { input, error } = await validateTranslateRequest(req.body);
   if (error) return res.status(400).json({ error });
 
   return streamNdjson(res, async (send, signal) => {
     const result = await translateChapter(input, (text) => send(text === null ? { type: 'restart' } : { type: 'chunk', text }), signal, send);
-    return { ...result, chapterId: saveAsChapter(input, result) };
+    return { ...result, chapterId: await saveAsChapter(input, result) };
   }, { seriesId: input.series?.id });
 });
 
 // สรุปโควตาของแต่ละโมเดล (ป้ายโควตาในหน้าเว็บ)
-app.get('/api/quota', (req, res) => res.json(quotaSnapshot()));
+app.get('/api/quota', async (req, res) => res.json(await quotaSnapshot()));
 
 // ฟีเจอร์ที่เปิดด้วย env (หน้าเว็บซ่อนปุ่มที่ปิดไว้)
 app.get('/api/features', (req, res) => res.json({ linkImport: require('./src/services/linkImport').linkImportEnabled() }));

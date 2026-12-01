@@ -46,7 +46,7 @@ const withGemini = async (reply, fn) => {
   }
 };
 
-test('กฎ 3 แบบ: auto = prompt เดิมทุกตัวอักษร · world = สำเร็จรูป · custom = ตามที่กรอก + คำสั่งเพิ่ม · ค่าผิดรูป = auto', () => {
+test('กฎ 3 แบบ: auto = prompt เดิมทุกตัวอักษร · world = สำเร็จรูป · custom = ตามที่กรอก + คำสั่งเพิ่ม · ค่าผิดรูป = auto', async () => {
   const entries = [{ source: 'Sunny', target: 'ซันนี่', kind: 'character', note: '' }];
   assert.equal(buildGlossaryBlock(entries, 'x', [], normalizeRule(null)), buildGlossaryBlock(entries, 'x', []));
   assert.equal(rulePrompt(normalizeRule({ mode: 'bad' })), '');
@@ -80,7 +80,7 @@ test('กฎของเรื่องผ่าน API: ค่าเริ่�
   });
 });
 
-test('ตัวตรวจสรรพนาม: คนที่ยังไม่กรอกใช้กฎของเรื่อง · คนที่กรอกเองใช้ของตัวเอง', () => {
+test('ตัวตรวจสรรพนาม: คนที่ยังไม่กรอกใช้กฎของเรื่อง · คนที่กรอกเองใช้ของตัวเอง', async () => {
   const text = 'ฮีโร่พูด “ฉันไปก่อน”';
   const person = (profile) => [{ source: 'Hero', target: 'ฮีโร่', kind: 'character', profile: { world: 'ancient', self: '', others: '', special: [], ...profile } }];
   assert.equal(findPronounHits(text, person({})).length, 1);
@@ -109,7 +109,7 @@ test('สำรวจตัวละคร: ดูเฉพาะบทที่
     'Chapter 2: B\n\nEffie killed Caster, the traitor.',
   ].map((text) => ({ text }));
   const { data } = await call('POST', `/series/${s.id}/chapters`, { items });
-  chapterRepo.saveTranslation(data.added[0].id, 'บทที่ 1: ก\n\n“ฉันอยู่นี่” เธอพูด แคสซี่ยิ้ม\n\nแคสเตอร์แห่งตระกูลฮันหลีพยักหน้า “เธอมาสาย” เขาบอกเธอ\n\nร็อคยืนข้างกำแพงกับซันนี่', 'm');
+  await chapterRepo.saveTranslation(data.added[0].id, 'บทที่ 1: ก\n\n“ฉันอยู่นี่” เธอพูด แคสซี่ยิ้ม\n\nแคสเตอร์แห่งตระกูลฮันหลีพยักหน้า “เธอมาสาย” เขาบอกเธอ\n\nร็อคยืนข้างกำแพงกับซันนี่', 'm');
 
   const list = (await call('GET', `/series/${s.id}/characters/survey`)).data;
   assert.deepEqual(list.people.map((x) => x.source).sort(), ['Cassie', 'Caster', 'Rock'], 'Effie ยังไม่ถึง · Sunny ครบแล้ว');
@@ -131,15 +131,15 @@ test('สำรวจตัวละคร: ดูเฉพาะบทที่
     assert.match(seen[0].text, /TH: “ฉันอยู่นี่”/);
     assert.deepEqual(r.last.suggested ?? r.last.result?.suggested, [cassie, caster]);
   });
-  const get = (id) => repo.getEntry(id).profile;
-  const c = get(cassie);
+  const get = async (id) => (await repo.getEntry(id)).profile;
+  const c = await get(cassie);
   assert.deepEqual([c.suggested.gender, c.suggested.self, c.suggested.others, c.suggested.group], ['female', 'ฉัน', undefined, undefined], 'ข้า ไม่อยู่ในบทพูด · สังกัดไม่มีหลักฐาน');
   assert.match(c.suggested.why, /^บทที่ 1:/);
   assert.equal(c.self, '', 'ยังไม่เข้าข้อมูลจริง');
-  const k = get(caster);
+  const k = await get(caster);
   assert.deepEqual([k.self, k.suggested.self, k.suggested.group], ['ผม', undefined, 'Han Li'], 'ช่องที่กรอกแล้วไม่ถูกเสนอทับ');
   assert.equal(k.suggested.gender, 'female', 'ในย่อหน้ามี her จึงไม่ตัด (ผู้ใช้เป็นคนตัดสิน)');
-  assert.equal(get(liar), null, 'อ้างหลักฐานของคนอื่น = ไม่เชื่อ');
+  assert.equal(await get(liar), null, 'อ้างหลักฐานของคนอื่น = ไม่เชื่อ');
 
   const accepted = await call('POST', `/glossary/${cassie}/profile-suggestion/accept`);
   assert.equal(accepted.data.profile.self, 'ฉัน');
@@ -155,27 +155,27 @@ test('สำรวจตัวละคร: คำตอบอ่านไม่
   const { data: s } = await call('POST', '/series', { name: 'Survey2' });
   const id = await person(s.id, 'Jet', 'เจ็ท');
   const { data } = await call('POST', `/series/${s.id}/chapters`, { items: [{ text: 'Chapter 1: A\n\nJet said, "I know." She left.' }] });
-  chapterRepo.saveTranslation(data.added[0].id, 'บทที่ 1: ก\n\nเจ็ทพูด “ฉันรู้” เธอจากไป', 'm');
+  await chapterRepo.saveTranslation(data.added[0].id, 'บทที่ 1: ก\n\nเจ็ทพูด “ฉันรู้” เธอจากไป', 'm');
   await withGemini('ขอโทษ ทำไม่ได้', async () => {
     const r = await stream(`/series/${s.id}/characters/survey`, { ids: [id] });
     assert.match(JSON.stringify(r.last), /อ่านได้/);
   });
-  assert.equal(repo.getEntry(id).profile, null);
+  assert.equal((await repo.getEntry(id)).profile, null);
   await withGemini(
-    () => {
-      repo.setProfile(id, { ...require('../src/services/characterProfile').normalizeProfile({ self: 'ข้า' }) });
+    async () => {
+      await repo.setProfile(id, { ...require('../src/services/characterProfile').normalizeProfile({ self: 'ข้า' }) });
       return JSON.stringify([{ source: 'jet', self: 'ฉัน', gender: 'female', evidence: ['1'] }]);
     },
     async () => void (await stream(`/series/${s.id}/characters/survey`, { ids: [id] }))
   );
-  const p = repo.getEntry(id).profile;
+  const p = (await repo.getEntry(id)).profile;
   assert.deepEqual([p.self, p.suggested.self, p.suggested.gender], ['ข้า', undefined, 'female']);
   assert.throws(() => survey.parseSurvey('[bad'), /อ่านได้/);
   const r = await stream(`/series/${s.id}/characters/survey`, { ids: [99999] });
   assert.match(JSON.stringify(r.last), /ไม่มีตัวละครที่ต้องสำรวจ/);
 });
 
-test('ตัวกรองผลสำรวจ (จากคำตอบ Gemini จริง 24 พ.ย.): มัน ไม่ใช่สรรพนาม · คำที่คนอื่นพูดไม่นับ · ยศไม่ใช่สังกัด · ข้าง ≠ ข้า', () => {
+test('ตัวกรองผลสำรวจ (จากคำตอบ Gemini จริง 24 พ.ย.): มัน ไม่ใช่สรรพนาม · คำที่คนอื่นพูดไม่นับ · ยศไม่ใช่สังกัด · ข้าง ≠ ข้า', async () => {
   const who = (source, excerpts) => ({ person: { source, profile: null }, excerpts });
   const check = (answer, item) => survey.checkAnswer({ evidence: [1], ...answer }, item, null) ?? {};
   const king = who('Mountain King', [{ id: 1, number: 5, source: 'The Mountain King roared. "Run!" he said.', thai: 'ราชาคำราม “มันมาแล้ว”' }]);
@@ -189,7 +189,7 @@ test('ตัวกรองผลสำรวจ (จากคำตอบ Gemin
   assert.equal(check({ group: 'Han Li' }, caster).group, 'Han Li');
 });
 
-test('ช่องที่ใส่ “-” นับเป็นว่าง ไม่ส่งให้ AI · ใส่แค่โลกเดียวได้', () => {
+test('ช่องที่ใส่ “-” นับเป็นว่าง ไม่ส่งให้ AI · ใส่แค่โลกเดียวได้', async () => {
   const { normalizeRule, rulePrompt } = require('../src/services/pronounRule');
   const rule = normalizeRule({ mode: 'custom', modern: { self: '-', others: ' – ' }, ancient: { self: 'ข้า', others: 'เจ้า/ท่าน' } });
   assert.deepEqual(rule.modern, { self: '', others: '' });

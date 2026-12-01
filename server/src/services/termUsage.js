@@ -15,9 +15,9 @@ function excerptOf(line, at) {
   return `${start > 0 ? '…' : ''}${line.slice(start, end).trim()}${end < line.length ? '…' : ''}`;
 }
 
-function termUsage(entry) {
+async function termUsage(entry) {
   const pattern = sourcePattern(entry.source, isCaseSensitive(entry));
-  const chapters = chapterRepo.listTranslatedSources(entry.seriesId);
+  const chapters = await chapterRepo.listTranslatedSources(entry.seriesId);
   let count = 0;
   let first = null;
   for (const chapter of chapters) {

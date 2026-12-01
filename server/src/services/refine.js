@@ -37,9 +37,9 @@ function pairParagraphs(sourceText, translation) {
   return source.map((s, i) => ({ index: i, source: s.text.trim(), thai: target[i].text.trim() }));
 }
 
-function buildRefineRequest({ pairs, series, previousSummary = '', chapterNumber = null }) {
+async function buildRefineRequest({ pairs, series, previousSummary = '', chapterNumber = null }) {
   const sourceText = pairs.map((p) => p.source).join('\n');
-  const entries = series ? matchEntries(sourceText, entriesAt(glossaryRepo.listEntries(series.id), chapterNumber)) : [];
+  const entries = series ? matchEntries(sourceText, entriesAt(await glossaryRepo.listEntries(series.id), chapterNumber)) : [];
   const parts = [REFINE_RULES];
   const block = buildGlossaryBlock(entries, series?.styleNote ?? '', series?.genres ?? [], series?.pronounRule ?? null);
   if (block) parts.push(block);
@@ -92,7 +92,7 @@ async function refineChapter({ chapter, series, previousSummary = '', chapterNum
       status: 409,
     });
   }
-  const { systemInstruction, text, glossaryCount } = buildRefineRequest({ pairs, series, previousSummary, chapterNumber });
+  const { systemInstruction, text, glossaryCount } = await buildRefineRequest({ pairs, series, previousSummary, chapterNumber });
   console.log(`🪄 เกลาตอน ${chapter.id} (${pairs.length} ย่อหน้า, Glossary ${glossaryCount} คำ)`);
   let usedModel = null;
   const raw = await gemini.translateText(text, 'novel', {

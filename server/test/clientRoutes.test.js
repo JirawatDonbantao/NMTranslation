@@ -63,7 +63,7 @@ function clientCalls() {
   return calls;
 }
 
-test('ทุก API ที่หน้าเว็บเรียก มีใน server', () => {
+test('ทุก API ที่หน้าเว็บเรียก มีใน server', async () => {
   const routes = serverRoutes();
   assert.ok(routes.length > 50, `เจอเส้นทาง server ${routes.length}`);
   const patterns = [...new Set(routes.map((r) => r.path))].map((p) => new RegExp(`^${p.replace(/:\w+/g, '[^/]+').replace(/\./g, '\\.')}$`));
@@ -75,7 +75,7 @@ test('ทุก API ที่หน้าเว็บเรียก มีใ�
   assert.deepEqual(missing, []);
 });
 
-test('ตัวเทียบจับเส้นทางที่ไม่มีได้จริง', () => {
+test('ตัวเทียบจับเส้นทางที่ไม่มีได้จริง', async () => {
   assert.equal(readPath("'/hello'", 0), '/hello');
   assert.equal(readPath('`/chapters/${id}/translate/stream${qs ? `?${qs}` : ``}`', 0).split('?')[0], '/chapters/X/translate/stream');
   assert.equal(readPath('`/series/${s}/book${query}`', 0).split('?')[0], '/series/X/book');

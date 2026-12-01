@@ -185,7 +185,7 @@ test('AI ไม่พบจุดแก้ ([]) → เก็บเป็นข�
   assert.equal(cleared.data.chapter.refine, null);
 });
 
-test('parseRefineResponse: ตัด ```json · ทิ้งเลขย่อหน้าผิด/ซ้ำ/ว่าง/เหมือนเดิม · รวมหลายบรรทัดเป็นบรรทัดเดียว · ใส่ “ ” ตามต้นฉบับ', () => {
+test('parseRefineResponse: ตัด ```json · ทิ้งเลขย่อหน้าผิด/ซ้ำ/ว่าง/เหมือนเดิม · รวมหลายบรรทัดเป็นบรรทัดเดียว · ใส่ “ ” ตามต้นฉบับ', async () => {
   const pairs = pairParagraphs(SOURCE, THAI.join('\n\n'));
   const raw =
     '```json\n' +

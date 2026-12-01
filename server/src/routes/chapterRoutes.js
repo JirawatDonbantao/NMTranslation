@@ -45,18 +45,18 @@ const MAX_CHARS = 400_000; // ต่อตอน
 const MAX_ITEM_CHARS = 8_000_000; // ต่อไฟล์ (ทั้งเล่ม ตัดเป็นตอนก่อนบันทึก)
 
 // ---------- ตอนของเรื่อง ----------
-router.get('/series/:id/chapters', (req, res) => {
+router.get('/series/:id/chapters', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  return res.json(chapterRepo.listChapters(id));
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(await chapterRepo.listChapters(id));
 });
 
 // body: { items: [{ text, name? }], dryRun? }
 // ข้อความยาวที่มีหัว Chapter/บท/ตอน หลายหัวจะถูกตัดเป็นหลายตอน · หลายไฟล์ที่มีเลขตอนจะเรียงตามเลข
 // dryRun = ดูก่อนว่าจะได้กี่ตอน (ยังไม่บันทึก) · ตอนที่ต้นฉบับซ้ำของเดิมจะถูกข้าม
-router.post('/series/:id/chapters', (req, res) => {
+router.post('/series/:id/chapters', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const items = req.body?.items;
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'กรุณาส่งข้อความหรือไฟล์อย่างน้อยหนึ่งรายการ' });
   if (items.length > MAX_ITEMS) return res.status(400).json({ error: `ส่งได้ครั้งละไม่เกิน ${MAX_ITEMS} ไฟล์` });
@@ -73,11 +73,11 @@ router.post('/series/:id/chapters', (req, res) => {
 
   // เฟส 3.7: skipSameNumber = ข้ามตอนที่เลขบทซ้ำกับที่มีในเรื่องแล้ว (ข้อความจากเว็บ/ลิงก์ต่างจากไฟล์เดิมนิดหน่อย hash จึงไม่ซ้ำ)
   // หน้าเพิ่มตอนส่งมาเสมอ · API เดิมที่ไม่ส่ง = ทำงานแบบเดิม (ซ้ำเฉพาะเนื้อหาตรงกันทุกตัว)
-  const numbers = req.body?.skipSameNumber ? new Set(chapterRepo.listNumbers(id)) : new Set();
+  const numbers = req.body?.skipSameNumber ? new Set(await chapterRepo.listNumbers(id)) : new Set();
   const sameNumber = (c) => c.number !== null && c.number !== undefined && numbers.has(c.number);
 
   if (req.body?.dryRun) {
-    const existing = new Set(chapterRepo.listHashes(id));
+    const existing = new Set(await chapterRepo.listHashes(id));
     const seen = new Set();
     return res.json({
       chapters: all.map(({ title, text, words, number, hash }) => {
@@ -90,7 +90,7 @@ router.post('/series/:id/chapters', (req, res) => {
   }
   const chapters = all.filter((c) => !sameNumber(c));
   if (!chapters.length) return res.status(200).json({ added: [], duplicates: all.map((c) => ({ title: c.title, existingId: null })) });
-  return res.status(201).json(chapterRepo.addChapters(id, chapters));
+  return res.status(201).json(await chapterRepo.addChapters(id, chapters));
 });
 
 // จำตำแหน่งที่อ่าน body: { chapterId, percent (0–1) } · อ่านถึง 90% = นับว่าอ่านตอนนี้แล้ว
@@ -98,7 +98,7 @@ router.post('/series/:id/chapters', (req, res) => {
 // ใช้ได้เมื่อเปิด NMT_LINK_IMPORT=1 และเรื่องตั้งสิทธิ์เป็น "ส่วนตัว" เท่านั้น
 router.post('/series/:id/links/fetch', async (req, res) => {
   const id = toId(req.params.id);
-  const series = id ? seriesRepo.getSeries(id) : null;
+  const series = id ? await seriesRepo.getSeries(id) : null;
   if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   if (!linkImport.linkImportEnabled()) {
     return res.status(403).json({ error: 'ปิดการดึงจากลิงก์ไว้ (เปิดด้วย NMT_LINK_IMPORT=1 ใน server/.env แล้ว restart server)' });
@@ -118,15 +118,15 @@ router.post('/series/:id/links/fetch', async (req, res) => {
   return res.json({ results });
 });
 
-router.put('/series/:id/progress', (req, res) => {
+router.put('/series/:id/progress', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  const chapter = chapterRepo.getChapterRow(toId(req.body?.chapterId));
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  const chapter = await chapterRepo.getChapterRow(toId(req.body?.chapterId));
   if (!chapter || chapter.seriesId !== id) return res.status(400).json({ error: 'ไม่พบตอนนี้ในเรื่องนี้' });
   const raw = Number(req.body?.percent);
   const percent = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0;
-  seriesRepo.setLastRead(id, chapter.id, percent);
-  if (percent >= 0.9) chapterRepo.markRead(chapter.id);
+  await seriesRepo.setLastRead(id, chapter.id, percent);
+  if (percent >= 0.9) await chapterRepo.markRead(chapter.id);
   return res.json({ ok: true });
 });
 
@@ -140,13 +140,13 @@ function manualProgress(sourceText, edited) {
   return { done: source.length - untranslated.length, total: source.length, untranslated };
 }
 
-function chapterView(chapter) {
+async function chapterView(chapter) {
   const text = chapter.editedTranslation ?? chapter.aiTranslation;
   // แปลเอง: ย่อหน้าที่ยังไม่แปลยังเป็นอังกฤษ → ตัวตรวจ (คำหลุด/สำนวน/คำต้องห้าม) ดูเฉพาะย่อหน้าที่แปลแล้ว
   const progress = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation) : null;
   const checked = progress && text ? translatedOnly(text, progress.untranslated) : text;
-  const entries = checked ? entriesAt(seriesRepo.listEntries(chapter.seriesId), chapterRepo.numberAt(chapter.id)) : [];
-  const series = seriesRepo.getSeries(chapter.seriesId);
+  const entries = checked ? entriesAt(await seriesRepo.listEntries(chapter.seriesId), await chapterRepo.numberAt(chapter.id)) : [];
+  const series = await seriesRepo.getSeries(chapter.seriesId);
   const styleRules = activeRules(series?.styleRules);
   // เลขย่อหน้าคิดจากข้อความเต็ม (ย่อหน้าที่ยังไม่แปลเป็นอังกฤษ ไม่มีสรรพนามไทยให้เจออยู่แล้ว)
   const pronounHits = checked ? [...findPronounHits(text, entries, series?.pronounRule), ...findMixedHits(text, entries)].sort((a, b) => a.index - b.index) : [];
@@ -162,7 +162,7 @@ function chapterView(chapter) {
     pronounHits,
     issues: findIssues(text, { skip: progress?.untranslated, entries, pronounHits, styleRules }), // จุดที่ต้องตรวจ + ตำแหน่ง
     manualProgress: progress,
-    flags: flagRepo.listForChapter(chapter.id),
+    flags: await flagRepo.listForChapter(chapter.id),
   };
 }
 
@@ -186,16 +186,16 @@ function editedParagraphIndexes(ai, edited) {
   return e.flatMap((p, i) => (p.text.trim() === a[i].text.trim() ? [] : [i]));
 }
 
-router.get('/chapters/:id', (req, res) => {
-  const chapter = chapterRepo.getChapter(toId(req.params.id));
+router.get('/chapters/:id', async (req, res) => {
+  const chapter = await chapterRepo.getChapter(toId(req.params.id));
   if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
-  return res.json(chapterView(chapter));
+  return res.json(await chapterView(chapter));
 });
 
 // แก้คำแปลทั้งตอน body: { text } → เก็บเป็นฉบับแก้ (ฉบับ AI ยังอยู่) · ย่อหน้าต้องเท่าต้นฉบับ ไม่งั้นจับคู่ "ดูต้นฉบับ" ไม่ได้
-router.put('/chapters/:id/translation', (req, res) => {
+router.put('/chapters/:id/translation', async (req, res) => {
   const id = toId(req.params.id);
-  const row = id ? chapterRepo.getChapterRow(id) : null;
+  const row = id ? await chapterRepo.getChapterRow(id) : null;
   if (!row) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   const text = req.body?.text;
   if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'กรุณาส่งคำแปล (text)' });
@@ -205,45 +205,46 @@ router.put('/chapters/:id/translation', (req, res) => {
   if (count !== sourceCount && !req.body?.allowMismatch) {
     return res.status(400).json({ error: `จำนวนย่อหน้าไม่ตรงต้นฉบับ (ต้นฉบับ ${sourceCount} → คำแปล ${count})`, sourceCount, count });
   }
-  return res.json(chapterView(chapterRepo.saveEdited(id, text.replace(/\r\n/g, '\n'))));
+  return res.json(await chapterView(await chapterRepo.saveEdited(id, text.replace(/\r\n/g, '\n'))));
 });
 
 // ทิ้งฉบับแก้ทั้งตอน กลับไปใช้ฉบับ AI
 // เฟส 3.8 B: เริ่มแปลเอง (ไม่ใช้ AI · 0 คำขอ)
-router.post('/chapters/:id/manual', (req, res) => {
+router.post('/chapters/:id/manual', async (req, res) => {
   const id = toId(req.params.id);
-  const row = id ? chapterRepo.getChapterRow(id) : null;
+  const row = id ? await chapterRepo.getChapterRow(id) : null;
   if (!row) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
-  const started = chapterRepo.startManual(id);
+  const started = await chapterRepo.startManual(id);
   if (!started) {
     const busy = ['queued', 'translating'].includes(row.status);
     return res.status(409).json({ error: busy ? 'ตอนนี้อยู่ในคิวหรือกำลังแปลอยู่ ยกเลิกก่อนจึงแปลเองได้' : 'ตอนนี้มีคำแปลอยู่แล้ว (แก้ในโต๊ะนักแปลได้เลย)' });
   }
-  return res.json(chapterView(started));
+  return res.json(await chapterView(started));
 });
 
 // เฟส 3.9 A: รวมที่แปลเองกับฉบับ AI ที่มีอยู่ (0 คำขอ) / ย้อนการรวม
 for (const [path, action] of [['merge', chapterRepo.mergeWithAi], ['unmerge', chapterRepo.unmerge]]) {
-  router.post(`/chapters/:id/${path}`, (req, res) => {
+  router.post(`/chapters/:id/${path}`, async (req, res) => {
     const id = toId(req.params.id);
-    if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
-    const result = action(id);
+    if (!id || !await chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+    const result = await action(id);
     if (result.error) return res.status(409).json({ error: result.error });
-    return res.json(chapterView(result.chapter));
+    return res.json(await chapterView(result.chapter));
   });
 }
 
-router.delete('/chapters/:id/translation', (req, res) => {
+router.delete('/chapters/:id/translation', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
-  return res.json(chapterView(chapterRepo.saveEdited(id, null)));
+  if (!id || !await chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  return res.json(await chapterView(await chapterRepo.saveEdited(id, null)));
 });
 
 // แก้ทีละย่อหน้า body: { text } หรือ { revert: true } (ย้อนย่อหน้านี้เป็นฉบับ AI)
 // index = ลำดับย่อหน้า (นับเฉพาะบรรทัดที่มีเนื้อหา เริ่ม 0) ของฉบับที่แสดงอยู่
-router.put('/chapters/:id/paragraphs/:index', (req, res) => {
+router.put('/chapters/:id/paragraphs/:index', (req, res) => chapterRepo.inTransaction(() => editParagraph(req, res)));
+async function editParagraph(req, res) {
   const id = toId(req.params.id);
-  const chapter = id ? chapterRepo.getChapter(id) : null;
+  const chapter = id ? await chapterRepo.getChapter(id) : null;
   if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   const current = chapter.editedTranslation ?? chapter.aiTranslation;
   if (!current) return res.status(409).json({ error: 'ตอนนี้ยังไม่มีคำแปล' });
@@ -272,16 +273,16 @@ router.put('/chapters/:id/paragraphs/:index', (req, res) => {
 
   const lines = current.split(/\r?\n/);
   lines[paragraphs[index].index] = next;
-  const saved = chapterRepo.saveEdited(id, lines.join('\n'));
-  if (!req.body?.revert) flagRepo.resolveParagraph(id, index); // แก้ย่อหน้าแล้ว = จัดการเรื่องที่แจ้งไว้แล้ว
-  return res.json(chapterView(saved));
-});
+  const saved = await chapterRepo.saveEdited(id, lines.join('\n'));
+  if (!req.body?.revert) await flagRepo.resolveParagraph(id, index); // แก้ย่อหน้าแล้ว = จัดการเรื่องที่แจ้งไว้แล้ว
+  return res.json(await chapterView(saved));
+}
 
 // ---------- แจ้งว่าแปลแปลก ----------
 // body: { paragraphIndex, reason (name|confusing|leftover|meaning|other), note? }
-router.post('/chapters/:id/flags', (req, res) => {
+router.post('/chapters/:id/flags', async (req, res) => {
   const id = toId(req.params.id);
-  const chapter = id ? chapterRepo.getChapter(id) : null;
+  const chapter = id ? await chapterRepo.getChapter(id) : null;
   if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   const text = chapter.editedTranslation ?? chapter.aiTranslation ?? '';
   const paragraphs = splitParagraphs(text);
@@ -290,28 +291,29 @@ router.post('/chapters/:id/flags', (req, res) => {
   const reason = req.body?.reason;
   if (!flagRepo.REASONS.includes(reason)) return res.status(400).json({ error: 'เหตุผลไม่ถูกต้อง' });
   const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
-  const flag = flagRepo.addFlag({ chapterId: id, paragraphIndex: index, reason, note, excerpt: paragraphs[index].text.trim().slice(0, 300) });
+  const flag = await flagRepo.addFlag({ chapterId: id, paragraphIndex: index, reason, note, excerpt: paragraphs[index].text.trim().slice(0, 300) });
   return res.status(201).json(flag);
 });
 
-router.get('/series/:id/flags', (req, res) => {
+router.get('/series/:id/flags', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  return res.json(flagRepo.listOpenForSeries(id));
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(await flagRepo.listOpenForSeries(id));
 });
 
-router.post('/flags/:id/resolve', (req, res) => {
+router.post('/flags/:id/resolve', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !flagRepo.resolveFlag(id)) return res.status(404).json({ error: 'ไม่พบเรื่องที่แจ้ง หรือจัดการไปแล้ว' });
+  if (!id || !await flagRepo.resolveFlag(id)) return res.status(404).json({ error: 'ไม่พบเรื่องที่แจ้ง หรือจัดการไปแล้ว' });
   return res.json({ ok: true });
 });
 
 // ---------- ค้น-แทนที่ทุกตอน (เช่น แก้ศัพท์แล้วอยากเปลี่ยนในตอนที่แปลไปแล้ว) ----------
 // body: { from, to, dryRun? } · dryRun = นับให้ดูก่อน (จำนวนจุด/ตอน + ตัวอย่าง) ยังไม่บันทึก
 // บันทึกเป็นฉบับแก้ของแต่ละตอน (ฉบับ AI ไม่ถูกแตะ ย้อนได้) · คำที่เป็นส่วนของศัพท์ที่ยาวกว่าจะไม่ถูกแตะ
-router.post('/series/:id/replace', (req, res) => {
+router.post('/series/:id/replace', (req, res) => (req.body?.dryRun ? replaceAll(req, res) : chapterRepo.inTransaction(() => replaceAll(req, res))));
+async function replaceAll(req, res) {
   const id = toId(req.params.id);
-  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const from = typeof req.body?.from === 'string' ? req.body.from.trim() : '';
   const to = typeof req.body?.to === 'string' ? req.body.to.trim() : '';
   if (!from || !to) return res.status(400).json({ error: 'กรุณาใส่ทั้งคำเดิมและคำใหม่' });
@@ -320,10 +322,10 @@ router.post('/series/:id/replace', (req, res) => {
     return res.status(400).json({ error: 'คำต้องเป็นบรรทัดเดียว ยาวไม่เกิน 100 ตัว' });
   }
 
-  const guard = protectedTerms(from, [...seriesRepo.listEntries(id).map((e) => e.target), to]);
+  const guard = protectedTerms(from, [...(await seriesRepo.listEntries(id)).map((e) => e.target), to]);
   const chapters = [];
   let total = 0;
-  for (const chapter of chapterRepo.listTexts(id)) {
+  for (const chapter of await chapterRepo.listTexts(id)) {
     if (!chapter.text) continue;
     const result = replaceInText(chapter.text, from, to, guard);
     if (!result.count) continue;
@@ -339,11 +341,11 @@ router.post('/series/:id/replace', (req, res) => {
     extras[kind] += result.count;
     writes.push(() => write(result.text));
   };
-  for (const row of chapterRepo.listExtras(id)) {
+  for (const row of await chapterRepo.listExtras(id)) {
     change('summaries', row.summary, (text) => chapterRepo.setSummary(row.id, text));
     change('titles', row.customTitle, (text) => chapterRepo.setCustomTitle(row.id, text));
   }
-  for (const entry of seriesRepo.listEntries(id)) {
+  for (const entry of await seriesRepo.listEntries(id)) {
     change('notes', entry.note, (text) => seriesRepo.setNote(entry.id, text));
     if (!entry.profile) continue;
     const fields = [entry.profile.role, ...entry.profile.special.map((s) => s.to)];
@@ -356,9 +358,9 @@ router.post('/series/:id/replace', (req, res) => {
     );
   }
   if (!req.body?.dryRun) {
-    chapterRepo.inTransaction(() => {
-      for (const chapter of chapters) chapterRepo.saveEdited(chapter.id, chapter.text);
-      for (const write of writes) write();
+    await chapterRepo.inTransaction(async () => {
+      for (const chapter of chapters) await chapterRepo.saveEdited(chapter.id, chapter.text);
+      for (const write of writes) await write();
     });
   }
   return res.json({
@@ -370,21 +372,21 @@ router.post('/series/:id/replace', (req, res) => {
     protectedTerms: guard.filter((term) => term !== to),
     chapters: chapters.map(({ text, ...rest }) => rest),
   });
-});
+}
 
 // ---------- ส่งออกรวมเล่ม ----------
 // เนื้อหาสำหรับดาวน์โหลด (เฟส 4.2) หน้าเว็บเอาไปทำ Word/TXT · PDF ทำที่นี่ · เฉพาะตอนที่แปลแล้ว ฉบับแก้ก่อนฉบับ AI เรียงตามลำดับตอน
 // ?from=<id>&to=<id> = ช่วงตอน (ตอนเดียวใส่ id เดียวกัน) ไม่ใส่ = ทั้งเรื่อง
 // คืน book หรือส่งข้อผิดพลาดแล้วคืน null
-function loadBook(req, res) {
+async function loadBook(req, res) {
   const fail = (status, error) => {
     res.status(status).json({ error });
     return null;
   };
   const id = toId(req.params.id);
-  const series = id ? seriesRepo.getSeries(id) : null;
+  const series = id ? await seriesRepo.getSeries(id) : null;
   if (!series) return fail(404, 'ไม่พบเรื่องนี้');
-  let rows = chapterRepo.listBook(id);
+  let rows = await chapterRepo.listBook(id);
   if (req.query.from !== undefined || req.query.to !== undefined) {
     const from = rows.findIndex((c) => c.id === toId(req.query.from));
     const to = rows.findIndex((c) => c.id === toId(req.query.to));
@@ -397,14 +399,14 @@ function loadBook(req, res) {
   return { series: { name: series.name }, chapters };
 }
 
-router.get('/series/:id/book', (req, res) => {
-  const book = loadBook(req, res);
+router.get('/series/:id/book', async (req, res) => {
+  const book = await loadBook(req, res);
   if (book) res.json(book);
 });
 
 // X-NMT-Unknown = มีอักขระกี่แบบที่ฟอนต์ไม่มี (ในไฟล์เป็น ?)
 router.get('/series/:id/book.pdf', async (req, res) => {
-  const book = loadBook(req, res);
+  const book = await loadBook(req, res);
   if (!book) return;
   let closed = false;
   res.on('close', () => {
@@ -420,9 +422,9 @@ router.get('/series/:id/book.pdf', async (req, res) => {
   }
 });
 
-router.put('/chapters/:id', (req, res) => {
+router.put('/chapters/:id', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  if (!id || !await chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   const title = req.body?.title !== undefined ? String(req.body.title).trim() : undefined;
   if (title === '') return res.status(400).json({ error: 'ชื่อตอนห้ามว่าง' });
   if (title?.length > 200) return res.status(400).json({ error: 'ชื่อตอนยาวเกิน 200 ตัว' });
@@ -455,36 +457,36 @@ router.put('/chapters/:id', (req, res) => {
     if (typeof req.body.summary !== 'string' || req.body.summary.length > 1000) {
       return res.status(400).json({ error: 'สรุปตอนต้องเป็นข้อความไม่เกิน 1,000 ตัว' });
     }
-    chapterRepo.setSummary(id, req.body.summary);
+    await chapterRepo.setSummary(id, req.body.summary);
   }
   const touchesTitle = [title, position, number, name, nameTh].some((v) => v !== undefined);
-  if (!touchesTitle) return res.json(chapterRepo.getChapter(id));
-  return res.json(chapterRepo.updateChapter(id, { title, position, number, name: name || undefined, nameTh }));
+  if (!touchesTitle) return res.json(await chapterRepo.getChapter(id));
+  return res.json(await chapterRepo.updateChapter(id, { title, position, number, name: name || undefined, nameTh }));
 });
 
-router.delete('/chapters/:id', (req, res) => {
+router.delete('/chapters/:id', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  if (!id || !await chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   activeJobs.stopChapter(id);
   queueWorker.stopChapter(id);
-  chapterRepo.deleteChapter(id);
+  await chapterRepo.deleteChapter(id);
   return res.status(204).end();
 });
 
 // ตอนถูกลบระหว่างรอ AI = ถือว่ายกเลิก
-function ensureExists(id) {
-  if (!chapterRepo.getChapterRow(id)) throw Object.assign(new Error('ตอนนี้ถูกลบไปแล้ว'), { code: 'ABORTED' });
+async function ensureExists(id) {
+  if (!await chapterRepo.getChapterRow(id)) throw Object.assign(new Error('ตอนนี้ถูกลบไปแล้ว'), { code: 'ABORTED' });
 }
 
 // ย่อหน้าที่ข้ามไปตอนแปลต่อ (แปลไม่ได้ เก็บต้นฉบับไว้) → แจ้งเตือนในตอน ให้ผู้ใช้แก้เอง
-function flagSkipped(chapterId, skipped, translation) {
+async function flagSkipped(chapterId, skipped, translation) {
   const paragraphs = splitParagraphs(translation);
-  const saved = chapterRepo.getChapter(chapterId);
+  const saved = await chapterRepo.getChapter(chapterId);
   const current = splitParagraphs(saved?.editedTranslation ?? saved?.aiTranslation ?? '');
   for (const index of skipped ?? []) {
     if (!paragraphs[index]) continue;
     if (saved?.merged && current[index]?.text.trim() !== paragraphs[index].text.trim()) continue; // ผู้ใช้พิมพ์เองไว้แล้ว ไม่ต้องเตือน
-    flagRepo.addFlag({
+    await flagRepo.addFlag({
       chapterId,
       paragraphIndex: index,
       reason: 'other',
@@ -495,11 +497,11 @@ function flagSkipped(chapterId, skipped, translation) {
 }
 
 // ทิ้งคำแปลค้าง (จะเริ่มแปลใหม่ทั้งตอน)
-router.delete('/chapters/:id/partial', (req, res) => {
+router.delete('/chapters/:id/partial', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
-  chapterRepo.clearPartial(id);
-  return res.json(chapterView(chapterRepo.getChapter(id)));
+  if (!id || !await chapterRepo.getChapterRow(id)) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  await chapterRepo.clearPartial(id);
+  return res.json(await chapterView(await chapterRepo.getChapter(id)));
 });
 
 // แปลตอน (stream แบบเดียวกับ /api/translate/stream) · ?force=1 = แปลใหม่ข้ามแคช
@@ -508,17 +510,17 @@ router.delete('/chapters/:id/partial', (req, res) => {
 // event "done" มี chapter (สถานะล่าสุด) ด้วย
 router.post('/chapters/:id/translate/stream', async (req, res) => {
   const id = toId(req.params.id);
-  const chapter = id ? chapterRepo.getChapterRow(id) : null;
+  const chapter = id ? await chapterRepo.getChapterRow(id) : null;
   if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   if (chapter.status === 'translating') return res.status(409).json({ error: 'ตอนนี้กำลังแปลอยู่' });
-  const series = seriesRepo.getSeries(chapter.seriesId);
-  const resume = req.query.resume === '1' ? chapterRepo.getPartial(id) : null;
+  const series = await seriesRepo.getSeries(chapter.seriesId);
+  const resume = req.query.resume === '1' ? await chapterRepo.getPartial(id) : null;
   if (req.query.resume === '1' && !resume) return res.status(409).json({ error: 'ตอนนี้ไม่มีคำแปลค้าง' });
   const modelId = pickModel(req.query.model, series);
   if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
 
-  chapterRepo.dequeueOne(id); // กดแปลเองระหว่างรอคิว = เอาออกจากคิว
-  chapterRepo.setStatus(id, 'translating');
+  // กดแปลเองระหว่างรอคิว = เอาออกจากคิว · กดซ้อน/สองเครื่องพร้อมกัน = ได้คนเดียว
+  if (!(await chapterRepo.claimForTranslate(id))) return res.status(409).json({ error: 'ตอนนี้กำลังแปลอยู่' });
   return streamNdjson(res, async (send, signal) => {
     try {
       const result = await translateChapter(
@@ -527,8 +529,8 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
           profile: 'novel',
           series,
           force: req.query.force === '1',
-          previousSummary: chapterRepo.previousSummaryFor(id),
-        chapterNumber: chapterRepo.numberAt(id),
+          previousSummary: await chapterRepo.previousSummaryFor(id),
+        chapterNumber: await chapterRepo.numberAt(id),
           resume: resume ? { ...resume, skip: req.query.skip === '1' } : null,
           modelId,
         },
@@ -536,16 +538,16 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
         signal,
         send
       );
-      ensureExists(id);
-      chapterRepo.saveTranslation(id, result.translation, result.model?.id);
-      chapterRepo.saveSummary(id, result.summary);
-      flagSkipped(id, result.skipped, result.translation);
-      return { ...result, chapter: chapterRepo.getChapter(id) };
+      await ensureExists(id);
+      await chapterRepo.saveTranslation(id, result.translation, result.model?.id);
+      await chapterRepo.saveSummary(id, result.summary);
+      await flagSkipped(id, result.skipped, result.translation);
+      return { ...result, chapter: await chapterRepo.getChapter(id) };
     } catch (err) {
       // เก็บย่อหน้าที่แปลครบแล้วไว้ (แปลต่อได้) · บอกผู้ใช้ในข้อความ error
       if (err.partial) err.partialSaved = !chapter.hasTranslation;
-      if (err.code === 'ABORTED') chapterRepo.markCancelled(id, err.partial);
-      else chapterRepo.markFailed(id, toErrorResponse(err).error, err.partial);
+      if (err.code === 'ABORTED') await chapterRepo.markCancelled(id, err.partial);
+      else await chapterRepo.markFailed(id, toErrorResponse(err).error, err.partial);
       throw err;
     }
   }, { seriesId: chapter.seriesId, chapterId: id });
@@ -555,28 +557,28 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
 // POST /chapters/:id/refine (NDJSON: attempt → done { refine, chapter }) · ?model= แบบเดียวกับแปล · 1 คำขอ
 // ข้อเสนอเก็บใน refine_json จนกว่าผู้ใช้กดรับ/ไม่รับ (เกลาใหม่ = ทับข้อเสนอเดิม)
 // เฟส 3.8 C: ขอ AI ช่วยย่อหน้านี้ (NDJSON: attempt → done { index, text, model }) · +1 คำขอ · ไม่บันทึก (ผู้ใช้แก้แล้วกดบันทึกเอง)
-router.post('/chapters/:id/paragraphs/:index/suggest', (req, res) => {
+router.post('/chapters/:id/paragraphs/:index/suggest', async (req, res) => {
   const id = toId(req.params.id);
-  const chapter = id ? chapterRepo.getChapter(id) : null;
+  const chapter = id ? await chapterRepo.getChapter(id) : null;
   if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   const index = Number(req.params.index);
   if (!Number.isInteger(index) || index < 0) return res.status(400).json({ error: 'ไม่พบย่อหน้านี้' });
-  const series = seriesRepo.getSeries(chapter.seriesId);
+  const series = await seriesRepo.getSeries(chapter.seriesId);
   const modelId = pickModel(req.query.model, series);
   if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
   const untranslated = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation).untranslated : [];
-  return streamNdjson(res, (send, signal) =>
-    suggestParagraph({ chapter, series, index, untranslated, previousSummary: chapterRepo.previousSummaryFor(id), chapterNumber: chapterRepo.numberAt(id), modelId, signal, onEvent: send }),
+  return streamNdjson(res, async (send, signal) =>
+    suggestParagraph({ chapter, series, index, untranslated, previousSummary: await chapterRepo.previousSummaryFor(id), chapterNumber: await chapterRepo.numberAt(id), modelId, signal, onEvent: send }),
     { seriesId: chapter.seriesId, chapterId: id }
   );
 });
 
 // เฟส 3.10 F: ให้ AI หาตัวละคร/ศัพท์ในบทนี้ (NDJSON: attempt → done { newTerms, suggested, model }) · +1 คำขอ · ไม่แตะคำแปล
-router.post('/chapters/:id/terms/find', (req, res) => {
+router.post('/chapters/:id/terms/find', async (req, res) => {
   const id = toId(req.params.id);
-  const chapter = id ? chapterRepo.getChapter(id) : null;
+  const chapter = id ? await chapterRepo.getChapter(id) : null;
   if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
-  const series = seriesRepo.getSeries(chapter.seriesId);
+  const series = await seriesRepo.getSeries(chapter.seriesId);
   const modelId = pickModel(req.query.model, series);
   if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
   const untranslated = chapter.manual ? manualProgress(chapter.sourceText, chapter.editedTranslation).untranslated : [];
@@ -584,16 +586,16 @@ router.post('/chapters/:id/terms/find', (req, res) => {
 });
 
 // ---------- AI สำรวจตัวละคร (3.11) ----------
-router.get('/series/:id/characters/survey', (req, res) => {
+router.get('/series/:id/characters/survey', async (req, res) => {
   const id = toId(req.params.id);
-  const series = id ? seriesRepo.getSeries(id) : null;
+  const series = id ? await seriesRepo.getSeries(id) : null;
   if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  return res.json({ people: surveyCandidates(id), max: MAX_PEOPLE, latest: series.latestTranslated });
+  return res.json({ people: await surveyCandidates(id), max: MAX_PEOPLE, latest: series.latestTranslated });
 });
 // body: { ids: [id ตัวละคร] } · 1 คำขอ · ผลเป็นข้อเสนอรอผู้ใช้กดรับ
-router.post('/series/:id/characters/survey', (req, res) => {
+router.post('/series/:id/characters/survey', async (req, res) => {
   const id = toId(req.params.id);
-  const series = id ? seriesRepo.getSeries(id) : null;
+  const series = id ? await seriesRepo.getSeries(id) : null;
   if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter(Number.isInteger) : [];
   if (!ids.length) return res.status(400).json({ error: 'เลือกตัวละครอย่างน้อยหนึ่งคน' });
@@ -603,14 +605,14 @@ router.post('/series/:id/characters/survey', (req, res) => {
 });
 
 const refining = new Set();
-router.post('/chapters/:id/refine', (req, res) => {
+router.post('/chapters/:id/refine', async (req, res) => {
   const id = toId(req.params.id);
-  const chapter = id ? chapterRepo.getChapter(id) : null;
+  const chapter = id ? await chapterRepo.getChapter(id) : null;
   if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   if (!(chapter.editedTranslation ?? chapter.aiTranslation)) return res.status(409).json({ error: 'ตอนนี้ยังไม่มีคำแปลให้เกลา' });
   if (chapter.status === 'translating') return res.status(409).json({ error: 'ตอนนี้กำลังแปลอยู่ รอแปลเสร็จก่อนค่อยเกลา' });
   if (refining.has(id)) return res.status(409).json({ error: 'กำลังเกลาตอนนี้อยู่' });
-  const series = seriesRepo.getSeries(chapter.seriesId);
+  const series = await seriesRepo.getSeries(chapter.seriesId);
   const modelId = pickModel(req.query.model, series);
   if (modelId === false) return res.status(400).json({ error: 'ไม่รู้จักโมเดลที่เลือก' });
 
@@ -620,15 +622,15 @@ router.post('/chapters/:id/refine', (req, res) => {
       const refine = await refineChapter({
         chapter,
         series,
-        previousSummary: chapterRepo.previousSummaryFor(id),
-          chapterNumber: chapterRepo.numberAt(id),
+        previousSummary: await chapterRepo.previousSummaryFor(id),
+          chapterNumber: await chapterRepo.numberAt(id),
         modelId,
         signal,
         onEvent: send,
       });
-      ensureExists(id);
-      chapterRepo.saveRefine(id, refine);
-      return { refine, chapter: chapterView(chapterRepo.getChapter(id)) };
+      await ensureExists(id);
+      await chapterRepo.saveRefine(id, refine);
+      return { refine, chapter: await chapterView(await chapterRepo.getChapter(id)) };
     } finally {
       refining.delete(id);
     }
@@ -637,9 +639,10 @@ router.post('/chapters/:id/refine', (req, res) => {
 
 // รับ/ไม่รับข้อเสนอเกลา body: { accept: [เลขย่อหน้า], reject: [เลขย่อหน้า] } หรือ { acceptAll: true } / { rejectAll: true }
 // รับ = แทนย่อหน้านั้นในฉบับแก้ (ฉบับ AI ยังอยู่) · ย่อหน้าที่ถูกแก้ไปแล้วหลังกดเกลา (ไม่ตรงกับตอนเกลา) ไม่ทับ → คืนใน stale
-router.post('/chapters/:id/refine/resolve', (req, res) => {
+router.post('/chapters/:id/refine/resolve', (req, res) => chapterRepo.inTransaction(() => resolveRefine(req, res)));
+async function resolveRefine(req, res) {
   const id = toId(req.params.id);
-  const chapter = id ? chapterRepo.getChapter(id) : null;
+  const chapter = id ? await chapterRepo.getChapter(id) : null;
   if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
   const refine = chapter.refine;
   if (!refine?.items) return res.status(409).json({ error: 'ตอนนี้ไม่มีข้อเสนอเกลา' });
@@ -664,44 +667,44 @@ router.post('/chapters/:id/refine/resolve', (req, res) => {
     }
   }
   if (applied.length) {
-    chapterRepo.saveEdited(id, lines.join('\n'));
-    for (const index of applied) flagRepo.resolveParagraph(id, index);
+    await chapterRepo.saveEdited(id, lines.join('\n'));
+    for (const index of applied) await flagRepo.resolveParagraph(id, index);
   }
   const remaining = refine.items.filter((item) => !accept.has(item.index) && !reject.has(item.index));
-  chapterRepo.saveRefine(id, remaining.length ? { ...refine, items: remaining } : null);
-  return res.json({ applied, stale, chapter: chapterView(chapterRepo.getChapter(id)) });
-});
+  await chapterRepo.saveRefine(id, remaining.length ? { ...refine, items: remaining } : null);
+  return res.json({ applied, stale, chapter: await chapterView(await chapterRepo.getChapter(id)) });
+}
 
 // ---------- คิวแปล (Q2) ----------
 // GET = สถานะคิวของเรื่อง · POST { chapterIds? } = เพิ่มเข้าคิว (ไม่ส่ง = ทุกตอนที่ยังไม่แปล) · DELETE = ยกเลิกคิว
-router.get('/series/:id/queue', (req, res) => {
+router.get('/series/:id/queue', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  return res.json(queueWorker.status(id));
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(await queueWorker.status(id));
 });
 
-router.post('/series/:id/queue', (req, res) => {
+router.post('/series/:id/queue', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const ids = req.body?.chapterIds;
   if (ids !== undefined && (!Array.isArray(ids) || !ids.every((v) => Number.isInteger(v) && v > 0))) {
     return res.status(400).json({ error: 'chapterIds ต้องเป็นรายการเลขตอน' });
   }
-  const added = queueWorker.enqueue(id, ids ?? null);
-  return res.json({ added, ...queueWorker.status(id) });
+  const added = await queueWorker.enqueue(id, ids ?? null);
+  return res.json({ added, ...(await queueWorker.status(id)) });
 });
 
 // เฟส 3.9 C: ประมาณจำนวนคำขอของตอนที่เลือก (ไม่เข้าคิว ไม่เรียก Gemini) → { eligible: [id], skipped, requests }
 // ตอนที่แปลเองไม่นับเป็น eligible (ต้องสั่งรวมทีละตอน)
-router.post('/series/:id/queue/estimate', (req, res) => {
+router.post('/series/:id/queue/estimate', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const ids = req.body?.chapterIds;
   if (!Array.isArray(ids) || !ids.every((v) => Number.isInteger(v) && v > 0)) {
     return res.status(400).json({ error: 'chapterIds ต้องเป็นรายการเลขตอน' });
   }
   const wanted = new Set(ids);
-  const picked = chapterRepo.listUntranslated(id).filter((c) => wanted.has(c.id));
+  const picked = (await chapterRepo.listUntranslated(id)).filter((c) => wanted.has(c.id));
   return res.json({
     eligible: picked.map((c) => c.id),
     skipped: wanted.size - picked.length,
@@ -709,11 +712,11 @@ router.post('/series/:id/queue/estimate', (req, res) => {
   });
 });
 
-router.delete('/series/:id/queue', (req, res) => {
+router.delete('/series/:id/queue', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  const removed = queueWorker.cancel(id);
-  return res.json({ removed, ...queueWorker.status(id) });
+  if (!id || !await seriesRepo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  const removed = await queueWorker.cancel(id);
+  return res.json({ removed, ...(await queueWorker.status(id)) });
 });
 
 module.exports = router;

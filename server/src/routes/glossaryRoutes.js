@@ -3,6 +3,7 @@ const { MODELS } = require('../config/models');
 const { isRights } = require('../config/rights');
 const { normalizeProfile, serializeProfile, applySuggestion, normalizeSuggestion, aliasNames, MAX_ALIASES } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
+const db = require('../db/client');
 const activeJobs = require('../services/activeJobs');
 const queueWorker = require('../services/queueWorker');
 const { listCharacters, mergeSuggestions } = require('../services/characterIndex');
@@ -18,7 +19,10 @@ const toId = (value) => {
 const MAX_STYLE = 10_000;
 const MAX_NAME = 200;
 const cleanText = (value) => (typeof value === 'string' ? value.trim() : '');
-const isUniqueError = (error) => error?.code === 'SQLITE_CONSTRAINT_UNIQUE';
+// ซ้ำ: SQLite = SQLITE_CONSTRAINT_UNIQUE · Postgres = 23505
+const isUniqueError = (error) => error?.code === 'SQLITE_CONSTRAINT_UNIQUE' || error?.code === '23505';
+// อ่าน → ตรวจ → เขียน ต้องอยู่ใน tx เดียว (สองหน้าจอแก้พร้อมกัน ไม่ทับกันเงียบๆ)
+const inTx = (handler) => (req, res) => db.tx(() => handler(req, res));
 
 // ตรวจข้อมูลศัพท์หนึ่งรายการ คืน { entry } หรือ { error }
 function validateEntry(body, { partial = false } = {}) {
@@ -108,15 +112,15 @@ function validateRule(value) {
 }
 
 // ---------- เรื่อง ----------
-router.get('/series', (req, res) => res.json(repo.listSeries()));
+router.get('/series', async (req, res) => res.json(await repo.listSeries()));
 
-router.get('/series/:id', (req, res) => {
-  const series = repo.getSeries(toId(req.params.id));
+router.get('/series/:id', async (req, res) => {
+  const series = await repo.getSeries(toId(req.params.id));
   if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   return res.json(series);
 });
 
-router.post('/series', (req, res) => {
+router.post('/series', async (req, res) => {
   const { name, styleNote, error: textError } = validateTexts(req.body);
   if (textError) return res.status(400).json({ error: textError });
   if (!name) return res.status(400).json({ error: 'กรุณาใส่ชื่อเรื่อง' });
@@ -133,16 +137,16 @@ router.post('/series', (req, res) => {
     if (ruleError) return res.status(400).json({ error: ruleError });
     return res
       .status(201)
-      .json(repo.createSeries(name, cleanText(styleNote), genres ?? [], synopsis ?? '', modelPref ?? '', rights ?? 'private', pronounRule ?? null));
+      .json(await repo.createSeries(name, cleanText(styleNote), genres ?? [], synopsis ?? '', modelPref ?? '', rights ?? 'private', pronounRule ?? null));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
   }
 });
 
-router.put('/series/:id', (req, res) => {
+router.put('/series/:id', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const { name, styleNote, error: textError } = validateTexts(req.body);
   if (textError) return res.status(400).json({ error: textError });
   if (name === '') return res.status(400).json({ error: 'ชื่อเรื่องห้ามว่าง' });
@@ -157,7 +161,7 @@ router.put('/series/:id', (req, res) => {
   const { pronounRule, error: ruleError } = validateRule(req.body?.pronounRule);
   if (ruleError) return res.status(400).json({ error: ruleError });
   try {
-    return res.json(repo.updateSeries(id, { name, styleNote, genres, synopsis, modelPref, rights, pronounRule }));
+    return res.json(await repo.updateSeries(id, { name, styleNote, genres, synopsis, modelPref, rights, pronounRule }));
   } catch (error) {
     if (isUniqueError(error)) return res.status(409).json({ error: 'มีเรื่องชื่อนี้แล้ว' });
     throw error;
@@ -165,103 +169,103 @@ router.put('/series/:id', (req, res) => {
 });
 
 // รูปปก: GET = ไฟล์รูป (หน้าเว็บใส่ ?v=coverVersion ให้เบราว์เซอร์แคชได้นาน) · PUT { dataUrl } = ตั้งรูป · DELETE = ลบรูป
-router.get('/series/:id/cover', (req, res) => {
-  const cover = repo.getCover(toId(req.params.id));
+router.get('/series/:id/cover', async (req, res) => {
+  const cover = await repo.getCover(toId(req.params.id));
   if (!cover) return res.status(404).json({ error: 'เรื่องนี้ไม่มีรูปปก' });
   res.setHeader('Content-Type', cover.type);
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   return res.send(cover.data);
 });
 
-router.put('/series/:id/cover', (req, res) => {
+router.put('/series/:id/cover', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const { cover, error } = parseCover(req.body?.dataUrl);
   if (error) return res.status(400).json({ error });
-  return res.json(repo.setCover(id, cover));
+  return res.json(await repo.setCover(id, cover));
 });
 
-router.delete('/series/:id/cover', (req, res) => {
+router.delete('/series/:id/cover', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  return res.json(repo.setCover(id, null));
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(await repo.setCover(id, null));
 });
 
-router.delete('/series/:id', (req, res) => {
+router.delete('/series/:id', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   // หยุดงาน AI ของเรื่องนี้ก่อน ไม่ให้เสียโควตาต่อ
   activeJobs.stopSeries(id);
-  queueWorker.cancel(id);
-  repo.deleteSeries(id);
+  await queueWorker.cancel(id);
+  await repo.deleteSeries(id);
   return res.status(204).end();
 });
 
 // โน้ตสไตล์ที่ระบบเสนอ (เฟส 3): POST accept = ใช้เป็นโน้ตสไตล์ของเรื่อง · DELETE = ทิ้ง (ไม่ขอใหม่)
-router.post('/series/:id/style-suggestion/accept', (req, res) => {
+router.post('/series/:id/style-suggestion/accept', async (req, res) => {
   const id = toId(req.params.id);
-  const series = id ? repo.getSeries(id) : null;
+  const series = id ? await repo.getSeries(id) : null;
   if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   if (!series.styleSuggestion) return res.status(400).json({ error: 'ไม่มีโน้ตสไตล์ที่ระบบเสนอ' });
-  return res.json(repo.acceptStyleSuggestion(id));
+  return res.json(await repo.acceptStyleSuggestion(id));
 });
 
-router.delete('/series/:id/style-suggestion', (req, res) => {
+router.delete('/series/:id/style-suggestion', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  return res.json(repo.dismissStyleSuggestion(id));
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(await repo.dismissStyleSuggestion(id));
 });
 
 // ---------- ศัพท์ ----------
-router.get('/series/:id/glossary', (req, res) => {
+router.get('/series/:id/glossary', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  return res.json(repo.listEntries(id));
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(await repo.listEntries(id));
 });
 
 // เฟส 3.10 B: ตัวละครของเรื่อง + เจอกี่บท/ครั้งแรกบทไหน/เป็นชื่อเรียกอื่นของใคร
-router.get('/series/:id/characters', (req, res) => {
+router.get('/series/:id/characters', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  return res.json(listCharacters(id));
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(await listCharacters(id));
 });
 
 // คู่ชื่อที่น่าจะเป็นคนเดียวกัน (0 คำขอ) รอผู้ใช้ตอบใช่/ไม่ใช่
-router.get('/series/:id/characters/merge-suggestions', (req, res) => {
+router.get('/series/:id/characters/merge-suggestions', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  return res.json(mergeSuggestions(id));
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  return res.json(await mergeSuggestions(id));
 });
 
-router.post('/series/:id/glossary', (req, res) => {
+router.post('/series/:id/glossary', inTx(async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   const { entry, error } = validateEntry(req.body);
   if (error) return res.status(400).json({ error });
   // onlyNew = เพิ่มจากหน้าเว็บ ห้ามทับคำเดิมเงียบๆ (รายการในหน้าเว็บอาจเก่า)
-  const existing = req.body?.onlyNew ? repo.listEntries(id).find((e) => e.source === entry.source) : null;
+  const existing = req.body?.onlyNew ? (await repo.listEntries(id)).find((e) => e.source === entry.source) : null;
   if (existing) return res.status(409).json({ error: `มี “${existing.source}” ในคลังศัพท์อยู่แล้ว แปลว่า “${existing.target}”` });
-  return res.status(201).json(repo.upsertEntry(id, entry));
-});
+  return res.status(201).json(await repo.upsertEntry(id, entry));
+}));
 
 // วางหลายบรรทัด "source = target | ประเภท | โน้ต" ถ้ามีบรรทัดผิดรูปแบบ จะไม่บันทึกอะไรเลย และบอกว่าผิดบรรทัดไหน
-router.post('/series/:id/glossary/import', (req, res) => {
+router.post('/series/:id/glossary/import', async (req, res) => {
   const id = toId(req.params.id);
-  if (!id || !repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
+  if (!id || !await repo.getSeries(id)) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
   if (typeof req.body?.text !== 'string') return res.status(400).json({ error: 'กรุณาส่งข้อความ (text)' });
 
   const { entries, errors } = parseImport(req.body.text);
   if (errors.length) return res.status(400).json({ error: 'รูปแบบไม่ถูกต้องบางบรรทัด', details: errors });
   if (!entries.length) return res.status(400).json({ error: 'ไม่พบศัพท์ในข้อความ' });
-  return res.json({ imported: repo.importEntries(id, entries) });
+  return res.json({ imported: await repo.importEntries(id, entries) });
 });
 
 // เฟส 3.10 A: ชื่อเรียกอื่นหนึ่งชื่อเป็นของตัวละครได้คนเดียว และผูกเป็นวงไม่ได้ (A เป็นชื่ออื่นของ B และ B เป็นชื่ออื่นของ A)
-function checkAliases(entry, profile) {
+async function checkAliases(entry, profile) {
   const aliases = (normalizeProfile(profile)?.aliases ?? []).map((a) => a.name.toLowerCase());
   if (!aliases.length) return null;
   if (aliases.includes(entry.source.toLowerCase())) return 'ชื่อเรียกอื่นซ้ำกับชื่อหลักของตัวละครนี้';
-  for (const other of repo.listEntries(entry.seriesId)) {
+  for (const other of await repo.listEntries(entry.seriesId)) {
     if (other.id === entry.id) continue;
     const theirs = aliasNames(other).map((a) => a.toLowerCase());
     const taken = aliases.find((a) => theirs.includes(a));
@@ -274,17 +278,17 @@ function checkAliases(entry, profile) {
 
 const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
 // เปลี่ยนชื่อต้นฉบับ: ชื่อใหม่ต้องไม่เป็นชื่อเรียกอื่นที่มีเจ้าของอยู่แล้ว (จะกลายเป็นคนละคนชื่อเดียวกัน)
-function checkRename(entry, source) {
+async function checkRename(entry, source) {
   if (same(entry.source, source)) return null; // แค่เปลี่ยนตัวพิมพ์
-  const owner = repo.listEntries(entry.seriesId).find((e) => aliasNames(e).some((a) => same(a, source)));
+  const owner = (await repo.listEntries(entry.seriesId)).find((e) => aliasNames(e).some((a) => same(a, source)));
   return owner ? `“${source}” เป็นชื่อเรียกอื่นของ ${owner.target} อยู่แล้ว` : null;
 }
 // รายการอื่นที่อ้างชื่อเดิม (ชื่อเรียกอื่น / สังกัด / ไม่ใช่คนเดียวกัน / ข้อเสนอ) → ชื่อใหม่ · คืน [[id, profile]]
-function renameLinks(entry, source) {
+async function renameLinks(entry, source) {
   const old = entry.source;
   const swap = (name) => (same(name, old) ? source : name);
   const pairs = [];
-  for (const other of repo.listEntries(entry.seriesId)) {
+  for (const other of await repo.listEntries(entry.seriesId)) {
     const p = other.profile;
     if (!p || other.id === entry.id) continue;
     const groupFrom = Object.fromEntries(Object.entries(p.groupFrom ?? {}).map(([name, from]) => [swap(name).toLowerCase(), from]));
@@ -302,91 +306,91 @@ function renameLinks(entry, source) {
 }
 
 // เจอคำนี้ในบทที่แปลแล้วกี่บท + ประโยคตัวอย่าง (0 คำขอ)
-router.get('/glossary/:entryId/usage', (req, res) => {
-  const entry = repo.getEntry(toId(req.params.entryId));
+router.get('/glossary/:entryId/usage', async (req, res) => {
+  const entry = await repo.getEntry(toId(req.params.entryId));
   if (!entry) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
-  return res.json(termUsage(entry));
+  return res.json(await termUsage(entry));
 });
 
 // รูปตัวละคร: GET = ไฟล์รูป (?v=imageVersion แคชได้นาน) · PUT { dataUrl } · DELETE · ไม่เปลี่ยนสถานะ/ที่มาของชื่อ
-router.get('/glossary/:entryId/image', (req, res) => {
-  const image = repo.getImage(toId(req.params.entryId));
+router.get('/glossary/:entryId/image', async (req, res) => {
+  const image = await repo.getImage(toId(req.params.entryId));
   if (!image) return res.status(404).json({ error: 'ตัวละครนี้ไม่มีรูป' });
   res.setHeader('Content-Type', image.type);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   return res.send(image.data);
 });
-router.put('/glossary/:entryId/image', (req, res) => {
-  const entry = repo.getEntry(toId(req.params.entryId));
+router.put('/glossary/:entryId/image', async (req, res) => {
+  const entry = await repo.getEntry(toId(req.params.entryId));
   if (!entry || entry.kind !== 'character') return res.status(404).json({ error: 'ไม่พบตัวละครนี้' });
   const { cover, error } = parseCover(req.body?.dataUrl);
   if (error) return res.status(400).json({ error: error.replace('รูปปก', 'รูปตัวละคร') });
-  return res.json(repo.setImage(entry.id, cover));
+  return res.json(await repo.setImage(entry.id, cover));
 });
-router.delete('/glossary/:entryId/image', (req, res) => {
-  const entry = repo.getEntry(toId(req.params.entryId));
+router.delete('/glossary/:entryId/image', async (req, res) => {
+  const entry = await repo.getEntry(toId(req.params.entryId));
   if (!entry) return res.status(404).json({ error: 'ไม่พบตัวละครนี้' });
-  return res.json(repo.setImage(entry.id, null));
+  return res.json(await repo.setImage(entry.id, null));
 });
 
-router.put('/glossary/:entryId', (req, res) => {
+router.put('/glossary/:entryId', inTx(async (req, res) => {
   const entryId = toId(req.params.entryId);
-  if (!entryId || !repo.getEntry(entryId)) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
+  if (!entryId || !await repo.getEntry(entryId)) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
   const { entry, error } = validateEntry(req.body, { partial: true });
   if (error) return res.status(400).json({ error });
-  const aliasError = checkAliases(repo.getEntry(entryId), req.body?.profile);
+  const aliasError = await checkAliases(await repo.getEntry(entryId), req.body?.profile);
   if (aliasError) return res.status(400).json({ error: aliasError });
-  const before = repo.getEntry(entryId);
+  const before = await repo.getEntry(entryId);
   const renamed = entry.source !== undefined && entry.source !== before.source;
   if (renamed) {
-    const error = checkRename(before, entry.source);
+    const error = await checkRename(before, entry.source);
     if (error) return res.status(409).json({ error });
   }
   try {
-    if (renamed) return res.json(repo.renameEntry(entryId, entry, renameLinks(before, entry.source)));
-    return res.json(repo.updateEntry(entryId, entry));
+    if (renamed) return res.json(await repo.renameEntry(entryId, entry, await renameLinks(before, entry.source)));
+    return res.json(await repo.updateEntry(entryId, entry));
   } catch (err) {
     if (isUniqueError(err)) return res.status(409).json({ error: 'มีคำต้นฉบับนี้ในเรื่องนี้แล้ว' });
     throw err;
   }
-});
+}));
 
 // เฟส 3.10 E: ข้อมูลตัวละครที่ AI เสนอ · POST accept = เติมเฉพาะช่องว่าง · DELETE = ทิ้ง (ไม่เสนอตัวนี้อีก)
-router.post('/glossary/:entryId/profile-suggestion/accept', (req, res) => {
-  const entry = repo.getEntry(toId(req.params.entryId));
+router.post('/glossary/:entryId/profile-suggestion/accept', inTx(async (req, res) => {
+  const entry = await repo.getEntry(toId(req.params.entryId));
   if (!entry?.profile?.suggested) return res.status(404).json({ error: 'ไม่มีข้อเสนอของตัวละครนี้' });
   const { sameAs, nameType } = entry.profile.suggested;
-  if (!sameAs) return res.json(repo.setProfile(entry.id, applySuggestion(entry.profile)));
+  if (!sameAs) return res.json(await repo.setProfile(entry.id, applySuggestion(entry.profile)));
   // ผูกเป็นชื่อเรียกอื่นของตัวหลัก (ตรวจซ้ำ เพราะข้อมูลอาจเปลี่ยนหลัง AI เสนอ)
-  const main = repo.listEntries(entry.seriesId).find((e) => e.kind === 'character' && e.source.toLowerCase() === sameAs.toLowerCase());
+  const main = (await repo.listEntries(entry.seriesId)).find((e) => e.kind === 'character' && e.source.toLowerCase() === sameAs.toLowerCase());
   if (!main) return res.status(409).json({ error: `ไม่พบตัวละคร “${sameAs}” แล้ว` });
   const profile = { ...main.profile, aliases: [...(main.profile?.aliases ?? []), { name: entry.source, type: nameType }] };
-  const aliasError = checkAliases(main, profile);
+  const aliasError = await checkAliases(main, profile);
   if (aliasError) return res.status(409).json({ error: aliasError });
-  const [updated] = repo.setProfiles([
+  const [updated] = await repo.setProfiles([
     [entry.id, normalizeProfile({ ...entry.profile, suggested: null })],
     [main.id, normalizeProfile(profile)],
   ]);
   return res.json(updated);
-});
+}));
 
-router.delete('/glossary/:entryId/profile-suggestion', (req, res) => {
-  const entry = repo.getEntry(toId(req.params.entryId));
+router.delete('/glossary/:entryId/profile-suggestion', inTx(async (req, res) => {
+  const entry = await repo.getEntry(toId(req.params.entryId));
   if (!entry?.profile?.suggested) return res.status(404).json({ error: 'ไม่มีข้อเสนอของตัวละครนี้' });
-  return res.json(repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, suggested: null, noSuggest: true })));
-});
+  return res.json(await repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, suggested: null, noSuggest: true })));
+}));
 
 // เฟส 3.10: รวมตัวละคร body: { otherId, type } = other กลายเป็นชื่อหนึ่งของตัวนี้ (ชื่อที่ผูกกับ other อยู่ย้ายตามมาด้วย)
 // เติมเฉพาะช่องที่ตัวหลักยังว่าง · ไม่แตะคำแปล/สถานะ · ข้อมูลของ other ยังเก็บไว้ (แยกออกแล้วกลับมาใช้)
-router.post('/glossary/:entryId/merge', (req, res) => {
-  const main = repo.getEntry(toId(req.params.entryId));
-  const other = repo.getEntry(toId(req.body?.otherId));
+router.post('/glossary/:entryId/merge', inTx(async (req, res) => {
+  const main = await repo.getEntry(toId(req.params.entryId));
+  const other = await repo.getEntry(toId(req.body?.otherId));
   if (!main || !other || main.id === other.id || main.seriesId !== other.seriesId || main.kind !== 'character' || other.kind !== 'character') {
     return res.status(400).json({ error: 'เลือกตัวละครสองตัวในเรื่องเดียวกัน' });
   }
   const { aliases: moved = [], nameType, ...rest } = other.profile ?? {};
-  const owner = repo.listEntries(main.seriesId).find((e) => e.id !== other.id && e.id !== main.id && [main, other].some((x) => aliasNames(e).some((a) => a.toLowerCase() === x.source.toLowerCase())));
+  const owner = (await repo.listEntries(main.seriesId)).find((e) => e.id !== other.id && e.id !== main.id && [main, other].some((x) => aliasNames(e).some((a) => a.toLowerCase() === x.source.toLowerCase())));
   if (owner) return res.status(409).json({ error: `หนึ่งในสองชื่อนี้ผูกกับ ${owner.target} อยู่แล้ว แยกออกก่อน` });
   if (aliasNames(main).some((a) => a.toLowerCase() === other.source.toLowerCase())) return res.status(409).json({ error: 'ผูกกันอยู่แล้ว' });
   const mainProfile = main.profile ?? {};
@@ -396,51 +400,51 @@ router.post('/glossary/:entryId/merge', (req, res) => {
   const groups = [...(mainProfile.groups ?? []), ...(rest.groups ?? [])];
   const groupFrom = { ...rest.groupFrom, ...mainProfile.groupFrom };
   const drop = (list, name) => (list ?? []).filter((n) => n.toLowerCase() !== name.toLowerCase());
-  const [updated] = repo.setProfiles([
+  const [updated] = await repo.setProfiles([
     [main.id, normalizeProfile({ ...filled, suggested: mainProfile.suggested, aliases, groups, groupFrom, notSame: drop(mainProfile.notSame, other.source) })],
     [other.id, normalizeProfile({ ...rest, nameType, notSame: drop(rest.notSame, main.source) })],
   ], () => repo.copyImageIfMissing(other.id, main.id));
   return res.json(updated);
-});
+}));
 
 // ตอบว่า "ไม่ใช่คนเดียวกัน" body: { otherId } → ไม่เสนอคู่นี้อีก
-router.post('/glossary/:entryId/not-same', (req, res) => {
-  const entry = repo.getEntry(toId(req.params.entryId));
-  const other = repo.getEntry(toId(req.body?.otherId));
+router.post('/glossary/:entryId/not-same', inTx(async (req, res) => {
+  const entry = await repo.getEntry(toId(req.params.entryId));
+  const other = await repo.getEntry(toId(req.body?.otherId));
   if (!entry || !other || entry.seriesId !== other.seriesId) return res.status(400).json({ error: 'ไม่พบตัวละคร' });
-  return res.json(repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, notSame: [...(entry.profile?.notSame ?? []), other.source] })));
-});
+  return res.json(await repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, notSame: [...(entry.profile?.notSame ?? []), other.source] })));
+}));
 
 // ยืนยันบทที่ปรากฏตัวครั้งแรก body: { number } (null = ล้าง) · ไม่เปลี่ยนสถานะชื่อ
-router.put('/glossary/:entryId/first-chapter', (req, res) => {
-  const entry = repo.getEntry(toId(req.params.entryId));
+router.put('/glossary/:entryId/first-chapter', inTx(async (req, res) => {
+  const entry = await repo.getEntry(toId(req.params.entryId));
   if (!entry || entry.kind !== 'character') return res.status(404).json({ error: 'ไม่พบตัวละครนี้' });
   const number = req.body?.number ?? null;
   if (number !== null && (!Number.isInteger(number) || number < 0)) return res.status(400).json({ error: 'เลขบทต้องเป็นจำนวนเต็ม 0 ขึ้นไป' });
-  return res.json(repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, firstChapter: number })));
-});
+  return res.json(await repo.setProfile(entry.id, normalizeProfile({ ...entry.profile, firstChapter: number })));
+}));
 
 // เฟส 3.10: เปลี่ยนชื่อหลักของตัวละคร body: { name } = ชื่อเรียกอื่นที่จะเป็นชื่อหลักแทน (ต้องอยู่ในคลังศัพท์)
 // ข้อมูลตัวละครย้ายไปที่ชื่อใหม่ ชื่อเดิมกลายเป็นชื่อเรียกอื่น · คำแปลของแต่ละชื่อไม่เปลี่ยน
-router.post('/glossary/:entryId/make-main', (req, res) => {
-  const entry = repo.getEntry(toId(req.params.entryId));
+router.post('/glossary/:entryId/make-main', inTx(async (req, res) => {
+  const entry = await repo.getEntry(toId(req.params.entryId));
   if (!entry) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
   const name = cleanText(req.body?.name).toLowerCase();
   const alias = (entry.profile?.aliases ?? []).find((a) => a.name.toLowerCase() === name);
   if (!alias) return res.status(400).json({ error: 'ชื่อนี้ไม่ได้ผูกกับตัวละครนี้' });
-  const next = repo.listEntries(entry.seriesId).find((e) => e.kind === 'character' && e.source.toLowerCase() === name);
+  const next = (await repo.listEntries(entry.seriesId)).find((e) => e.kind === 'character' && e.source.toLowerCase() === name);
   if (!next) return res.status(400).json({ error: `“${alias.name}” ยังไม่มีคำแปลในคลังศัพท์ เพิ่มก่อนจึงใช้เป็นชื่อหลักได้` });
   const aliases = [{ name: entry.source, type: entry.profile.nameType ?? '' }, ...entry.profile.aliases.filter((a) => a !== alias)];
-  const [, updated] = repo.setProfiles([
+  const [, updated] = await repo.setProfiles([
     [entry.id, null],
     [next.id, normalizeProfile({ ...entry.profile, aliases, nameType: alias.type })],
   ], () => repo.moveImage(entry.id, next.id));
   return res.json(updated);
-});
+}));
 
-router.delete('/glossary/:entryId', (req, res) => {
+router.delete('/glossary/:entryId', async (req, res) => {
   const entryId = toId(req.params.entryId);
-  if (!entryId || !repo.deleteEntry(entryId)) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
+  if (!entryId || !await repo.deleteEntry(entryId)) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
   return res.status(204).end();
 });
 

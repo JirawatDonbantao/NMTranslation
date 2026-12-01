@@ -101,7 +101,7 @@ const texts = async (id) => (await call('GET', `/chapters/${id}`)).data.paragrap
 
 test('AI แปลตอนที่แปลเองค้าง → เก็บที่พิมพ์เอง ที่เหลือใช้ AI เลิกโหมดแปลเอง · ย้อนได้ · รวมใหม่ได้ (0 คำขอ)', async () => {
   const { id } = await manualChapter('Merge 1');
-  chapterRepo.saveTranslation(id, AI, 'fake');
+  await chapterRepo.saveTranslation(id, AI, 'fake');
   let view = (await call('GET', `/chapters/${id}`)).data;
   assert.equal(view.manual, false);
   assert.equal(view.merged, true);
@@ -125,9 +125,9 @@ test('AI แปลตอนที่แปลเองค้าง → เก็
 
 test('แก้หลังรวมแล้วย้อนการรวม: สิ่งที่แก้ไม่หาย · แปลใหม่หลังรวม: ที่พิมพ์เองอยู่ ย่อหน้า AI เก่าถูกแทน', async () => {
   const { id } = await manualChapter('Merge 2');
-  chapterRepo.saveTranslation(id, AI, 'fake');
+  await chapterRepo.saveTranslation(id, AI, 'fake');
   await call('PUT', `/chapters/${id}/paragraphs/2`, { text: 'แก้หลังรวม' });
-  chapterRepo.saveTranslation(id, AI.replaceAll('เอไอ', 'เอไอใหม่'), 'fake');
+  await chapterRepo.saveTranslation(id, AI.replaceAll('เอไอ', 'เอไอใหม่'), 'fake');
   assert.deepEqual(await texts(id), ['บทที่ 3: ทดสอบเอไอใหม่', 'พิมพ์เองบรรทัดแรก', 'แก้หลังรวม']);
   const undone = await call('POST', `/chapters/${id}/unmerge`);
   assert.deepEqual(undone.data.manualProgress.untranslated, [0]);
@@ -135,7 +135,7 @@ test('แก้หลังรวมแล้วย้อนการรวม: 
 
 test('จำนวนย่อหน้าไม่ตรง → ไม่รวม เก็บที่พิมพ์เองครบ + แจ้งเหตุผล · ทิ้งที่แก้ = ใช้ฉบับ AI ข้อความแจ้งหาย', async () => {
   const { id } = await manualChapter('Merge 3');
-  chapterRepo.saveTranslation(id, AI + '\n\nเกินมา', 'fake');
+  await chapterRepo.saveTranslation(id, AI + '\n\nเกินมา', 'fake');
   const view = (await call('GET', `/chapters/${id}`)).data;
   assert.equal(view.manual, true);
   assert.equal(view.paragraphs.pairs[1].translation, 'พิมพ์เองบรรทัดแรก');
@@ -150,23 +150,23 @@ test('จำนวนย่อหน้าไม่ตรง → ไม่รว
 test('เริ่มแปลเองแต่ยังไม่พิมพ์อะไร แล้วให้ AI แปล → เป็นฉบับ AI ล้วน (บัคบท 13)', async () => {
   const { id } = await manualChapter('Merge 4');
   await call('PUT', `/chapters/${id}/paragraphs/1`, { revert: true });
-  chapterRepo.saveTranslation(id, AI, 'fake');
+  await chapterRepo.saveTranslation(id, AI, 'fake');
   const view = (await call('GET', `/chapters/${id}`)).data;
   assert.deepEqual([view.manual, view.merged, view.hasEdit], [false, false, false]);
 });
 
 test('แปลที่เหลือทั้งหมด (ไม่ระบุตอน) ไม่แตะตอนที่แปลเอง · ระบุเองจึงเข้าคิวได้', async () => {
   const { id, seriesId } = await manualChapter('Merge 5');
-  assert.equal(chapterRepo.enqueue(seriesId), 0);
-  assert.equal(chapterRepo.listUntranslated(seriesId).length, 0);
-  assert.equal(chapterRepo.enqueue(seriesId, [id]), 1);
-  chapterRepo.dequeueAll(seriesId);
+  assert.equal(await chapterRepo.enqueue(seriesId), 0);
+  assert.equal((await chapterRepo.listUntranslated(seriesId)).length, 0);
+  assert.equal(await chapterRepo.enqueue(seriesId, [id]), 1);
+  await chapterRepo.dequeueAll(seriesId);
 });
 
 test('รวมแล้วแปลใหม่ได้ย่อหน้าไม่ครบ → เก็บฉบับ AI เดิม ย้อนการรวมยังได้ · แปลใหม่ที่ดีครั้งต่อไป ย่อหน้า AI เก่าไม่ค้าง', async () => {
   const { id } = await manualChapter('Merge 6');
-  chapterRepo.saveTranslation(id, AI, 'fake');
-  chapterRepo.saveTranslation(id, 'บทที่ 3: ขาด\n\nเหลือบรรทัดเดียว', 'fake');
+  await chapterRepo.saveTranslation(id, AI, 'fake');
+  await chapterRepo.saveTranslation(id, 'บทที่ 3: ขาด\n\nเหลือบรรทัดเดียว', 'fake');
   const view = (await call('GET', `/chapters/${id}`)).data;
   assert.equal(view.merged, true);
   assert.match(view.error, /ใช้ฉบับ AI เดิมต่อ/);
@@ -174,22 +174,22 @@ test('รวมแล้วแปลใหม่ได้ย่อหน้า�
   const undone = await call('POST', `/chapters/${id}/unmerge`);
   assert.deepEqual(undone.data.manualProgress.untranslated, [0, 2]);
   await call('POST', `/chapters/${id}/merge`);
-  chapterRepo.saveTranslation(id, AI.replaceAll('เอไอ', 'เอไอดี'), 'fake');
+  await chapterRepo.saveTranslation(id, AI.replaceAll('เอไอ', 'เอไอดี'), 'fake');
   assert.deepEqual(await texts(id), ['บทที่ 3: ทดสอบเอไอดี', 'พิมพ์เองบรรทัดแรก', 'เอไอดีบรรทัดสอง']);
   assert.equal((await call('GET', `/chapters/${id}`)).data.error, null);
 });
 
 test('แปลเองแล้ว AI ล้ม/กดหยุดกลางทาง → ที่พิมพ์เองอยู่ครบ ยังเป็นโหมดแปลเอง', async () => {
-  for (const stop of [(id) => chapterRepo.markFailed(id, 'ล้ม', { text: 'บทที่ 3: ค้าง', count: 1 }), (id) => chapterRepo.markCancelled(id, { text: 'บทที่ 3: ค้าง', count: 1 })]) {
+  for (const stop of [async (id) => await chapterRepo.markFailed(id, 'ล้ม', { text: 'บทที่ 3: ค้าง', count: 1 }), async (id) => await chapterRepo.markCancelled(id, { text: 'บทที่ 3: ค้าง', count: 1 })]) {
     const { id } = await manualChapter(`Merge stop ${stop}`.slice(0, 60) + Math.random());
-    chapterRepo.setStatus(id, 'translating');
-    stop(id);
+    await chapterRepo.setStatus(id, 'translating');
+    await stop(id);
     const view = (await call('GET', `/chapters/${id}`)).data;
     assert.equal(view.manual, true);
     assert.equal(view.partialCount, 1);
     assert.deepEqual([view.status, view.error], ['draft', null], 'ไม่ติดป้ายแปลไม่สำเร็จค้าง');
     assert.equal(view.paragraphs.pairs[1].translation, 'พิมพ์เองบรรทัดแรก');
-    chapterRepo.saveTranslation(id, AI, 'fake');
+    await chapterRepo.saveTranslation(id, AI, 'fake');
     assert.deepEqual(await texts(id), ['บทที่ 3: ทดสอบเอไอ', 'พิมพ์เองบรรทัดแรก', 'เอไอบรรทัดสอง']);
   }
 });

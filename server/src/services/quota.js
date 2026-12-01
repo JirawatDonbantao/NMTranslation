@@ -4,15 +4,16 @@ const usageRepo = require('../db/usageRepo');
 const { MODELS, getModelChain } = require('../config/models');
 const { quotaDay, nextQuotaReset } = require('../utils/quotaDay');
 
-function quotaSnapshot(now = Date.now()) {
+async function quotaSnapshot(now = Date.now()) {
   const chainIds = getModelChain().map((m) => m.id);
   const ids = [...chainIds, ...Object.keys(MODELS).filter((id) => !chainIds.includes(id))];
-  const models = ids.map((id) => {
+  const models = [];
+  for (const id of ids) {
     const config = MODELS[id];
-    const used = usageRepo.countToday(id, now);
-    const until = usageRepo.exhaustedUntil(id);
+    const used = await usageRepo.countToday(id, now);
+    const until = await usageRepo.exhaustedUntil(id);
     const blockedUntil = until && until > now ? until : null;
-    return {
+    models.push({
       id,
       label: config.label,
       tier: config.tier,
@@ -24,8 +25,8 @@ function quotaSnapshot(now = Date.now()) {
       blockedUntil,
       // เพิ่งตอบว่าคนใช้เยอะ/ไม่ตอบ → ระบบพักไว้ชั่วคราว (ไม่ใช่โควตาหมด)
       busyUntil: require('./geminiTranslate').busyUntilOf(id, now),
-    };
-  });
+    });
+  }
   const active = models.filter((m) => m.inChain);
   const sum = (list, key) => list.reduce((total, m) => total + m[key], 0);
   const quality = active.filter((m) => m.tier === 'quality');
