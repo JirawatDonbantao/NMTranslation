@@ -180,3 +180,9 @@ test('ความคิดในใจ: ต้นฉบับ \'…\' ทั้
   // ผ่านขั้นหลังแปลทั้งหมด (ตัวที่ใช้จริงตอนแปล)
   assert.equal(postprocessTranslation('บทที่ 1: เอ\n\n*เกิดอะไรขึ้น?*', "Chapter 1: A\n\n'What is going on?'").text, 'บทที่ 1: เอ\n\n‘เกิดอะไรขึ้น?’');
 });
+
+test('ดอกจันที่ต้นฉบับไม่มี → ‘…’ แม้อยู่กลางประโยค (บท 121: *ชื่อเล่น…* ซันนี่คิดในใจ) · ต้นฉบับมีดอกจัน = คงไว้', () => {
+  const { fixThoughtMarks } = require('../src/utils/postprocess');
+  const out = fixThoughtMarks("Chapter 1: A\n\n'What a stupid nickname,' Sunny thought, and left.\n\n*Bold* move.", 'บทที่ 1: เอ\n\n*ชื่อเล่นอะไรไร้สาระชะมัด* ซันนี่คิดในใจ แล้วจากไป\n\n*กล้า*มาก');
+  assert.deepEqual(out.text.split('\n\n').slice(1), ['‘ชื่อเล่นอะไรไร้สาระชะมัด’ ซันนี่คิดในใจ แล้วจากไป', '*กล้า*มาก']);
+});

@@ -221,6 +221,11 @@ function fixThoughtMarks(sourceText, translation) {
   if (sourceLines.length !== contentIndexes.length) return { text: translation, fixed: 0 };
   let fixed = 0;
   contentIndexes.forEach((lineIndex, i) => {
+    // ต้นฉบับไม่มีดอกจัน = ดอกจันในคำแปลคือ AI ทำตัวเอียงเอง (เช่น ความคิดกลางประโยค *…* ซันนี่คิด) → ‘…’
+    if (!sourceLines[i].includes('*') && /\*[^*\n]+\*/.test(lines[lineIndex])) {
+      lines[lineIndex] = lines[lineIndex].replace(/\*+([^*\n]+?)\*+/g, '‘$1’');
+      fixed += 1;
+    }
     if (!isThoughtSource(sourceLines[i])) return;
     const line = lines[lineIndex];
     const inner = thoughtText(line);
