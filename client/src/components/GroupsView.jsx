@@ -85,7 +85,7 @@ function GroupCard({ group, people, seriesId, onOpen, run }) {
   }, [entryId])
 
   const rest = people.filter((c) => !(c.profile?.groups ?? []).some((g) => g.toLowerCase() === group.key))
-  const setGroups = (c, groups, message) => run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: { profile: { ...c.profile, groups } } }), message)
+  const setGroups = (c, groups, message) => run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: { profile: { ...c.profile, groups }, profileBase: c.profile ?? {} } }), message)
 
   return (
     <div className="space-y-3">

@@ -1,7 +1,7 @@
 const express = require('express');
 const { MODELS } = require('../config/models');
 const { isRights } = require('../config/rights');
-const { normalizeProfile, serializeProfile, applySuggestion, normalizeSuggestion, aliasNames, MAX_ALIASES } = require('../services/characterProfile');
+const { mergeProfile, normalizeProfile, serializeProfile, applySuggestion, normalizeSuggestion, aliasNames, MAX_ALIASES } = require('../services/characterProfile');
 const repo = require('../db/glossaryRepo');
 const db = require('../db/client');
 const activeJobs = require('../services/activeJobs');
@@ -336,12 +336,18 @@ router.delete('/glossary/:entryId/image', async (req, res) => {
 
 router.put('/glossary/:entryId', inTx(async (req, res) => {
   const entryId = toId(req.params.entryId);
-  if (!entryId || !await repo.getEntry(entryId)) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
-  const { entry, error } = validateEntry(req.body, { partial: true });
+  const before = entryId ? await repo.getEntry(entryId) : null;
+  if (!before) return res.status(404).json({ error: 'ไม่พบศัพท์นี้' });
+  // profileBase = ข้อมูลตัวละครตอนเปิดฟอร์ม → แก้เฉพาะช่องที่เปลี่ยน (ไม่ส่ง = แทนทั้งก้อนแบบเดิม)
+  const body = { ...req.body };
+  const base = req.body?.profileBase;
+  const mergeable = (value) => value === null || (value && typeof value === 'object' && !Array.isArray(value));
+  if (base !== undefined && !mergeable(base)) return res.status(400).json({ error: 'profileBase ต้องเป็น object' });
+  if (base !== undefined && mergeable(body.profile) && body.profile) body.profile = mergeProfile(base, body.profile, before.profile);
+  const { entry, error } = validateEntry(body, { partial: true });
   if (error) return res.status(400).json({ error });
-  const aliasError = await checkAliases(await repo.getEntry(entryId), req.body?.profile);
+  const aliasError = await checkAliases(before, body.profile);
   if (aliasError) return res.status(400).json({ error: aliasError });
-  const before = await repo.getEntry(entryId);
   const renamed = entry.source !== undefined && entry.source !== before.source;
   if (renamed) {
     const error = await checkRename(before, entry.source);

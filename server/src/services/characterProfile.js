@@ -174,4 +174,15 @@ const entriesAt = (entries, number) => entries.map((e) => profileAt(e, number));
 
 const aliasNames = (entry) => (entry.profile?.aliases ?? []).map((a) => a.name);
 
-module.exports = { MAX_ALIASES, entriesAt, profileAt, aliasNames, GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };
+// แก้เฉพาะช่องที่ผู้ใช้เปลี่ยน (risks.md ข้อ 24): base = ข้อมูลตอนเปิดฟอร์ม · mine = ที่ส่งมา · current = ในฐานข้อมูลตอนนี้
+// ช่องที่ไม่ได้แก้ใช้ค่าล่าสุด (เช่น AI เพิ่งเสนอ / ผู้ใช้เพิ่งทิ้งข้อเสนอในอีกหน้า) ไม่เอาค่าเก่าจากฟอร์มไปทับ
+function mergeProfile(base, mine, current) {
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const out = { ...(current ?? {}) };
+  for (const key of new Set([...Object.keys(base ?? {}), ...Object.keys(mine)])) {
+    if (!same(mine[key], base?.[key])) out[key] = mine[key];
+  }
+  return out;
+}
+
+module.exports = { mergeProfile, MAX_ALIASES, entriesAt, profileAt, aliasNames, GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };

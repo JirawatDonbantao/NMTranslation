@@ -119,7 +119,7 @@ function Characters({ seriesId, route }) {
     }
   }
   const setAliases = (c, aliases, message) =>
-    run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: { profile: { ...c.profile, aliases } } }), message)
+    run(() => apiRequest(`/glossary/${c.id}`, { method: 'PUT', body: { profile: { ...c.profile, aliases }, profileBase: c.profile ?? {} } }), message)
 
   const merge = (main, other, type) =>
     run(() => apiRequest(`/glossary/${main.id}/merge`, { method: 'POST', body: { otherId: other.id, type } }), `รวม ${other.target} เข้ากับ ${main.target} แล้ว`)

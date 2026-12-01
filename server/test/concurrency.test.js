@@ -94,6 +94,24 @@ test('แก้ข้อมูลตัวละครสองช่องพ�
   assert.deepEqual([hero.profile.notSame, hero.profile.firstChapter], [['Auro'], 1]);
 });
 
+test('เปิดฟอร์มตัวละครค้างไว้ (ข้อมูลเก่า) แล้วกดบันทึก → แก้เฉพาะช่องที่เปลี่ยน ไม่ทับข้อเสนอ AI ที่มาทีหลัง ไม่ชุบข้อเสนอที่ทิ้งไปแล้ว', async () => {
+  const { seriesId } = await translatedChapter(2);
+  const hero = (await call('POST', `/series/${seriesId}/glossary`, { source: 'Hero', target: 'ฮีโร่', kind: 'character' })).data;
+  const opened = { self: 'ข้า', role: 'ทหาร', suggested: { gender: 'male' } };
+  await call('PUT', `/glossary/${hero.id}`, { profile: opened });
+  const base = (await call('GET', `/series/${seriesId}/glossary`)).data.find((e) => e.id === hero.id).profile;
+  // ระหว่างที่ฟอร์มเปิดค้าง: ผู้ใช้ทิ้งข้อเสนอในอีกหน้า แล้ว AI เสนอใหม่ + มีคนแก้บทบาท
+  await call('DELETE', `/glossary/${hero.id}/profile-suggestion`);
+  db.prepare('UPDATE glossary_entries SET profile = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(db.prepare('SELECT profile FROM glossary_entries WHERE id = ?').get(hero.id).profile), role: 'แม่ทัพ' }), hero.id);
+  const saved = await call('PUT', `/glossary/${hero.id}`, { profile: { ...base, self: 'ฉัน' }, profileBase: base });
+  assert.equal(saved.status, 200);
+  assert.deepEqual([saved.data.profile.self, saved.data.profile.role, saved.data.profile.suggested, saved.data.profile.noSuggest], ['ฉัน', 'แม่ทัพ', undefined, true]);
+  // ไม่ส่ง profileBase = แทนทั้งก้อนแบบเดิม (API เดิมยังใช้ได้)
+  const replaced = await call('PUT', `/glossary/${hero.id}`, { profile: { self: 'ผม' } });
+  assert.deepEqual([replaced.data.profile.self, replaced.data.profile.role], ['ผม', '']);
+  assert.equal((await call('PUT', `/glossary/${hero.id}`, { profile: { self: 'x' }, profileBase: 'bad' })).status, 400);
+});
+
 test('กดแปลกับกดเข้าคิวตอนเดียวกันพร้อมกัน → แปลครั้งเดียว ไม่ค้างในคิว', async () => {
   const original = gemini.translateText;
   let calls = 0;

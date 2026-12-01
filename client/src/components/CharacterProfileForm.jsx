@@ -79,6 +79,7 @@ function CharacterProfileForm({ entry, entries = [], draft, onDraft, onSave, onC
                 notSame: p.notSame,
                 noSuggest: p.noSuggest, // ผู้ใช้เคยทิ้งข้อเสนอแล้ว ไม่ต้องเสนออีก
               },
+              profileBase: entry.profile ?? {}, // server แก้เฉพาะช่องที่เปลี่ยน (เปิดฟอร์มค้างไว้แล้ว AI เพิ่มข้อมูล ไม่ถูกทับ)
             }
       )
     } finally {
