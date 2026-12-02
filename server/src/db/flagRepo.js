@@ -52,4 +52,14 @@ async function resolveParagraph(chapterId, paragraphIndex) {
   ).changes;
 }
 
-module.exports = { REASONS, REASON_LABELS, listForChapter, listOpenForSeries, addFlag, resolveFlag, resolveParagraph };
+// แทรก/ลบบรรทัดคำแปล (ซ่อมย่อหน้าที่ AI ตกหล่น/เติมเอง) → เลขย่อหน้าของเรื่องที่แจ้งไว้เลื่อนตาม · delta = +1 แทรก, -1 ลบ
+async function shiftParagraphs(chapterId, from, delta) {
+  if (delta < 0) await resolveParagraph(chapterId, from); // บรรทัดที่ถูกลบ = เรื่องที่แจ้งไว้ตรงนั้นจบไปด้วย
+  await db.run('UPDATE chapter_flags SET paragraph_index = paragraph_index + ? WHERE chapter_id = ? AND paragraph_index >= ?', [
+    delta,
+    chapterId,
+    delta < 0 ? from + 1 : from,
+  ]);
+}
+
+module.exports = { REASONS, REASON_LABELS, listForChapter, listOpenForSeries, addFlag, resolveFlag, resolveParagraph, shiftParagraphs };

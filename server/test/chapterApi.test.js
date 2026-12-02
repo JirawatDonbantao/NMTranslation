@@ -122,7 +122,8 @@ test('แปลตอน: สถานะ draft → done, เก็บคำแ�
   assert.equal(chapter.data.status, 'done');
   assert.equal(chapter.data.text, chapter.data.aiTranslation);
   assert.equal(chapter.data.paragraphs.aligned, true);
-  assert.deepEqual(chapter.data.paragraphs.pairs[1], { source: 'Sunny woke up.', translation: 'ซันนี่ตื่นขึ้น' });
+  assert.deepEqual(chapter.data.paragraphs.pairs[1], { source: 'Sunny woke up.', translation: 'ซันนี่ตื่นขึ้น', kind: 'ok', sourceIndexes: [1] });
+  assert.deepEqual([chapter.data.paragraphs.gaps, chapter.data.paragraphs.problems, chapter.data.paragraphs.summary], [[], [], null]);
   assert.equal(chapter.data.prevId, null);
   assert.equal(chapter.data.nextId, saved.added[1].id);
 

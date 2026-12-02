@@ -3,6 +3,7 @@ const db = require('./client');
 const { translatedTitleOf, normalizeTranslatedHeading } = require('../utils/chapters');
 const { parseHeading, formatSourceTitle, formatThaiTitle } = require('../utils/chapterTitle');
 const { splitParagraphs } = require('../utils/paragraphs');
+const { alignChapter, describeProblems } = require('../utils/paragraphAlign');
 
 // คอลัมน์สำหรับรายการตอน (ไม่ดึงข้อความยาว)
 const LIST_COLUMNS = `id, series_id AS seriesId, position, number, title, title_th AS titleTh, title_custom AS titleCustom, status, error, model,
@@ -343,13 +344,18 @@ async function setStatus(id, status, error = null) {
 
 // แปลเสร็จ: เก็บคำแปลของ AI (ไม่แตะฉบับที่ผู้ใช้แก้) + ชื่อตอนภาษาไทยจากบรรทัดแรก
 // คำเตือนเมื่อ AI ตกย่อหน้า (แปลสำเร็จแต่ไม่ครบ) เก็บในช่อง error ของตอนที่ status = 'done' · ครบ = null
+// 2 ธ.ค. 2026: บอกตำแหน่งด้วย (ตัวจับคู่ utils/paragraphAlign) + จับ "จำนวนเท่ากันแต่คู่เลื่อน" ที่นับอย่างเดียวมองไม่เห็น
+// ตำแหน่งเป็นการเดา จึงใช้คำว่า "น่าจะ" · ซ่อมเฉพาะจุดได้ในโต๊ะนักแปล ไม่ต้องแปลใหม่ทั้งบท
 function paragraphWarning(source, translation) {
-  const sourceCount = splitParagraphs(source).length;
-  const translationCount = splitParagraphs(translation).length;
-  if (translationCount === sourceCount) return null;
-  if (translationCount > sourceCount) return `ย่อหน้าเกิน ${translationCount - sourceCount} ย่อหน้า (ต้นฉบับ ${sourceCount} → คำแปล ${translationCount}) เทียบต้นฉบับรายย่อหน้าไม่ได้ ควรกดแปลใหม่`;
-  return `ย่อหน้าหาย ${sourceCount - translationCount} ย่อหน้า (ต้นฉบับ ${sourceCount} → คำแปล ${translationCount}) ควรกดแปลใหม่`;
+  const { problems, sourceCount, translationCount } = alignChapter(source, translation);
+  if (translationCount === sourceCount && !problems.length) return null;
+  const where = describeProblems(problems);
+  const hint = where ? ` · น่าจะเป็น: ${where} (ซ่อมเฉพาะจุดได้ในโต๊ะนักแปล)` : ' ควรกดแปลใหม่';
+  if (translationCount > sourceCount) return `ย่อหน้าเกิน ${translationCount - sourceCount} ย่อหน้า (ต้นฉบับ ${sourceCount} → คำแปล ${translationCount})${hint}`;
+  if (translationCount < sourceCount) return `ย่อหน้าหาย ${sourceCount - translationCount} ย่อหน้า (ต้นฉบับ ${sourceCount} → คำแปล ${translationCount})${hint}`;
+  return `ย่อหน้าเลื่อน (จำนวนเท่ากันแต่คู่ไม่ตรง)${hint}`;
 }
+const WARNING_PREFIX = /^ย่อหน้า(?:หาย|เกิน|เลื่อน)/;
 
 // บรรทัดหัวตอนของคำแปลถูกจัดเป็น "บทที่ N: ชื่อ" ก่อนเก็บ · ชื่อไทยที่ผู้ใช้ตั้งเอง (title_custom) ไม่ถูกทับ
 function saveTranslation(id, raw, model) {
@@ -389,6 +395,8 @@ async function saveTranslationTx(id, raw, model) {
     return;
   }
   const warning = mergeFailed ? mergeWarning(source, row.edited, translation) : paragraphWarning(source, translation);
+  // จดทุกครั้งที่ย่อหน้าไม่ตรง (ดูย้อนหลังได้ใน log ของ server ว่าผิดแบบไหน บทไหน โมเดลไหน)
+  if (warning && !mergeFailed) console.log(`📐 ย่อหน้าไม่ตรง ตอน ${id} (บท ${row.number ?? '-'}, ${model ?? 'ไม่ทราบโมเดล'}): ${warning}`);
   await db.run(
     `UPDATE chapters SET status = 'done', error = ?, ai_translation = ?, model = ?, translated_at = ?,
        title_th = ?, queued_at = NULL, partial_translation = NULL, partial_count = NULL, partial_skipped = '[]',
@@ -415,7 +423,7 @@ async function saveEditedTx(id, text) {
   const shown = edited ?? row.ai ?? '';
   // คำเตือน "ย่อหน้าหาย" คิดจากฉบับที่ใช้แสดง (แก้ครบแล้ว = หายเตือน, ทิ้งฉบับแก้ = เตือนตามฉบับ AI) · ข้อความ error แบบอื่นไม่แตะ
   const isWarning =
-    row.error === null || /^ย่อหน้า(?:หาย|เกิน)/.test(row.error) || (edited === null && row.error.startsWith(MERGE_FAILED));
+    row.error === null || WARNING_PREFIX.test(row.error) || (edited === null && row.error.startsWith(MERGE_FAILED));
   const error = row.status === 'done' && isWarning && shown ? paragraphWarning(row.source, shown) : row.error;
   await db.run('UPDATE chapters SET edited_translation = ?, title_th = ?, error = ? WHERE id = ?', [
     edited,

@@ -13,6 +13,7 @@ const { collectTerms } = require('./termCollector');
 const { wantedProfiles } = require('./characterProfile');
 const { activeRules } = require('./styleRules');
 const { splitParagraphs } = require('../utils/paragraphs');
+const { alignChapter } = require('../utils/paragraphAlign');
 const { buildResult, wantsStyleSuggestion, saveStyleSuggestion } = require('./translationService');
 
 const PART_MARKER = (n) => `<<<NMT_PART ${n}>>>`;
@@ -108,7 +109,9 @@ async function translateBatch(chapters, series, signal) {
     const matched = glossaryEntries.filter((entry) => matchEntries(chapter.sourceText, [entry]).length);
     const result = buildResult(chapter.sourceText, part, false, matched, [], usedModel, allEntries, activeRules(series.styleRules));
     result.summary = summaries.get(i + 1) ?? '';
-    if (result.paragraphs.missing > 0) return { id: chapter.id, ok: false, reason: 'paragraphs', result };
+    // ย่อหน้าไม่ตรง (หาย / เกิน / จำนวนเท่าแต่คู่เลื่อน) → ไม่รับ ให้คิวแปลตอนนั้นใหม่แบบเดี่ยว (เดิมรับไว้ถ้าเกิน เจอจริงบท 155)
+    const shifted = !result.paragraphs.missing && !result.paragraphs.extra && alignChapter(chapter.sourceText, result.translation).problems.length > 0;
+    if (result.paragraphs.missing > 0 || result.paragraphs.extra > 0 || shifted) return { id: chapter.id, ok: false, reason: 'paragraphs', result };
     return { id: chapter.id, ok: true, result };
   });
 

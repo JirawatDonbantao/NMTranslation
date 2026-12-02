@@ -4,7 +4,8 @@ const chapterRepo = require('../db/chapterRepo');
 const seriesRepo = require('../db/glossaryRepo');
 const { translateChapter, toErrorResponse } = require('../services/translationService');
 const { isThaiText, splitItems } = require('../utils/chapters');
-const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
+const { splitParagraphs } = require('../utils/paragraphs');
+const { alignForView } = require('../utils/paragraphAlign');
 const { toBookChapter } = require('../utils/book');
 const { countUnknown, writeBookPdf } = require('../services/bookPdf');
 const flagRepo = require('../db/flagRepo');
@@ -155,7 +156,7 @@ async function chapterView(chapter) {
   return {
     ...chapter,
     text,
-    paragraphs: text ? alignParagraphs(chapter.sourceText, text) : null,
+    paragraphs: text ? alignForView(chapter.sourceText, text) : null, // จับคู่ทุกบรรทัด + ช่องที่ AI ตกหล่น (2 ธ.ค. 2026)
     editedParagraphs: editedParagraphIndexes(chapter.aiTranslation, chapter.editedTranslation),
     leftovers: checked ? findLeftovers(checked) : [],
     avoidHits: checked ? findAvoidHits(checked, entries) : [],
@@ -277,6 +278,49 @@ async function editParagraph(req, res) {
   lines[paragraphs[index].index] = next;
   const saved = await chapterRepo.saveEdited(id, lines.join('\n'));
   if (!req.body?.revert) await flagRepo.resolveParagraph(id, index); // แก้ย่อหน้าแล้ว = จัดการเรื่องที่แจ้งไว้แล้ว
+  return res.json(await chapterView(saved));
+}
+
+// ---------- ซ่อมย่อหน้าที่ไม่ตรงต้นฉบับ เฉพาะจุด (2 ธ.ค. 2026) ----------
+// แทรกคำแปลของย่อหน้าที่ AI ตกหล่น: body { before (ใส่ก่อนบรรทัดคำแปลที่ before · = จำนวนบรรทัด คือต่อท้าย), text }
+// ลบบรรทัดที่ AI เติมเอง: DELETE /chapters/:id/paragraphs/:index · ทั้งสองแบบเก็บเป็นฉบับแก้ ฉบับ AI เดิมไม่แตะ
+router.post('/chapters/:id/paragraphs/insert', txRoute((req, res) => insertParagraph(req, res)));
+async function insertParagraph(req, res) {
+  const id = toId(req.params.id);
+  const chapter = id ? await chapterRepo.getChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const current = chapter.editedTranslation ?? chapter.aiTranslation;
+  if (!current) return res.status(409).json({ error: 'ตอนนี้ยังไม่มีคำแปล' });
+  const paragraphs = splitParagraphs(current);
+  const before = Number(req.body?.before);
+  if (!Number.isInteger(before) || before < 0 || before > paragraphs.length) return res.status(400).json({ error: 'ตำแหน่งที่จะใส่ไม่ถูกต้อง' });
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  if (!text) return res.status(400).json({ error: 'ย่อหน้าห้ามว่าง' });
+  if (/[\r\n]/.test(text)) return res.status(400).json({ error: 'หนึ่งย่อหน้าต้องเป็นบรรทัดเดียว' });
+  const lines = current.split(/\r?\n/);
+  // ใส่เป็นย่อหน้าใหม่ คั่นด้วยบรรทัดว่างแบบเดียวกับย่อหน้าอื่น
+  if (before < paragraphs.length) lines.splice(paragraphs[before].index, 0, text, '');
+  else lines.push('', text);
+  await flagRepo.shiftParagraphs(id, before, +1);
+  const saved = await chapterRepo.saveEdited(id, lines.join('\n').replace(/\n{3,}/g, '\n\n').trim());
+  return res.json(await chapterView(saved));
+}
+
+router.delete('/chapters/:id/paragraphs/:index', txRoute((req, res) => removeParagraph(req, res)));
+async function removeParagraph(req, res) {
+  const id = toId(req.params.id);
+  const chapter = id ? await chapterRepo.getChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const current = chapter.editedTranslation ?? chapter.aiTranslation;
+  if (!current) return res.status(409).json({ error: 'ตอนนี้ยังไม่มีคำแปล' });
+  const paragraphs = splitParagraphs(current);
+  const index = Number(req.params.index);
+  if (!Number.isInteger(index) || index < 0 || index >= paragraphs.length) return res.status(400).json({ error: 'ไม่พบย่อหน้านี้' });
+  if (paragraphs.length === 1) return res.status(409).json({ error: 'ลบย่อหน้าสุดท้ายของตอนไม่ได้' });
+  const lines = current.split(/\r?\n/);
+  lines.splice(paragraphs[index].index, 1);
+  await flagRepo.shiftParagraphs(id, index, -1);
+  const saved = await chapterRepo.saveEdited(id, lines.join('\n').replace(/\n{3,}/g, '\n\n').trim());
   return res.json(await chapterView(saved));
 }
 

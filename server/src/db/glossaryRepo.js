@@ -46,7 +46,7 @@ const SERIES_SELECT = `
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.deleted_at IS NULL AND (c.ai_translation IS NOT NULL OR c.manual = 1) AND c.read_at IS NULL) AS unreadCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.deleted_at IS NULL AND c.status = 'failed') AS failedCount,
     (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.deleted_at IS NULL AND c.queued_at IS NOT NULL) AS queuedCount,
-    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.deleted_at IS NULL AND c.status = 'done' AND (c.error LIKE 'ย่อหน้าหาย%' OR c.error LIKE 'ย่อหน้าเกิน%')) AS warnCount,
+    (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id AND c.deleted_at IS NULL AND c.status = 'done' AND (c.error LIKE 'ย่อหน้าหาย%' OR c.error LIKE 'ย่อหน้าเกิน%' OR c.error LIKE 'ย่อหน้าเลื่อน%')) AS warnCount,
     (SELECT COUNT(*) FROM chapter_flags f JOIN chapters c ON c.id = f.chapter_id
       WHERE c.series_id = s.id AND c.deleted_at IS NULL AND f.resolved_at IS NULL) AS flagCount
   FROM series s LEFT JOIN chapters lc ON lc.id = s.last_read_chapter_id`;
