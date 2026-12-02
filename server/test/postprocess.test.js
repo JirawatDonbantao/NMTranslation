@@ -110,6 +110,9 @@ test('จับคำหลุดอักษรอื่น (รัสเซี
 test('ลบบรรทัด (จบ) ที่โมเดลเติมเอง แต่เก็บไว้ถ้าต้นฉบับจบด้วย end', async () => {
   assert.equal(postprocessTranslation('หนึ่ง\n\nสอง\n\n(จบ)\n', 'One.\n\nTwo.').text, 'หนึ่ง\n\nสอง');
   assert.equal(postprocessTranslation('หนึ่ง\n\n(จบ)', 'One.\n\n(The End)').text, 'หนึ่ง\n\n(จบ)');
+  // บท 155 (2 ธ.ค.): ประโยคสุดท้ายมีคำว่า end แต่ไม่ใช่บรรทัดจบ → "(จบ)" ที่โมเดลเติมต้องถูกลบ
+  assert.equal(postprocessTranslation('หนึ่ง\n\nจุดจบได้เริ่มต้นขึ้นแล้ว\n\n(จบ)', 'One.\n\nThe end had begun.').text, 'หนึ่ง\n\nจุดจบได้เริ่มต้นขึ้นแล้ว');
+  assert.equal(postprocessTranslation('หนึ่ง\n\nTHE END', 'One.\n\nTHE END').text, 'หนึ่ง\n\nTHE END');
   assert.equal(postprocessTranslation('จบแล้วจริงๆ', 'Done.').text, 'จบแล้วจริงๆ');
 });
 

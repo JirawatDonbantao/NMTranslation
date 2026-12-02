@@ -99,13 +99,15 @@ const LEFTOVER_PATTERNS = [
   { type: 'อักษรอื่น', regex: /[Ͱ-ϿЀ-ӿ֐-׿؀-ۿऀ-ॿ]+/g },
 ];
 
-// โมเดลบางตัวเติมบรรทัด "(จบ)" ท้ายตอนเอง ทำให้ย่อหน้าเกินต้นฉบับ → ลบทิ้ง ถ้าต้นฉบับไม่ได้จบด้วยคำว่า end/จบ
+// โมเดลบางตัวเติมบรรทัด "(จบ)" ท้ายตอนเอง ทำให้ย่อหน้าเกินต้นฉบับ → ลบทิ้ง
+// ตัดสินจากจำนวนย่อหน้า: ลบเฉพาะเมื่อคำแปลมีย่อหน้ามากกว่าต้นฉบับ (ต้นฉบับจบด้วย "The End" เอง = จำนวนเท่ากัน ไม่ลบ)
+// เดิมดูแค่ว่าประโยคสุดท้ายของต้นฉบับมีคำว่า end ไหม → บท 155 "The end had begun." เลยไม่ถูกลบ (2 ธ.ค. 2026)
 const END_MARKER = /^\s*[([]?\s*(?:จบ(?:ตอน|บท)?|the end|end)\s*[)\]]?\s*$/i;
+const nonEmptyLines = (value) => value.split('\n').filter((l) => l.trim()).length;
 function removeAddedEndMarker(text, sourceText = '') {
-  const sourceLast = sourceText.split('\n').filter((l) => l.trim()).pop() ?? '';
-  if (END_MARKER.test(sourceLast) || /\bend\b|จบ/i.test(sourceLast)) return text;
   const lines = text.replace(/\s+$/, '').split('\n');
-  if (lines.length > 1 && END_MARKER.test(lines[lines.length - 1])) lines.pop();
+  const extra = !sourceText || nonEmptyLines(text) > nonEmptyLines(sourceText);
+  if (lines.length > 1 && extra && END_MARKER.test(lines[lines.length - 1])) lines.pop();
   return lines.join('\n').replace(/\s+$/, '');
 }
 
