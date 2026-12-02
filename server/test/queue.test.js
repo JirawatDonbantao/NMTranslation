@@ -228,7 +228,9 @@ test('Gemini ล่มชั่วคราว → รอแล้วลอง�
       await call('POST', `/series/${series.id}/queue`, {});
       await queueWorker.whenIdle();
       assert.equal((await call('GET', `/series/${series.id}/queue`)).data.phase, 'waiting_retry');
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      // รอจนคิวลองใหม่จริง (เดิมรอตายตัว 60 ms → เครื่องช้า/PGlite คิวยังไม่ทันเริ่ม test ล้มเป็นบางครั้ง · 2 ธ.ค. 2026)
+      const until = Date.now() + 5000;
+      while (calls.length < 2 && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 10));
       await queueWorker.whenIdle();
       assert.equal(calls.length, 2);
       assert.deepEqual((await chapters(series.id)).map((c) => c.status), ['done']);
