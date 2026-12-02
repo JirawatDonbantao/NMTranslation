@@ -1,5 +1,7 @@
 // ที่อยู่ server กับฟังก์ชันเรียก API กลาง (คืน data หรือโยน Error ที่มีข้อความไทยจาก server)
 // ค่าเริ่มต้น /api = ผ่าน proxy ของ Vite (เปิดจากมือถือได้) · ตอน deploy ตั้ง VITE_API_BASE เป็นที่อยู่ server จริง
+import { accessToken } from './lib/auth'
+
 export const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
 async function readError(response) {
@@ -7,16 +9,48 @@ async function readError(response) {
   const error = new Error(data?.error || `เกิดข้อผิดพลาด (${response.status})`)
   error.status = response.status
   error.details = data?.details
+  error.code = data?.code
   return error
 }
 
-async function send(path, init) {
+// server บนเว็บ (Render แผนฟรี) หลับเมื่อว่าง ~15 นาที คำขอแรกหลังตื่นรอ 30–60 วิ
+// คำขอไหนรอเกิน 4 วิ → ถาม /health · health ก็ช้า = server กำลังตื่น → แจ้งในหน้าเว็บ (event nmt:waking)
+let waking = false
+const setWaking = (value) => {
+  if (waking === value) return
+  waking = value
+  window.dispatchEvent(new CustomEvent('nmt:waking', { detail: value }))
+}
+export const isWaking = () => waking
+function watchSlow() {
+  const timer = setTimeout(() => {
+    const shown = setTimeout(() => setWaking(true), 2000)
+    fetch(`${API_BASE}/health`)
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(shown)
+        setWaking(false)
+      })
+  }, 4000)
+  return () => clearTimeout(timer)
+}
+
+async function send(path, init = {}) {
+  const token = await accessToken()
+  const headers = token ? { ...init.headers, Authorization: `Bearer ${token}` } : init.headers
+  const done = watchSlow()
+  let response
   try {
-    return await fetch(API_BASE + path, init)
+    response = await fetch(API_BASE + path, { ...init, headers })
   } catch (error) {
     if (error.name === 'AbortError') throw error
     throw new Error('เชื่อมต่อ server ไม่ได้ (เปิด server อยู่ไหม?)', { cause: error })
+  } finally {
+    done()
   }
+  // หมดอายุ/ถูกระงับ/ยังไม่เป็นสมาชิก → ให้หน้าเว็บตรวจบัญชีใหม่
+  if ((response.status === 401 || response.status === 403) && path !== '/me') window.dispatchEvent(new CustomEvent('nmt:account'))
+  return response
 }
 
 // รับผลแบบทยอย: server ส่ง NDJSON (บรรทัดละหนึ่ง JSON) มาเรื่อยๆ

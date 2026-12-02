@@ -14,11 +14,17 @@ import StylePage from './pages/StylePage'
 import TranslatePage from './pages/TranslatePage'
 import Desk from './pages/Desk'
 import Characters from './pages/Characters'
+import Admin from './pages/Admin'
+import WakeBanner from './components/WakeBanner'
+import { AccountError, AccountLoading, NeedsInvite, SetPassword, SignIn, Suspended } from './pages/Account'
+import { AccountContext, useAccount } from './lib/useAccount'
+import { inviteCodeOf, setPendingInvite } from './lib/auth'
+import { navigate } from './lib/router'
 
 // หน้าที่มีเฉพาะในโหมดนักแปล
 const TRANSLATOR_ONLY = new Set(['newSeries', 'addChapters', 'glossary', 'characters', 'translate', 'desk'])
 
-function App() {
+function App({ account }) {
   const route = useRoute()
   const [mode, setMode] = useMode()
   const [appTheme] = useAppTheme()
@@ -38,6 +44,24 @@ function App() {
   useEffect(() => {
     if (!inReader) window.scrollTo(0, 0)
   }, [inReader, route.name, route.id])
+
+  // ลิงก์บัตรเชิญ (#/join?invite=…): จำบัตรไว้ แล้วกลับหน้าแรก (ใช้บัตรหลัง login)
+  const joining = route.name === 'join'
+  if (joining) setPendingInvite(inviteCodeOf(`?invite=${route.query.get('invite') ?? ''}`) || null)
+  useEffect(() => {
+    if (joining) {
+      navigate('/', { replace: true })
+      account.recheck?.()
+    }
+  }, [joining, account])
+
+  // ยังเข้าใช้ไม่ได้ → หน้าก่อนเข้าใช้ (เว็บที่มีระบบล็อกอินเท่านั้น)
+  if (account.status === 'loading' || joining) return <AccountLoading />
+  if (account.status === 'signedOut') return <SignIn message={account.message} />
+  if (account.status === 'recovery') return <SetPassword onDone={account.finishRecovery} />
+  if (account.status === 'needsInvite') return <NeedsInvite email={account.email} onJoined={account.recheck} />
+  if (account.status === 'suspended') return <Suspended email={account.email} />
+  if (account.status === 'error') return <AccountError message={account.message} onRetry={account.recheck} />
 
   if (route.name === 'reader') return <Reader key={route.id} chapterId={route.id} mode={mode} />
   if (route.name === 'readerByNumber') {
@@ -62,6 +86,7 @@ function App() {
   else if (route.name === 'glossary') page = <GlossaryPage key={`${route.id}/${route.query.get('status')}/${route.query.get('q')}`} seriesId={route.id} route={route} />
   else if (route.name === 'characters') page = <Characters key={`${route.id}/${route.query.get('q')}`} seriesId={route.id} route={route} />
   else if (route.name === 'translate') page = <TranslatePage />
+  else if (route.name === 'admin' && account.user?.role === 'admin') page = <Admin />
   else if (route.name === 'desk') {
     // โต๊ะนักแปลใช้เต็มความกว้างจอ (3 คอลัมน์) ไม่จำกัด max-w เหมือนหน้าอื่น
     return (
@@ -88,4 +113,15 @@ function App() {
   )
 }
 
-export default App
+// ตรวจบัญชีครั้งเดียวที่ราก ส่งให้ทุกหน้าผ่าน context · แถบ "กำลังปลุก server" อยู่ทุกหน้า
+function Root() {
+  const account = useAccount()
+  return (
+    <AccountContext.Provider value={account}>
+      <App account={account} />
+      <WakeBanner />
+    </AccountContext.Provider>
+  )
+}
+
+export default Root

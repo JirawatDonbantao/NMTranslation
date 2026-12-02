@@ -1,0 +1,177 @@
+// หน้าผู้ดูแล (เฟส 4.4d): บัตรเชิญ · รายชื่อสมาชิก · ระงับ/เปิดใช้ · จำนวนการใช้
+// เห็นแค่จำนวน ไม่เห็นเนื้อหาเรื่องและคีย์ของใคร · ยกเลิกบัตร/ระงับ ต้องกดยืนยันอีกขั้น
+import { useCallback, useEffect, useState } from 'react'
+import { ArrowLeft, Ban, Check, Copy, Plus, RotateCcw, Ticket, XCircle } from 'lucide-react'
+import { apiRequest } from '../api'
+import { Button, LoadError, Notice, Spinner } from '../components/ui'
+import { inputClass } from '../lib/styles'
+import { useConfirm } from '../lib/useConfirm'
+import { siteUrl } from '../lib/auth'
+
+const dateOf = (ms) => (ms ? new Date(ms).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }) : '–')
+const STATE = { open: 'ยังไม่ใช้', used: 'ใช้แล้ว', revoked: 'ยกเลิก', expired: 'หมดอายุ' }
+const inviteLink = (code) => `${siteUrl()}#/join?invite=${code}`
+
+function Admin() {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [label, setLabel] = useState('')
+  const [fresh, setFresh] = useState(null) // บัตรที่เพิ่งสร้าง (เห็นรหัสครั้งเดียว)
+  const [copied, setCopied] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [dialog, confirm] = useConfirm()
+
+  const load = useCallback(async () => {
+    try {
+      const [summary, invites, users] = await Promise.all([apiRequest('/admin/summary'), apiRequest('/admin/invites'), apiRequest('/admin/users')])
+      setData({ summary, invites, users })
+    } catch (err) {
+      setError(err.message)
+    }
+  }, [])
+  useEffect(() => {
+    load() // eslint-disable-line react-hooks/set-state-in-effect -- โหลดข้อมูลตอนเปิดหน้า
+  }, [load])
+
+  const act = async (work) => {
+    setNotice('')
+    try {
+      await work()
+    } catch (err) {
+      setNotice(err.message)
+    }
+    await load()
+  }
+  const create = () =>
+    act(async () => {
+      const invite = await apiRequest('/admin/invites', { method: 'POST', body: { label } })
+      setFresh({ ...invite, label })
+      setCopied(false)
+      setLabel('')
+    })
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteLink(fresh.code))
+      setCopied(true)
+    } catch {
+      setNotice('คัดลอกไม่ได้ เลือกลิงก์แล้วคัดลอกเอง')
+    }
+  }
+  const revoke = async (invite) => {
+    const ok = await confirm({ title: 'ยกเลิกบัตรเชิญนี้?', lines: [invite.label && `บัตร: ${invite.label}`, 'ลิงก์นี้จะใช้ไม่ได้อีก และคืนที่ว่าง 1 ที่'], confirmLabel: 'ยกเลิกบัตร', tone: 'danger' })
+    if (ok) act(() => apiRequest(`/admin/invites/${invite.id}`, { method: 'DELETE' }))
+  }
+  const setStatus = async (user, status) => {
+    const suspend = status === 'suspended'
+    const ok = await confirm({
+      title: suspend ? `ระงับ ${user.email}?` : `เปิดใช้ ${user.email} อีกครั้ง?`,
+      lines: suspend ? ['เข้าใช้ไม่ได้จนกว่าจะเปิดคืน ข้อมูลยังอยู่ครบ', 'คืนที่ว่าง 1 ที่'] : ['ใช้ที่ว่าง 1 ที่'],
+      confirmLabel: suspend ? 'ระงับ' : 'เปิดใช้',
+      tone: suspend ? 'danger' : 'brand',
+    })
+    if (ok) act(() => apiRequest(`/admin/users/${encodeURIComponent(user.id)}/status`, { method: 'POST', body: { status } }))
+  }
+
+  if (error) return <LoadError message={error} />
+  if (!data) return <Spinner />
+  const { summary, invites, users } = data
+  const full = summary.used >= summary.max
+
+  return (
+    <div className="space-y-8">
+      <title>ผู้ดูแล · NMT</title>
+      {dialog}
+      <div>
+        <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+          <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
+        </a>
+        <h1 className="font-reading text-2xl font-semibold">ผู้ดูแล</h1>
+        <p className="text-text-muted">
+          ที่นั่งสมาชิก {summary.used}/{summary.max} (ใช้งาน {summary.members} · บัตรที่ยังไม่ใช้ {summary.openInvites}) · ไม่นับผู้ดูแล
+        </p>
+      </div>
+      {notice && <Notice type="error" onClose={() => setNotice('')}>{notice}</Notice>}
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">บัตรเชิญ</h2>
+        <p className="text-sm text-text-muted">บัตร 1 ใบ ใช้ได้ 1 คน ภายใน 7 วัน · ส่งลิงก์ให้คนที่ไว้ใจเท่านั้น</p>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="min-w-0 flex-1 basis-48">
+            <span className="mb-1 block text-sm font-medium">ชื่อเรียก (ไม่บังคับ)</span>
+            <input className={inputClass} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="เช่น บัญชีรองของฉัน" />
+          </label>
+          <Button variant="brand" icon={Plus} onClick={create} disabled={full}>
+            สร้างบัตรเชิญ
+          </Button>
+        </div>
+        {full && <Notice type="warn">ที่นั่งเต็มแล้ว ยกเลิกบัตรที่ยังไม่ใช้ หรือระงับบัญชีก่อน</Notice>}
+        {fresh && (
+          <Notice type="ok" onClose={() => setFresh(null)}>
+            <p className="font-medium">สร้างบัตรแล้ว{fresh.label ? ` (${fresh.label})` : ''} · ลิงก์นี้เห็นครั้งเดียว คัดลอกเก็บไว้ก่อนปิด</p>
+            <p className="my-2 rounded border border-border bg-surface p-2 font-mono text-xs break-all select-all">{inviteLink(fresh.code)}</p>
+            <Button size="sm" icon={copied ? Check : Copy} onClick={copy}>
+              {copied ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์'}
+            </Button>
+            <span className="ml-2 text-sm text-text-muted">หมดอายุ {dateOf(fresh.expiresAt)}</span>
+          </Notice>
+        )}
+        {invites.length > 0 && (
+          <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+            {invites.map((invite) => (
+              <li key={invite.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                <Ticket size={16} className="shrink-0 text-text-muted" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">{invite.label || `บัตร #${invite.id}`}</span>
+                <span className="text-sm text-text-muted">
+                  {STATE[invite.state]}
+                  {invite.state === 'used' && invite.usedEmail ? ` · ${invite.usedEmail}` : ''}
+                  {invite.state === 'open' ? ` · ถึง ${dateOf(invite.expiresAt)}` : ''}
+                </span>
+                {invite.state === 'open' && (
+                  <Button size="sm" variant="ghostDanger" icon={XCircle} onClick={() => revoke(invite)}>
+                    ยกเลิก
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">สมาชิก</h2>
+        {users.length === 0 ? (
+          <p className="text-text-muted">ยังไม่มีสมาชิก</p>
+        ) : (
+          <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+            {users.map((user) => (
+              <li key={user.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                <div className="min-w-0 flex-1 basis-48">
+                  <p className="truncate font-medium">
+                    {user.email || user.name || user.id}
+                    {user.role === 'admin' && <span className="ml-2 text-sm font-normal text-brand">ผู้ดูแล</span>}
+                    {user.status === 'suspended' && <span className="ml-2 text-sm font-normal text-danger">ระงับอยู่</span>}
+                  </p>
+                  <p className="text-sm text-text-muted">
+                    {user.seriesCount} เรื่อง · {user.chapterCount} ตอน · ใช้ AI {user.requests30d} ครั้งใน 30 วัน · สมัคร {dateOf(user.createdAt)}
+                  </p>
+                </div>
+                {user.role !== 'admin' &&
+                  (user.status === 'suspended' ? (
+                    <Button size="sm" icon={RotateCcw} onClick={() => setStatus(user, 'active')}>
+                      เปิดใช้
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="ghostDanger" icon={Ban} onClick={() => setStatus(user, 'suspended')}>
+                      ระงับ
+                    </Button>
+                  ))}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
+export default Admin

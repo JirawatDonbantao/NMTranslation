@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MoreVertical } from 'lucide-react'
 import { IconButton } from './ui'
 
-function Menu({ label, items, disabled }) {
+function Menu({ label, items, disabled, icon = MoreVertical }) {
   const [open, setOpen] = useState(false)
   const box = useRef(null)
   const list = useRef(null)
@@ -38,7 +38,7 @@ function Menu({ label, items, disabled }) {
 
   return (
     <div ref={box} className="relative shrink-0">
-      <IconButton label={label} icon={MoreVertical} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
+      <IconButton label={label} icon={icon} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
       {open && (
         <div
           ref={list}

@@ -2,6 +2,7 @@
 import { AlertTriangle, CheckCircle2, Circle, Clock, Loader2, RotateCcw, X } from 'lucide-react'
 import { ICON } from '../lib/styles'
 import { coverUrl } from '../lib/cover'
+import { useApiImage } from '../lib/useApiImage'
 
 const BUTTON_VARIANTS = {
   brand: 'bg-brand text-bg hover:opacity-90',
@@ -51,7 +52,7 @@ function initialsOf(name) {
   return Array.from((name ?? '').trim()).slice(0, 2).join('').toUpperCase() || '?'
 }
 export function Cover({ series, src, className = 'w-16 text-xl' }) {
-  const image = src === undefined ? coverUrl(series) : src
+  const image = useApiImage(src === undefined ? coverUrl(series) : src)
   if (image) {
     return <img src={image} alt="" className={`aspect-[3/4] shrink-0 rounded-lg border border-border object-cover ${className}`} />
   }
@@ -65,6 +66,13 @@ export function Cover({ series, src, className = 'w-16 text-xl' }) {
       {initialsOf(series?.name)}
     </div>
   )
+}
+
+// ภาพปกจางๆ เป็นพื้นหลังของกล่องหัวเรื่อง
+export function CoverWash({ series }) {
+  const image = useApiImage(coverUrl(series))
+  if (!image) return null
+  return <div className="nmt-wash" aria-hidden="true" style={{ backgroundImage: `url("${image}")` }} />
 }
 
 // สถานะตอน: สี + ไอคอน + ข้อความเสมอ (ไม่ใช้สีอย่างเดียว)

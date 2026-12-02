@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, BookMarked, BookOpen, ChevronRight, CirclePlus, Flag, Languages, Layers, Plus, SpellCheck } from 'lucide-react'
 import { apiRequest } from '../api'
-import { Button, Cover, EmptyState, LoadError, Progress, Spinner } from '../components/ui'
-import { coverUrl } from '../lib/cover'
+import { Button, Cover, CoverWash, EmptyState, LoadError, Progress, Spinner } from '../components/ui'
 import { libraryTasks } from '../lib/libraryTasks'
 import { navigate, readPath } from '../lib/router'
 import { useMode } from '../lib/prefs'
@@ -44,7 +43,7 @@ function Library({ mode }) {
       <title>ห้องสมุด · NMT</title>
       {continuing && (
         <section aria-label="อ่านต่อจากที่ค้าง" className="nmt-hero rounded-xl border border-border bg-surface p-4 sm:p-6">
-          {coverUrl(continuing) && <div className="nmt-wash" aria-hidden="true" style={{ backgroundImage: `url("${coverUrl(continuing)}")` }} />}
+          <CoverWash series={continuing} />
           <div className="flex flex-wrap items-center gap-4 sm:flex-nowrap sm:gap-7">
             <a href={`#/s/${continuing.id}`} aria-label={`หน้าเรื่อง ${continuing.name}`} className="shrink-0 rounded-lg">
               <Cover series={continuing} className="w-20 text-2xl shadow-lg sm:w-36 sm:text-4xl" />

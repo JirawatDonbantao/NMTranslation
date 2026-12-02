@@ -1,14 +1,19 @@
-import { BookOpen, Languages, Moon, Sun, Zap } from 'lucide-react'
+import { BookOpen, Languages, LogOut, Moon, Shield, Sun, UserCircle, Zap } from 'lucide-react'
 import QuotaBadge from '../QuotaBadge'
 import Logo from './Logo'
 import { IconButton } from './ui'
 import { useAppTheme, useMode } from '../lib/prefs'
+import Menu from './Menu'
+import { useCurrentAccount } from '../lib/useAccount'
+import { signOut } from '../lib/auth'
+import { navigate } from '../lib/router'
 
 // แถบบนติดขอบ: โลโก้ · สลับโหมดนักอ่าน/นักแปล · ธีม · (นักแปล) โควตา + หน้าแปลด่วน
 function TopBar() {
   const [mode, setMode] = useMode()
   const [theme, setTheme] = useAppTheme()
   const translator = mode === 'translator'
+  const account = useCurrentAccount()
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg">
@@ -61,6 +66,20 @@ function TopBar() {
           icon={theme === 'dark' ? Sun : Moon}
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
         />
+
+        {/* บัญชี (มีเฉพาะบนเว็บที่มีระบบล็อกอิน) */}
+        {account.auth && (
+          <Menu
+            label={`บัญชี ${account.user?.email ?? ''}`}
+            icon={UserCircle}
+            items={[
+              { label: account.user?.email || 'บัญชีของฉัน', icon: UserCircle, disabled: true, onSelect: () => {} },
+              account.user?.role === 'admin' && { label: 'ผู้ดูแล (บัตรเชิญ/สมาชิก)', icon: Shield, onSelect: () => navigate('/admin') },
+              'line',
+              { label: 'ออกจากระบบ', icon: LogOut, onSelect: signOut },
+            ]}
+          />
+        )}
       </div>
     </header>
   )

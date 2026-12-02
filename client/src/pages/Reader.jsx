@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Flag, Languages, List, Pencil, PanelsTopLeft } from 'lucide-react'
 import { API_BASE, apiRequest } from '../api'
+import { currentToken } from '../lib/auth'
 import DownloadSheet from '../components/DownloadSheet'
 import { IssueBadges, IssueList, MarkedText } from '../components/Issues'
 import ReaderChapters from '../components/ReaderChapters'
@@ -24,7 +25,8 @@ const SYSTEM_LINE = /^\s*[[【].*[\]】]\s*$/
 function saveProgress(seriesId, chapterId, percent) {
   fetch(`${API_BASE}/series/${seriesId}/progress`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    // keepalive รอ async ไม่ได้ → ใช้บัตรผ่านล่าสุดที่จำไว้
+    headers: { 'Content-Type': 'application/json', ...(currentToken() ? { Authorization: `Bearer ${currentToken()}` } : {}) },
     body: JSON.stringify({ chapterId, percent }),
     keepalive: true,
   }).catch(() => {})

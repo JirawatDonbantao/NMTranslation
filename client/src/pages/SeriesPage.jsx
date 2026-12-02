@@ -5,7 +5,7 @@ import DownloadSheet from '../components/DownloadSheet'
 import { useConfirm } from '../lib/useConfirm'
 import QueuePanel from '../components/QueuePanel'
 import SeriesForm from '../components/SeriesForm'
-import { Button, Cover, LoadError, Notice, Progress, Spinner } from '../components/ui'
+import { Button, Cover, CoverWash, LoadError, Notice, Progress, Spinner } from '../components/ui'
 import { navigate, readPath } from '../lib/router'
 import { timeTH } from '../lib/quota'
 import { useQueue } from '../lib/useQueue'
@@ -17,7 +17,7 @@ import TrashPanel from '../components/TrashPanel'
 import SeriesNav from '../components/SeriesNav'
 import { useToast } from '../lib/useToast'
 import { useSeriesDraft } from '../lib/useSeriesDraft'
-import { coverUrl, saveCoverChange } from '../lib/cover'
+import { saveCoverChange } from '../lib/cover'
 import ModelSelect from '../components/ModelSelect'
 import { mergeQuestion } from '../lib/merge'
 
@@ -345,7 +345,7 @@ function SeriesPage({ seriesId, mode, route }) {
 
       <title>{`${series.name} · NMT`}</title>
       <section className="nmt-hero rounded-xl border border-border bg-surface p-4 sm:p-6">
-        {coverUrl(series) && <div className="nmt-wash" aria-hidden="true" style={{ backgroundImage: `url("${coverUrl(series)}")` }} />}
+        <CoverWash series={series} />
         <div className="flex items-start gap-4 sm:gap-7">
           <Cover series={series} className={`w-20 text-2xl shadow-lg ${inSettings ? '' : 'sm:w-36 sm:text-4xl'}`} />
           <div className="min-w-0 flex-1">
