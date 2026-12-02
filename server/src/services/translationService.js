@@ -14,6 +14,7 @@ const { findStyleHits } = require('../utils/styleCheck');
 const { splitParagraphs } = require('../utils/paragraphs');
 const { parseHeading, formatThaiTitle } = require('../utils/chapterTitle');
 const { looksLikeTitle } = require('../utils/chapters');
+const { features, pairCost } = require('../utils/paragraphAlign');
 
 // ตรวจคำขอ คืน { error } (400) หรือ { input }
 async function validateTranslateRequest(body) {
@@ -155,23 +156,37 @@ function joinParts(done, next, paragraphs, k) {
 // ถ้าคำแปลจบแล้ว (เจอเส้นแบ่งส่วนท้าย) แต่มาถูกบล็อกตอนเขียนสรุป/ศัพท์ → เก็บได้ทุกย่อหน้า
 // AI ตกบรรทัดชื่อบท (ต้นฉบับขึ้นต้นด้วย "Chapter N ..." แต่คำแปลขึ้นต้นด้วยเนื้อเรื่องเลย) → ใส่ "บทที่ N" กลับไป
 // ไม่งั้นนับย่อหน้าเลื่อนไปหนึ่ง: แปลต่อแล้วย่อหน้าซ้ำ + ชื่อบทหาย (เจอจริง 18 พ.ย. Shadow Slave บท 10)
-// sourceFirst = ย่อหน้าแรกของต้นฉบับส่วนนี้ (ส่งเฉพาะส่วนที่เริ่มต้นบท)
-function restoreMissingHeading(translation, sourceFirst) {
+// opening = [ย่อหน้าแรก, ย่อหน้าที่สอง] ของต้นฉบับ (ส่งเฉพาะส่วนที่เริ่มต้นบท ไม่งั้น null)
+// 2 ธ.ค. 2026 บท 156: เดิมดูแค่ว่าบรรทัดแรกของคำแปล "สั้นและไม่ลงท้ายด้วยจุด = เป็นชื่อบทอยู่แล้ว" แต่ประโยคไทยไม่มีจุดท้ายอยู่แล้ว
+//   AI ข้ามชื่อบท "Free Lunch" แต่ระบบไม่เติมให้ ทุกบรรทัดเลื่อนขึ้นหนึ่งช่อง และเอาประโยคแรกไปเป็นชื่อบท
+//   ตอนนี้เทียบเพิ่มว่าบรรทัดแรกของคำแปลเข้าคู่กับ "ชื่อบท" หรือ "ย่อหน้าแรกของเนื้อเรื่อง" มากกว่า (ความยาว/บทพูด/เครื่องหมาย แบบตัวจับคู่ย่อหน้า)
+const THAI_HEADING = /^\s*(?:บทที่|ตอนที่)\s*\d+/;
+const TITLE_RATIO = 0.9; // ความยาวไทย/อังกฤษโดยประมาณ (วัดจาก Shadow Slave 158 บท: เนื้อเรื่อง 0.88 ชื่อบท 0.95)
+function headingDropped(first, heading, sourceFirst, sourceNext) {
+  if (!sourceNext) return false;
+  const line = features(first);
+  const asTitle = pairCost(features(heading.name || sourceFirst), line, TITLE_RATIO);
+  const asBody = pairCost(features(sourceNext), line, TITLE_RATIO);
+  return asBody + 1.0 < asTitle;
+}
+function restoreMissingHeading(translation, opening) {
+  const [sourceFirst = '', sourceNext = ''] = Array.isArray(opening) ? opening : [opening ?? ''];
   const heading = sourceFirst ? parseHeading(sourceFirst) : null;
   if (!heading || !translation) return translation;
   const first = translation.split(/\r?\n/).find((line) => line.trim())?.trim() ?? '';
-  if (!first || parseHeading(first) || looksLikeTitle(first)) return translation;
+  if (!first || parseHeading(first) || THAI_HEADING.test(first)) return translation;
+  if (looksLikeTitle(first) && !headingDropped(first, heading, sourceFirst, sourceNext.trim())) return translation;
   console.log(`🩹 AI ตกชื่อบท ${heading.number} → ใส่ชื่อบทกลับให้ย่อหน้าตรงกับต้นฉบับ`);
   // ใส่ชื่อบทภาษาอังกฤษไว้ด้วย (18 พ.ย. บท 11 "Crossroads" หายเงียบ) → ตัวตรวจคำหลุดเตือน ผู้ใช้แก้ชื่อบทได้ทันที
   return `${formatThaiTitle(heading.number, heading.name)}\n\n${translation.replace(/^\s+/, '')}`;
 }
 
-function completeParagraphs(raw, maxCount, sourceFirst = '') {
+function completeParagraphs(raw, maxCount, opening = null) {
   if (!raw) return { text: '', count: 0 };
   const splitter = createTermsSplitter();
   splitter.push(raw);
   const { termsRaw, summaries, translation: rawTranslation } = splitter.finish();
-  const translation = restoreMissingHeading(rawTranslation, sourceFirst);
+  const translation = restoreMissingHeading(rawTranslation, opening);
   const finished = termsRaw !== null || summaries.size > 0;
   const paragraphs = splitParagraphs(translation);
   const keep = Math.min(maxCount, finished ? paragraphs.length : paragraphs.length - 1);
@@ -240,7 +255,7 @@ async function translateChapter(input, onChunk, signal, onEvent) {
   for (let i = 0; i < parts.length; i++) {
     const [start, end] = parts[i];
     // ส่วนที่เริ่มต้นบท: ตรวจว่า AI ไม่ตกบรรทัดชื่อบท (ดู restoreMissingHeading)
-    const headingSource = start === 0 ? paragraphs[0]?.text ?? '' : '';
+    const headingSource = start === 0 ? [paragraphs[0]?.text ?? '', paragraphs[1]?.text ?? ''] : null;
     const isLast = i === parts.length - 1;
     const segment = sourceSlice(lines, paragraphs, start, end);
     const continuing = Boolean(doneText);
@@ -460,4 +475,5 @@ module.exports = {
   modelInfo,
   wantsStyleSuggestion,
   saveStyleSuggestion,
+  restoreMissingHeading,
 };

@@ -14,7 +14,7 @@ const { wantedProfiles } = require('./characterProfile');
 const { activeRules } = require('./styleRules');
 const { splitParagraphs } = require('../utils/paragraphs');
 const { alignChapter } = require('../utils/paragraphAlign');
-const { buildResult, wantsStyleSuggestion, saveStyleSuggestion } = require('./translationService');
+const { buildResult, wantsStyleSuggestion, saveStyleSuggestion, restoreMissingHeading } = require('./translationService');
 
 const PART_MARKER = (n) => `<<<NMT_PART ${n}>>>`;
 const PART_LINE = /^[ \t]*<<<NMT_PART (\d+)>>>[ \t]*$/gm;
@@ -107,7 +107,9 @@ async function translateBatch(chapters, series, signal) {
     // เส้นแบ่งของส่วนถัดไปหลุดเข้ามาในคำแปล (เช่น โมเดลแปลเส้นแบ่ง) = เชื่อไม่ได้
     if (part.includes('NMT_PART')) return { id: chapter.id, ok: false, reason: 'marker' };
     const matched = glossaryEntries.filter((entry) => matchEntries(chapter.sourceText, [entry]).length);
-    const result = buildResult(chapter.sourceText, part, false, matched, [], usedModel, allEntries, activeRules(series.styleRules));
+    // AI ข้ามชื่อบทในรวด → เติมกลับก่อนตรวจย่อหน้า (เดิมมีแค่แปลเดี่ยว · ไม่เติม = ตอนนี้ไม่ผ่านแล้วต้องแปลเดี่ยวใหม่ เสียคำขอ)
+    const opening = splitParagraphs(chapter.sourceText).slice(0, 2).map((p) => p.text);
+    const result = buildResult(chapter.sourceText, restoreMissingHeading(part, opening), false, matched, [], usedModel, allEntries, activeRules(series.styleRules));
     result.summary = summaries.get(i + 1) ?? '';
     // ย่อหน้าไม่ตรง (หาย / เกิน / จำนวนเท่าแต่คู่เลื่อน) → ไม่รับ ให้คิวแปลตอนนั้นใหม่แบบเดี่ยว (เดิมรับไว้ถ้าเกิน เจอจริงบท 155)
     const shifted = !result.paragraphs.missing && !result.paragraphs.extra && alignChapter(chapter.sourceText, result.translation).problems.length > 0;

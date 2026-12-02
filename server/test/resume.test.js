@@ -84,6 +84,43 @@ test('AI ตกบรรทัดชื่อบท (แปลสำเร็จ
   assert.match(fixed.last.translation, /^บทที่ 9: Dark\n\nบรรทัดหนึ่งเป็น/);
 });
 
+test('บท 156 จริง (2 ธ.ค.): AI ข้ามชื่อบท "Free Lunch" แต่บรรทัดแรกเป็นประโยคไทยสั้นไม่มีจุด → ต้องเติมชื่อบทกลับ · ชื่อบทที่แปลแล้วไม่ถูกเติมซ้ำ', () => {
+  const { restoreMissingHeading } = require('../src/services/translationService');
+  const opening = ['Chapter 156 - Chapter 156 - 156: Free Lunch', 'Their first hunt was surprisingly uneventful.'];
+  const dropped = 'การล่าครั้งแรกของพวกเขาราบรื่นอย่างน่าประหลาด\n\nด้วยการนำทางของคนนำทางผู้เชี่ยวชาญ';
+  assert.equal(restoreMissingHeading(dropped, opening), `บทที่ 156: Free Lunch\n\n${dropped}`);
+  // AI แปลชื่อบทแล้ว (ไม่มีคำว่าบทที่) หรือใส่ "บทที่" มาเอง → ไม่แตะ
+  for (const kept of ['มื้อฟรี\n\nการล่าครั้งแรก…', 'บทที่ 156: มื้อฟรี\n\nการล่าครั้งแรก…', 'อาหารกลางวันที่ไม่ต้องจ่าย\n\nการล่าครั้งแรก…']) {
+    assert.equal(restoreMissingHeading(kept, opening), kept);
+  }
+  // ย่อหน้าแรกเป็นบทพูดสั้น "Who are you?" แล้ว AI ข้ามชื่อบท → เติม (บทพูดไม่เหมือนชื่อบท)
+  const talk = ['Chapter 12: The Long Road Home', '"Who are you?"'];
+  assert.match(restoreMissingHeading('“นายเป็นใคร?”\n\nเขาไม่ตอบ', talk), /^บทที่ 12: The Long Road Home\n\n“นายเป็นใคร\?”/);
+  assert.equal(restoreMissingHeading('ถนนสายยาวกลับบ้าน\n\n“นายเป็นใคร?”', talk), 'ถนนสายยาวกลับบ้าน\n\n“นายเป็นใคร?”');
+});
+
+test('แปลรวด: AI ข้ามชื่อบทของตอนหนึ่ง → เติมกลับในรวดเลย ตอนนั้นผ่าน (ไม่ต้องเสียคำขอแปลเดี่ยวใหม่)', async () => {
+  const { translateBatch } = require('../src/services/batchTranslate');
+  const glossaryRepo = require('../src/db/glossaryRepo');
+  const created = await (await fetch(`${base}/series`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'รวดชื่อบทหาย' }) })).json();
+  const series = await glossaryRepo.getSeries(created.id);
+  const chapters = [
+    { id: null, sourceText: 'Chapter 156: Free Lunch\n\nTheir first hunt was surprisingly uneventful.\n\nThey hid in the ruins.' },
+    { id: null, sourceText: 'Chapter 157: Wind of Change\n\nThe wind changed.\n\nEveryone looked up.' },
+  ];
+  const fake = gemini.translateText;
+  gemini.translateText = async () =>
+    '<<<NMT_PART 1>>>\nการล่าครั้งแรกของพวกเขาราบรื่นอย่างน่าประหลาด\n\nพวกเขาซ่อนตัวในซากปรักหักพัง\n<<<NMT_PART 2>>>\nบทที่ 157: สายลมแห่งความเปลี่ยนแปลง\n\nลมเปลี่ยนทิศ\n\nทุกคนเงยหน้าขึ้น\n<<<NMT_TERMS>>>\n[]';
+  try {
+    const { results } = await translateBatch(chapters, series, null);
+    // ตอนแรก: AI ส่งมา 2 ย่อหน้า (ข้ามชื่อบท) → เติมชื่อบทแล้วครบ 3 ตรงต้นฉบับ · ตอนสอง: ปกติ
+    assert.deepEqual(results.map((r) => r.ok), [true, true]);
+    assert.match(results[0].result.translation, /^บทที่ 156: Free Lunch\n\nการล่าครั้งแรก/);
+  } finally {
+    gemini.translateText = fake;
+  }
+});
+
 test('แปลต่ออัตโนมัติมีเพดาน: ติดบล็อกซ้ำๆ → หยุดแล้วเก็บคำแปลค้างให้ผู้ใช้ตัดสิน', async () => {
   delete process.env.NMT_AUTO_RESUMES;
   const { chapter } = await newChapter();
