@@ -198,6 +198,22 @@ function Reader({ chapterId, mode }) {
 
   const pairs = chapter.paragraphs?.pairs ?? []
   const aligned = chapter.paragraphs?.aligned
+  // ต้นฉบับที่ AI น่าจะตกหล่น (ไม่มีคำแปลคู่) → แสดงต้นฉบับไว้ตรงที่หาย ผู้อ่านจะได้ไม่ข้ามเนื้อเรื่อง (2 ธ.ค. 2026)
+  const gaps = chapter.paragraphs?.gaps ?? []
+  const gapsBefore = (i) => gaps.filter((g) => g.before === i)
+  const gapNote = (gap) => (
+    <div key={`gap-${gap.sourceIndexes[0]}`} className="mb-[0.9em] rounded-md border border-dashed border-accent bg-accent-soft/50 px-3 py-2 font-ui font-normal" style={{ fontSize: '0.85em', lineHeight: 1.6 }}>
+      <p className="text-text-muted">
+        ยังไม่มีคำแปลตรงนี้ (AI น่าจะตกหล่น) · ต้นฉบับ:
+        {translator && (
+          <a className="ml-2 text-translator underline" href={`#/s/${chapter.seriesId}/desk?ch=${chapter.id}`}>
+            เติมในโต๊ะนักแปล
+          </a>
+        )}
+      </p>
+      <p lang="en">{gap.source}</p>
+    </div>
+  )
   const editedSet = new Set(chapter.editedParagraphs ?? [])
   const flagsAt = (i) => (chapter.flags ?? []).filter((f) => f.paragraphIndex === i)
   const refineAt = new Map(translator ? (chapter.refine?.items ?? []).map((item) => [item.index, item]) : [])
@@ -351,11 +367,13 @@ function Reader({ chapterId, mode }) {
             </div>
           )}
           {pairs.map((pair, i) => {
+            const before = gapsBefore(i).map(gapNote)
             const isSelected = selected === i
             const isTitle = i === 0 && /^(?:บทที่|ตอนที่)\s*\d+/.test(pair.translation) && pair.translation.length < 120
             const isSystem = SYSTEM_LINE.test(pair.translation)
             const sourceShown = pair.source && (settings.showSource || openSource.has(i))
-            return (
+            return [
+              ...before,
               // แบบหนังสือ: ย่อหน้าเข้าและชิดกัน (มีต้นฉบับคั่น = เว้นเท่าเดิม จะได้ไม่ปนกัน)
               <div key={i} id={`read-p-${i}`} className={book && !sourceShown ? 'mb-[0.3em]' : 'mb-[0.9em]'}>
                 <p
@@ -429,17 +447,21 @@ function Reader({ chapterId, mode }) {
                     )}
                   </div>
                 )}
-              </div>
-            )
+              </div>,
+            ]
           })}
+          {gapsBefore(pairs.length).map(gapNote)}
 
           {translator && (chapter.model || issues.length > 0 || !aligned) && (
             <div className="mt-8 space-y-2 rounded-lg border border-info/30 bg-info-soft p-3 font-ui font-normal text-sm" style={{ lineHeight: 1.5 }}>
               {chapter.model && <p>โมเดล: {chapter.model}</p>}
               {!aligned && (
                 <p>
-                  ย่อหน้าไม่ตรงกับต้นฉบับ ({chapter.paragraphs.sourceCount} → {chapter.paragraphs.translationCount}) ·
-                  ดูต้นฉบับรายย่อหน้าไม่ได้
+                  ย่อหน้าไม่ตรงกับต้นฉบับ ({chapter.paragraphs.sourceCount} → {chapter.paragraphs.translationCount})
+                  {chapter.paragraphs.summary ? ` · น่าจะเป็น: ${chapter.paragraphs.summary}` : ''} ·{' '}
+                  <a className="text-translator underline" href={`#/s/${chapter.seriesId}/desk?ch=${chapter.id}`}>
+                    ซ่อมเฉพาะจุดในโต๊ะนักแปล
+                  </a>
                 </p>
               )}
               {issues.length > 0 && (

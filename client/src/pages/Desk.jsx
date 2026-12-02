@@ -1,10 +1,11 @@
 // 05 โต๊ะนักแปล (คอม): ซ้าย = รายการตอน · กลาง = ต้นฉบับคู่คำแปลทีละย่อหน้า คลิกแก้ได้ · ขวา = ศัพท์ในตอน + จุดที่ต้องตรวจ + ข้อมูลโมเดล
 // แผงซ้าย/ขวาพับได้ (จำไว้ในเครื่อง) · จอแคบกว่า 1024px: คอลัมน์เดียว เลือกตอนจากเมนู ข้อมูลประกอบอยู่ท้ายหน้า
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BookOpen, ArrowLeft, Check, CheckCircle2, Combine, Download, Keyboard, Loader2, PanelLeft, PanelRight, Pencil, RotateCcw, Sparkles, Square, Undo2 } from 'lucide-react'
+import { AlertTriangle, BookOpen, ArrowLeft, Check, CheckCircle2, Combine, Download, Keyboard, Loader2, PanelLeft, PanelRight, Pencil, RotateCcw, Sparkles, Square, Trash2, Undo2 } from 'lucide-react'
 import { apiRequest, streamRequest } from '../api'
 import { refreshQuota } from '../lib/quota'
 import { ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
+import ParagraphGap from '../components/ParagraphGap'
 import Avatar from '../components/Avatar'
 import TermPicker from '../components/TermPicker'
 import DeskChapters from '../components/DeskChapters'
@@ -249,6 +250,26 @@ function Desk({ seriesId, route }) {
     return result.text
   }
 
+  // ซ่อมย่อหน้าไม่ตรงต้นฉบับเฉพาะจุด (2 ธ.ค. 2026): แทรกย่อหน้าที่ AI ตกหล่น / ลบบรรทัดที่ AI เติมเอง · เก็บเป็นฉบับแก้
+  const insertParagraph = (before, text) =>
+    run(async () => {
+      applyChapter(await apiRequest(`/chapters/${chapter.id}/paragraphs/insert`, { method: 'POST', body: { before, text } }))
+      setUndoStack([]) // เลขย่อหน้าเลื่อนแล้ว ย้อนทีละย่อหน้าแบบเดิมใช้ไม่ได้
+    }, 'เติมย่อหน้าแล้ว')
+  const removeParagraph = async (i) => {
+    const ok = await confirm({
+      title: `ลบคำแปลบรรทัดที่ ${i}?`,
+      lines: ['ตัวจับคู่เดาว่า AI เติมบรรทัดนี้เอง (ไม่มีในต้นฉบับ) ตรวจก่อนลบ', 'ฉบับ AI เดิมยังเก็บไว้ · ย้อนได้ด้วย “ทิ้งที่แก้ทั้งตอน”'],
+      confirmLabel: 'ลบบรรทัดนี้',
+      tone: 'danger',
+    })
+    if (!ok) return
+    run(async () => {
+      applyChapter(await apiRequest(`/chapters/${chapter.id}/paragraphs/${i}`, { method: 'DELETE' }))
+      setUndoStack([])
+    }, 'ลบบรรทัดแล้ว')
+  }
+
   // เฟส 3.8 B: เริ่มแปลเองจากโต๊ะนักแปลได้เลย (ไม่ต้องกลับไปหน้าเรื่อง)
   const startManual = () =>
     run(async () => {
@@ -353,6 +374,18 @@ function Desk({ seriesId, route }) {
   const labelOf = (id) => chapterLabel(chapters.find((c) => c.id === id) ?? { title: 'ตอนอื่น' })
   const pairs = chapter?.paragraphs?.pairs ?? []
   const aligned = chapter?.paragraphs?.aligned
+  const gaps = chapter?.paragraphs?.gaps ?? []
+  const gapsBefore = (i) => gaps.filter((g) => g.before === i)
+  const KIND_NOTE = { extra: 'AI น่าจะเติมบรรทัดนี้เอง (ไม่มีในต้นฉบับ)', merged: 'AI น่าจะรวมต้นฉบับหลายย่อหน้าไว้ในบรรทัดนี้', split: 'AI น่าจะแตกต้นฉบับย่อหน้าเดียวเป็นหลายบรรทัด' }
+  const gapRow = (gap) => (
+    <ParagraphGap
+      key={`gap-${gap.sourceIndexes[0]}`}
+      gap={gap}
+      busy={busy}
+      onSuggest={() => suggestParagraph(gap.sourceIndexes[0])}
+      onInsert={(text) => insertParagraph(gap.before, text)}
+    />
+  )
   const edited = new Set(chapter?.editedParagraphs ?? [])
   const flagsAt = (i) => (chapter?.flags ?? []).filter((f) => f.paragraphIndex === i)
   const refineAt = new Map((chapter?.refine?.items ?? []).map((item) => [item.index, item]))
@@ -523,8 +556,30 @@ function Desk({ seriesId, route }) {
               <>
                 {!aligned && (
                   <Notice type="warn">
-                    ย่อหน้าไม่ตรงกับต้นฉบับ ({chapter.paragraphs.sourceCount} → {chapter.paragraphs.translationCount}) จึงวางคู่กันไม่ได้
-                    · แก้ทีละย่อหน้าได้ แต่ควรกดแปลใหม่ที่หน้าเรื่อง
+                    <p>
+                      ย่อหน้าไม่ตรงกับต้นฉบับ (ต้นฉบับ {chapter.paragraphs.sourceCount} → คำแปล {chapter.paragraphs.translationCount}) ·
+                      ระบบจับคู่ให้โดยการเดาจากความยาว บทพูด และเครื่องหมาย ตรวจก่อนซ่อม
+                    </p>
+                    {chapter.paragraphs.problems?.length > 0 && (
+                      <ul className="mt-1 list-disc pl-5">
+                        {chapter.paragraphs.problems.slice(0, 8).map((p) => {
+                          const go = () =>
+                            p.translationIndexes.length
+                              ? jumpTo(p.translationIndexes[0])
+                              : document.getElementById(`desk-gap-${p.sourceIndexes[0]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                          const label = { missing: 'AI ตกหล่น', extra: 'AI เติมเอง', merged: 'AI รวมย่อหน้า', split: 'AI แตกย่อหน้า' }[p.kind]
+                          const where = p.sourceIndexes.length ? `ต้นฉบับย่อหน้าที่ ${p.sourceIndexes.join('–')}` : `คำแปลบรรทัดที่ ${p.translationIndexes.join('–')}`
+                          return (
+                            <li key={`${p.kind}-${p.sourceIndexes.join()}-${p.translationIndexes.join()}`}>
+                              <button type="button" className="min-h-11 cursor-pointer text-left text-translator underline sm:min-h-0" onClick={go}>
+                                {label} {where}
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                    <p className="mt-1 text-xs text-text-muted">ซ่อมเฉพาะจุดได้ในรายการด้านล่าง ไม่ต้องแปลใหม่ทั้งบท</p>
                   </Notice>
                 )}
                 {progress && (
@@ -578,10 +633,12 @@ function Desk({ seriesId, route }) {
                 <RefineBar refine={chapter.refine} r={refine} className="mt-2" />
                 <ol className="mt-2 space-y-1">
                   {pairs.map((pair, i) => {
+                    const before = gapsBefore(i).map(gapRow)
                     const flags = flagsAt(i)
                     const isEditing = editing === i
                     const here = untranslated.has(i) ? [] : issuesAt(chapter.issues, i)
-                    return (
+                    return [
+                      ...before,
                       <li
                         key={i}
                         id={`desk-p-${i}`}
@@ -602,7 +659,7 @@ function Desk({ seriesId, route }) {
                             <ParagraphEditor
                               initial={untranslated.has(i) ? '' : pair.translation}
                               autosave={Boolean(chapter.manual || chapter.merged)}
-                              suggest={() => suggestParagraph(i)}
+                              suggest={() => suggestParagraph(pair.sourceIndexes?.[0] ?? i)}
                               placeholder={untranslated.has(i) ? 'พิมพ์คำแปลย่อหน้านี้' : undefined}
                               busy={busy}
                               onSave={(text) => saveParagraph(i, { text })}
@@ -645,10 +702,22 @@ function Desk({ seriesId, route }) {
                           <ParagraphBadges edited={edited.has(i) && !untranslated.has(i)} flags={flags} />
                           <IssueBadges issues={here} />
                           {refineAt.has(i) && <RefineSuggestion item={refineAt.get(i)} current={pair.translation} r={refine} />}
+                          {!aligned && KIND_NOTE[pair.kind] && (
+                            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-text-muted">
+                              <AlertTriangle size={14} className="shrink-0 text-accent" aria-hidden="true" />
+                              {KIND_NOTE[pair.kind]}
+                              {pair.kind === 'extra' && (
+                                <Button size="sm" variant="ghostDanger" icon={Trash2} disabled={busy} onClick={() => removeParagraph(i)}>
+                                  ลบบรรทัดนี้
+                                </Button>
+                              )}
+                            </p>
+                          )}
                         </div>
-                      </li>
-                    )
+                      </li>,
+                    ]
                   })}
+                  {gapsBefore(pairs.length).map(gapRow)}
                 </ol>
               </>
             )}

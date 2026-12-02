@@ -6,6 +6,7 @@ const { translateChapter, toErrorResponse } = require('../services/translationSe
 const { isThaiText, splitItems } = require('../utils/chapters');
 const { splitParagraphs } = require('../utils/paragraphs');
 const { alignForView } = require('../utils/paragraphAlign');
+const { mapLines } = require('../utils/lineDiff');
 const { toBookChapter } = require('../utils/book');
 const { countUnknown, writeBookPdf } = require('../services/bookPdf');
 const flagRepo = require('../db/flagRepo');
@@ -181,12 +182,11 @@ function translatedOnly(text, untranslated) {
 }
 
 // เลขย่อหน้าที่ฉบับแก้ต่างจากฉบับ AI (ป้าย "แก้แล้ว") · จำนวนย่อหน้าไม่เท่ากัน = เทียบรายย่อหน้าไม่ได้ คืน null
+// ย่อหน้าที่ต่างจากฉบับ AI (ป้าย "แก้แล้ว") · จับคู่บรรทัดแบบทนการแทรก/ลบ (utils/lineDiff) ไม่ใช่ตามลำดับ
+const paragraphTexts = (text) => splitParagraphs(text ?? '').map((p) => p.text.trim());
 function editedParagraphIndexes(ai, edited) {
   if (!edited) return [];
-  const a = splitParagraphs(ai ?? '');
-  const e = splitParagraphs(edited);
-  if (a.length !== e.length) return null;
-  return e.flatMap((p, i) => (p.text.trim() === a[i].text.trim() ? [] : [i]));
+  return mapLines(paragraphTexts(ai), paragraphTexts(edited)).flatMap((m, i) => (m.same ? [] : [i]));
 }
 
 router.get('/chapters/:id', async (req, res) => {
@@ -264,9 +264,11 @@ async function editParagraph(req, res) {
     if (!source[index]) return res.status(409).json({ error: 'ย้อนย่อหน้านี้ไม่ได้' });
     next = source[index].text.trim();
   } else if (req.body?.revert) {
-    const ai = splitParagraphs(chapter.aiTranslation ?? '');
-    if (ai.length !== paragraphs.length) return res.status(409).json({ error: 'ย้อนทีละย่อหน้าไม่ได้ เพราะจำนวนย่อหน้าต่างจากฉบับ AI' });
-    next = ai[index].text.trim();
+    // หาบรรทัดคู่ในฉบับ AI (ทนการแทรก/ลบบรรทัดตอนซ่อมย่อหน้า) · ไม่มีคู่ = ย้อนไม่ได้ (ไม่เดา)
+    const ai = paragraphTexts(chapter.aiTranslation);
+    const match = mapLines(ai, paragraphs.map((p) => p.text.trim()))[index];
+    if (!match || match.ai === null) return res.status(409).json({ error: 'ย้อนย่อหน้านี้ไม่ได้ เพราะไม่มีบรรทัดคู่ในฉบับ AI (เป็นบรรทัดที่เติมเอง)' });
+    next = ai[match.ai];
   } else {
     const text = req.body?.text;
     if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'ย่อหน้าห้ามว่าง' });

@@ -128,13 +128,13 @@ function range(from, to) {
   return out;
 }
 
-// ข้อความสรุปสำหรับคำเตือน (เลขย่อหน้าเริ่มที่ 1 ตามที่ผู้ใช้เห็น) · ไม่มีปัญหา = null
+// ข้อความสรุปสำหรับคำเตือน · เลขย่อหน้าเริ่มที่ 0 ตามที่โต๊ะนักแปลแสดง (บรรทัดชื่อบท = 0) · ไม่มีปัญหา = null
 const LABEL = { missing: 'AI ตกหล่น', extra: 'AI เติมเอง', merged: 'AI รวมย่อหน้า', split: 'AI แตกย่อหน้า' };
 function describeProblems(problems, limit = 4) {
   if (!problems.length) return null;
   const where = (op) => {
-    if (op.sourceIndexes.length) return `ต้นฉบับย่อหน้าที่ ${op.sourceIndexes.map((k) => k + 1).join('–')}`;
-    return `คำแปลบรรทัดที่ ${op.translationIndexes.map((k) => k + 1).join('–')}`;
+    if (op.sourceIndexes.length) return `ต้นฉบับย่อหน้าที่ ${op.sourceIndexes.join('–')}`;
+    return `คำแปลบรรทัดที่ ${op.translationIndexes.join('–')}`;
   };
   const shown = problems.slice(0, limit).map((op) => `${LABEL[op.kind]} ${where(op)}`);
   const more = problems.length > limit ? ` และอีก ${problems.length - limit} จุด` : '';

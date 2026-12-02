@@ -39,13 +39,13 @@ test('คำแปลครบและตรง = ไม่มีปัญห�
   assert.deepEqual([result.aligned, result.problems], [true, []]);
 });
 
-test('"Who are you?" หาย (แบบที่วัฒน์เจอ) → ชี้ว่า AI ตกหล่นต้นฉบับย่อหน้าที่ 4 · บรรทัดหลังจากนั้นยังคู่กับต้นฉบับที่ถูก', () => {
+test('"Who are you?" หาย (แบบที่วัฒน์เจอ) → ชี้ว่า AI ตกหล่นต้นฉบับย่อหน้าที่ 3 · บรรทัดหลังจากนั้นยังคู่กับต้นฉบับที่ถูก', () => {
   const view = alignForView(join(SOURCE), join(without(THAI, 3)));
   assert.equal(view.aligned, false);
   assert.deepEqual(view.problems.map((p) => [p.kind, p.sourceIndexes]), [['missing', [3]]]);
   assert.deepEqual(view.gaps, [{ before: 3, sourceIndexes: [3], source: '"Who are you?"' }]);
   assert.equal(view.pairs[3].source, SOURCE[4], 'บรรทัดถัดไปคู่กับต้นฉบับของมันเอง ไม่เลื่อน');
-  assert.match(view.summary, /AI ตกหล่น ต้นฉบับย่อหน้าที่ 4/);
+  assert.match(view.summary, /AI ตกหล่น ต้นฉบับย่อหน้าที่ 3/); // เลขเริ่มที่ 0 แบบโต๊ะนักแปล (ชื่อบท = 0)
 });
 
 test('รวม / แตก / เติม / จำนวนเท่าเดิมแต่คู่เลื่อน → ชี้ถูกที่', () => {
@@ -86,8 +86,8 @@ test('หน้าเว็บได้ต้นฉบับเสมอ + ค�
   await repo.saveTranslation(id, join([...without(THAI, 3), 'ข้อความแปลกที่ AI เติมเอง ไม่มีในต้นฉบับเลยแม้แต่น้อย']), 'fake-model');
   let chapter = (await call('GET', `/chapters/${id}`)).data;
   assert.match(chapter.error, /^ย่อหน้า/);
-  assert.match(chapter.error, /AI ตกหล่น ต้นฉบับย่อหน้าที่ 4/);
-  assert.match(chapter.error, /AI เติมเอง คำแปลบรรทัดที่ 9/);
+  assert.match(chapter.error, /AI ตกหล่น ต้นฉบับย่อหน้าที่ 3/);
+  assert.match(chapter.error, /AI เติมเอง คำแปลบรรทัดที่ 8/);
   assert.equal(chapter.paragraphs.pairs[3].source, SOURCE[4]);
   await call('POST', `/chapters/${id}/flags`, { paragraphIndex: 5, reason: 'name' });
 
@@ -103,6 +103,14 @@ test('หน้าเว็บได้ต้นฉบับเสมอ + ค�
   assert.deepEqual([chapter.paragraphs.aligned, chapter.error], [true, null]);
   assert.equal(chapter.editedTranslation, join(THAI));
   assert.match(chapter.aiTranslation, /AI เติมเอง/, 'ฉบับ AI เดิมยังอยู่');
+  // ป้าย "แก้แล้ว" มีแค่บรรทัดที่เติม ไม่ใช่ทุกบรรทัดที่เลื่อนตามมา · ปุ่มย้อนดึงบรรทัดคู่ที่ถูก
+  assert.deepEqual(chapter.editedParagraphs, [3]);
+  assert.equal((await call('PUT', `/chapters/${id}/paragraphs/3`, { revert: true })).status, 409, 'บรรทัดที่เติมเองไม่มีคู่ในฉบับ AI');
+  chapter = (await call('PUT', `/chapters/${id}/paragraphs/6`, { text: 'แก้บรรทัดหกเล่นๆ' })).data;
+  assert.deepEqual(chapter.editedParagraphs, [3, 6]);
+  chapter = (await call('PUT', `/chapters/${id}/paragraphs/6`, { revert: true })).data;
+  assert.equal(chapter.paragraphs.pairs[6].translation, THAI[6], 'ย้อนได้บรรทัดคู่ที่ถูก ไม่ใช่บรรทัดที่เลื่อน');
+  assert.deepEqual(chapter.editedParagraphs, [3]);
 
   // ตรวจข้อมูลที่ส่งมา
   assert.equal((await call('POST', `/chapters/${id}/paragraphs/insert`, { before: 99, text: 'x' })).status, 400);
