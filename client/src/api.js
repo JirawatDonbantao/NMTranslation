@@ -85,7 +85,7 @@ export async function streamRequest(path, body, onChunk, signal, onEvent) {
       else if (event.type === 'done') return event
       // partial = { count, total } มีคำแปลค้างเก็บไว้ · modelUnavailable = โมเดลที่เลือกไว้ใช้ไม่ได้ตอนนี้
       else if (event.type === 'error')
-        throw Object.assign(new Error(event.error), { partial: event.partial, modelUnavailable: event.modelUnavailable })
+        throw Object.assign(new Error(event.error), { partial: event.partial, modelUnavailable: event.modelUnavailable, needsKey: event.needsKey })
     }
     if (done) break
   }

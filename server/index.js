@@ -9,8 +9,7 @@ const { chapterInfoOf, hashSource, countWords } = require('./src/utils/chapters'
 const db = require('./src/db/client');
 const { originAllowed, sameSite } = require('./src/middleware/sameSite');
 const { streamNdjson } = require('./src/utils/ndjson');
-const { requireUser } = require('./src/middleware/requireUser');
-const { configProblem } = require('./src/services/auth');
+const { requireUser, configProblem } = require('./src/middleware/requireUser');
 
 const app = express();
 
@@ -32,6 +31,7 @@ app.use(express.json({ limit: '32mb' }));
 // บัตรผ่าน (เฟส 4.4): บนเว็บทุกคำขอต้อง login และเป็นสมาชิก · ในเครื่อง = ผู้ใช้ local
 app.use('/api', requireUser);
 app.use('/api', require('./src/routes/authRoutes'));
+app.use('/api', require('./src/routes/keyRoutes'));
 
 app.use('/api', glossaryRoutes);
 app.use('/api', chapterRoutes);

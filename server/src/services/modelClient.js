@@ -4,7 +4,22 @@
 require('dotenv').config();
 const { GoogleGenAI } = require('@google/genai');
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+// ตัวเชื่อม Gemini ต่อคีย์ (เฟส 4.5: แต่ละบัญชีใช้คีย์ของตัวเอง) · จำไว้ไม่เกิน 50 คีย์
+const clients = new Map();
+function clientFor(apiKey) {
+  const key = apiKey || process.env.GEMINI_API_KEY;
+  if (!clients.has(key)) {
+    if (clients.size >= 50) clients.delete(clients.keys().next().value);
+    clients.set(key, new GoogleGenAI({ apiKey: key }));
+  }
+  return clients.get(key);
+}
+
+// คีย์นี้ใช้ได้ไหม: ขอรายชื่อโมเดล 1 รายการ (ไม่นับโควตาการแปล) · ใช้ไม่ได้ = โยน error ของ Google (มี status)
+async function checkKey(apiKey) {
+  const pager = await clientFor(apiKey).models.list({ config: { pageSize: 1 } });
+  return { ok: true, models: pager.page?.length ?? 0 };
+}
 
 // นิยายมีทุกแนว (ต่อสู้เลือดสาด สยองขวัญ ฉากผู้ใหญ่) → ปิดตัวกรอง 4 หมวดที่ปรับได้ ไม่ให้บล็อกคำแปล
 // หมวดที่ Google ไม่ให้ปิด (PROHIBITED_CONTENT, SPII ฯลฯ) ยังบล็อกได้อยู่ → ระบบสลับโมเดล/แปลต่อจากที่ค้างจัดการต่อ
@@ -16,7 +31,8 @@ const SAFETY_SETTINGS = [
 ].map((category) => ({ category, threshold: 'BLOCK_NONE' }));
 
 // thinking = ระดับการคิดสำหรับงานนี้ (เช่น เกลาบทใช้ MEDIUM) · ใช้เฉพาะโมเดลที่ตั้งระดับการคิดไว้ (รองรับ thinkingLevel)
-async function callModel({ model, systemInstruction, text, onChunk, signal, thinking }) {
+async function callModel({ model, systemInstruction, text, onChunk, signal, thinking, apiKey }) {
+  const ai = clientFor(apiKey);
   const config = { systemInstruction, abortSignal: signal, safetySettings: SAFETY_SETTINGS };
   if (model.thinking) config.thinkingConfig = { thinkingLevel: thinking || model.thinking };
   const request = { model: model.id, contents: text, config };
@@ -57,4 +73,4 @@ async function callModel({ model, systemInstruction, text, onChunk, signal, thin
   return { text: fullText, finishReason, blockReason, usage, chunksEmitted };
 }
 
-module.exports = { callModel, SAFETY_SETTINGS };
+module.exports = { callModel, checkKey, SAFETY_SETTINGS };

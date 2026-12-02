@@ -556,8 +556,25 @@ async function dequeueOne(id) {
 }
 
 // เรื่องที่ต้องทำต่อ = เรื่องที่มีตอนเข้าคิวก่อนสุด · คืนตอนในคิวของเรื่องนั้นเรียงตามลำดับตอน (มีต้นฉบับ)
-async function nextQueuedSeries() {
-  return (await db.get("SELECT series_id AS seriesId FROM chapters WHERE status = 'queued' AND deleted_at IS NULL ORDER BY queued_at, position, id LIMIT 1"))?.seriesId ?? null;
+// เรื่องถัดไปที่มีคิว (owner = เฉพาะเรื่องของบัญชีนั้น · ไม่ระบุ = ทุกบัญชี)
+async function nextQueuedSeries(owner) {
+  const row = owner
+    ? await db.get(
+        `SELECT c.series_id AS seriesId FROM chapters c JOIN series s ON s.id = c.series_id
+         WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.owner_id = ? ORDER BY c.queued_at, c.position, c.id LIMIT 1`,
+        [owner]
+      )
+    : await db.get("SELECT series_id AS seriesId FROM chapters WHERE status = 'queued' AND deleted_at IS NULL ORDER BY queued_at, position, id LIMIT 1");
+  return row?.seriesId ?? null;
+}
+
+// บัญชีที่มีตอนรอในคิว (เปิด server แล้วทำต่อทุกคน)
+async function queuedOwners() {
+  const rows = await db.all(
+    `SELECT s.owner_id AS owner, MIN(c.queued_at) AS first FROM chapters c JOIN series s ON s.id = c.series_id
+     WHERE c.status = 'queued' AND c.deleted_at IS NULL GROUP BY s.owner_id ORDER BY first`
+  );
+  return rows.map((r) => r.owner);
 }
 
 async function listQueued(seriesId) {
@@ -709,6 +726,7 @@ module.exports = {
   dequeueAll,
   dequeueOne,
   nextQueuedSeries,
+  queuedOwners,
   listQueued,
   claimQueued,
   claimForTranslate,

@@ -578,7 +578,8 @@ router.post('/chapters/:id/translate/stream', async (req, res) => {
     } catch (err) {
       // เก็บย่อหน้าที่แปลครบแล้วไว้ (แปลต่อได้) · บอกผู้ใช้ในข้อความ error
       if (err.partial) err.partialSaved = !chapter.hasTranslation;
-      if (err.code === 'ABORTED') await chapterRepo.markCancelled(id, err.partial);
+      // ยกเลิก หรือยังไม่มีคีย์/คีย์ใช้ไม่ได้ (ยังไม่ได้แปลเลย) → คืนสถานะเดิม ไม่ติดป้าย "แปลไม่สำเร็จ"
+      if (err.code === 'ABORTED' || toErrorResponse(err).needsKey) await chapterRepo.markCancelled(id, err.partial);
       else await chapterRepo.markFailed(id, toErrorResponse(err).error, err.partial);
       throw err;
     }

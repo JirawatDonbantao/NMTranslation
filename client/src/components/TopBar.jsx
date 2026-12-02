@@ -1,4 +1,4 @@
-import { BookOpen, KeyRound, Languages, LogOut, Moon, Shield, Sun, UserCircle, Zap } from 'lucide-react'
+import { BookOpen, KeyRound, Languages, LogOut, Moon, Shield, Sparkles, Sun, UserCircle, Zap } from 'lucide-react'
 import QuotaBadge from '../QuotaBadge'
 import Logo from './Logo'
 import { IconButton } from './ui'
@@ -14,6 +14,7 @@ function TopBar() {
   const [theme, setTheme] = useAppTheme()
   const translator = mode === 'translator'
   const account = useCurrentAccount()
+  const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark')
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg">
@@ -61,10 +62,12 @@ function TopBar() {
           </button>
         </div>
 
+        {/* มือถือที่มีเมนูบัญชี: ปุ่มธีมย้ายเข้าเมนู (แถบบนกว้างไม่พอ เมนูบัญชีตกขอบจอ) */}
         <IconButton
           label={theme === 'dark' ? 'เปลี่ยนเป็นธีมสว่าง' : 'เปลี่ยนเป็นธีมกลางคืน'}
           icon={theme === 'dark' ? Sun : Moon}
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          onClick={toggleTheme}
+          className={account.auth ? 'max-sm:hidden' : ''}
         />
 
         {/* บัญชี (มีเฉพาะบนเว็บที่มีระบบล็อกอิน) */}
@@ -74,6 +77,8 @@ function TopBar() {
             icon={UserCircle}
             items={[
               { label: account.user?.email || 'บัญชีของฉัน', icon: UserCircle, disabled: true, onSelect: () => {} },
+              { label: theme === 'dark' ? 'ธีมสว่าง' : 'ธีมกลางคืน', icon: theme === 'dark' ? Sun : Moon, onSelect: toggleTheme },
+              { label: 'คีย์ Gemini', icon: Sparkles, onSelect: () => navigate('/keys') },
               { label: 'เปลี่ยนรหัสผ่าน', icon: KeyRound, onSelect: () => navigate('/password') },
               account.user?.role === 'admin' && { label: 'ผู้ดูแล (บัตรเชิญ/สมาชิก)', icon: Shield, onSelect: () => navigate('/admin') },
               'line',

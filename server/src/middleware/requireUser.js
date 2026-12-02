@@ -3,7 +3,12 @@
 // - login แล้วแต่ยังไม่เป็นสมาชิก (ไม่มีบัตรเชิญ) = ใช้ได้แค่ /me กับ /auth/redeem
 // - ผ่านแล้ว = งานทั้งคำขอทำในนามผู้ใช้คนนั้น (runAs → owner_id)
 // - ในเครื่อง (ไม่ได้ตั้ง SUPABASE_URL) = ผู้ใช้ 'local' แอดมิน เหมือนเดิม
-const { authEnabled, adminEmail, configProblem, verifyToken, bearer, AuthError } = require('../services/auth');
+const auth = require('../services/auth');
+const { authEnabled, adminEmail, verifyToken, bearer, AuthError } = auth;
+const userKeys = require('../services/userKeys');
+
+// ตั้งค่าที่ขาด (ระบบล็อกอิน / กุญแจเข้ารหัสคีย์) → ข้อความ · null = พร้อม
+const configProblem = () => auth.configProblem() || userKeys.configProblem();
 const { runAs, LOCAL } = require('../services/owner');
 const users = require('../db/userRepo');
 
@@ -48,4 +53,4 @@ function requireAdmin(req, res, next) {
   return next();
 }
 
-module.exports = { requireUser, requireAdmin, LOCAL_USER };
+module.exports = { requireUser, requireAdmin, configProblem, LOCAL_USER };

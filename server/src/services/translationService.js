@@ -388,6 +388,10 @@ function toErrorResponse(error) {
 function baseErrorResponse(error) {
   if (error.code === 'ABORTED') return { status: 499, error: 'ยกเลิกการแปลแล้ว' };
   if (error.code === 'GEMINI_DISABLED') return { status: 503, error: 'ปิดการเรียก Gemini ไว้ (NMT_DISABLE_GEMINI=1) แปลไม่ได้จนกว่าจะเปิด' };
+  // คีย์ส่วนตัว (เฟส 4.5): ไม่มี/ใช้ไม่ได้ → บอกให้ไปใส่คีย์ (needsKey = หน้าเว็บแสดงลิงก์)
+  if (['NO_API_KEY', 'API_KEY_INVALID', 'KEY_UNREADABLE', 'KEY_SECRET_MISSING'].includes(error.code)) {
+    return { status: error.status ?? 400, error: error.message, needsKey: true };
+  }
   if (error.code === 'UNKNOWN_MODEL') return { status: 400, error: 'ไม่รู้จักโมเดลที่เลือก ลองเลือกใหม่หรือใช้ “อัตโนมัติ”' };
   // ผู้ใช้เลือกโมเดลเอง แต่ตัวนั้นใช้ไม่ได้ → ไม่สลับเอง ให้ผู้ใช้ตัดสิน
   if (error.code === 'MODEL_NOT_AVAILABLE') {

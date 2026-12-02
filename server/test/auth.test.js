@@ -5,6 +5,7 @@ process.env.NMT_DISABLE_GEMINI = '1';
 const SUPABASE = 'https://test-project.supabase.co';
 process.env.SUPABASE_URL = SUPABASE;
 process.env.NMT_ADMIN_EMAIL = 'Admin@Example.com';
+process.env.NMT_KEY_SECRET = require('node:crypto').randomBytes(32).toString('base64');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { SignJWT, generateKeyPair } = require('jose');

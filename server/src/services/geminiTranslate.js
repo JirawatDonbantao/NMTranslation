@@ -14,6 +14,7 @@ const {
 // เรียกผ่าน object ของโมดูล (ไม่ destructure) เพื่อให้ test แทนที่ด้วยตัวปลอมได้
 const modelClient = require('./modelClient');
 const usageRepo = require('../db/usageRepo');
+const userKeys = require('./userKeys');
 const { getModelChain } = require('../config/models');
 const { nextQuotaReset } = require('../utils/quotaDay');
 
@@ -145,6 +146,12 @@ const isTransient = (error) =>
 const isModelUnavailable = (error) =>
   error.status === 404 || (error.status === 400 && /model|thinking/i.test(error.message ?? ''));
 
+// คีย์ผิด/ถูกปิด: Google ตอบ 400 "API key not valid" หรือ 401/403
+const isKeyInvalid = (error) =>
+  (error.status === 400 && /api[ _]?key/i.test(error.message ?? '')) ||
+  error.status === 401 ||
+  (error.status === 403 && /api[ _]?key|permission|denied/i.test(error.message ?? ''));
+
 // เลือกโมเดลที่ยังใช้ได้ตอนนี้ คืน { usable: [...], skipped: [{ model, reason, until }] }
 async function availableModels(now = Date.now(), models = getModelChain()) {
   const usable = [];
@@ -169,6 +176,8 @@ async function availableModels(now = Date.now(), models = getModelChain()) {
 // options.onAttempt({ model, previous }): เรียกทุกครั้งที่เริ่มลองโมเดล · previous = { label, reason } ของตัวก่อนหน้าที่ไม่สำเร็จ (หรือ null)
 async function translateText(text, profile = 'novel', options = {}) {
   const systemInstruction = options.systemInstruction || buildSystemInstruction(profile, options);
+  // คีย์ของเจ้าของงาน (เฟส 4.5) · ไม่มีคีย์ = แจ้งให้ใส่ ไม่ยิงคำขอ (ตรวจก่อนสวิตช์ปิด Gemini: เรื่องที่ผู้ใช้ต้องแก้เองมาก่อน)
+  const apiKey = await userKeys.keyForCurrentOwner();
   // unit test ตั้งค่านี้ไว้ เพื่อให้แน่ใจว่าไม่มีทางยิงออกไปหา Gemini จริง
   if (process.env.NMT_DISABLE_GEMINI === '1') {
     throw makeError('Gemini ถูกปิดไว้ (NMT_DISABLE_GEMINI=1)', 'GEMINI_DISABLED');
@@ -241,6 +250,7 @@ async function translateText(text, profile = 'novel', options = {}) {
         onChunk,
         signal: attempt.signal,
         thinking: options.thinking,
+        apiKey,
       });
     } catch (error) {
       if (timedOut && !options.signal?.aborted) {
@@ -258,6 +268,8 @@ async function translateText(text, profile = 'novel', options = {}) {
       // มีคำแปลออกจอไปแล้ว สลับโมเดลไม่ได้ · ยกเว้น hiddenStream (คิว/แปลรวด ไม่มีใครเห็นข้อความระหว่างทาง) → เริ่มใหม่กับโมเดลถัดไปได้
       if (error.chunksEmitted && !options.hiddenStream) throw withPartial(error);
       if (error.chunksEmitted) needsRestart = true;
+      // คีย์ใช้ไม่ได้ (ถูกลบ/ปิด/ผิด) → ทุกโมเดลก็ใช้ไม่ได้ ไม่ลองตัวถัดไป
+      if (isKeyInvalid(error)) throw withPartial(makeError('คีย์ Gemini ใช้ไม่ได้ (ผิด ถูกลบ หรือถูกปิด) ไปที่เมนูบัญชี → คีย์ Gemini เพื่อใส่ใหม่', 'API_KEY_INVALID', { status: 400 }));
       if (error.status === 429) {
         const daily = isDailyLimit(error);
         const wait = retryDelayMs(error);
@@ -374,6 +386,7 @@ async function translateText(text, profile = 'novel', options = {}) {
 
 module.exports = {
   translateText,
+  isKeyInvalid,
   buildSystemInstruction,
   contextHashFor,
   legacyContextHashFor,

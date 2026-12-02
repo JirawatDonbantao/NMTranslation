@@ -18,6 +18,15 @@ function QueuePanel({ status, chapters, onCancel, onDismiss }) {
     return (
       <Notice type={run.failed || phase === 'stopped' ? 'warn' : 'ok'} onClose={onDismiss}>
         {phase === 'stopped' ? `คิวหยุดทำงาน: ${run.lastError}` : `คิวแปลเสร็จแล้ว: แปลได้ ${run.done} ตอน`}
+        {status.needsKey && (
+          <>
+            {' '}
+            <a href="#/keys" className="font-medium text-brand underline">
+              ไปใส่คีย์
+            </a>{' '}
+            (ใส่แล้วคิวทำต่อเอง)
+          </>
+        )}
         {run.failed > 0 && ` · ไม่สำเร็จ ${run.failed} ตอน (ดูข้อความสีแดงใต้ชื่อตอน แล้วกดแปลใหม่ทีละตอน)`}
         {run.requests > 0 && ` · ใช้ ${run.requests} คำขอ`}
       </Notice>

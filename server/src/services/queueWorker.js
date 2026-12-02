@@ -2,7 +2,8 @@
 // - รวดละหลายตอนในคำขอเดียว (ตัวคูณโควตา) ตอนที่รวดแล้วไม่ผ่าน → แปลเดี่ยวซ้ำ ตอนที่ผ่านเก็บไว้
 // - โควตาหมดทุกโมเดล = หยุดรอจนถึงเวลารีเซ็ต แล้วทำต่อเอง (สถานะคิวอยู่ใน DB ปิดเปิด server ก็ทำต่อได้)
 // - Gemini ล่มชั่วคราว = รอแล้วลองใหม่ (ไม่เกิน MAX_TRANSIENT ครั้งติดกัน) · ถูกบล็อก/ล้มแบบอื่น = ข้ามตอนนั้นไปตอนถัดไป
-// ทำงานในโปรเซสเดียวกับ server ทีละงาน (ไม่ขนานกัน เพื่อไม่ให้ชน RPM และลำดับศัพท์)
+// - แยกคิวรายบัญชี (เฟส 4.5c): แต่ละคนใช้คีย์/โควตาของตัวเอง · คนหนึ่งรอโควตา/ไม่มีคีย์ ไม่ขวางคนอื่น
+//   ในบัญชีเดียวกันทำทีละงาน (ลำดับศัพท์ + RPM ของคีย์นั้น) · ทำพร้อมกันได้ไม่เกิน MAX_PARALLEL บัญชี ที่เหลือรอที่ว่าง
 const chapterRepo = require('../db/chapterRepo');
 const seriesRepo = require('../db/glossaryRepo');
 const { translateChapter, toErrorResponse } = require('./translationService');
@@ -16,18 +17,32 @@ const BATCH_MAX_CHARS = Math.max(1000, Number(process.env.NMT_BATCH_MAX_CHARS) |
 const TRANSIENT_WAIT_MS = Number(process.env.NMT_QUEUE_RETRY_MS) || 60_000;
 const MAX_TRANSIENT = 3;
 
+const MAX_PARALLEL = Math.max(1, Number(process.env.NMT_QUEUE_PARALLEL) || 2);
+
 // สถานะที่ไม่ต้องเก็บใน DB (หายตอนปิด server ได้ ไม่กระทบคิว)
+// workers: บัญชี → สถานะคิวของบัญชีนั้น · state: ส่วนที่ใช้ร่วมกัน (id ตอน/เรื่องไม่ซ้ำข้ามบัญชี)
+const workers = new Map();
 const state = {
-  running: false, // ลูปกำลังทำงาน
-  current: null, // { seriesId, chapterIds, startedAt, mode: 'batch'|'single' }
-  waiting: null, // { seriesId, until, reason } รอโควตา/รอ Gemini กลับมา
-  timer: null,
-  abort: null, // AbortController ของคำขอที่กำลังยิง
+  active: 0, // จำนวนบัญชีที่กำลังทำ
+  slotQueue: [], // บัญชีที่รอที่ว่าง (เต็ม MAX_PARALLEL)
   singleOnly: new Set(), // ตอนที่รวดแล้วไม่ผ่าน → ต้องแปลเดี่ยว
   runs: new Map(), // seriesId → { total, done, failed, requests, lastError } ของรอบนี้ (ใช้ทำแถบความคืบหน้า)
   idleWaiters: [],
-  again: false, // มีคนสั่งเริ่มระหว่างลูปกำลังจบ → วนอีกรอบ
 };
+function workerOf(owner) {
+  if (!workers.has(owner)) {
+    workers.set(owner, {
+      owner,
+      running: false, // ลูปกำลังทำงาน
+      current: null, // { seriesId, chapterIds, startedAt, mode: 'batch'|'single' }
+      waiting: null, // { seriesId, until, reason } รอโควตา/รอ Gemini กลับมา/ไม่มีคีย์ (until = null)
+      timer: null,
+      abort: null, // AbortController ของคำขอที่กำลังยิง
+      again: false, // มีคนสั่งเริ่มระหว่างลูปกำลังจบ → วนอีกรอบ
+    });
+  }
+  return workers.get(owner);
+}
 
 const runOf = (seriesId) => {
   if (!state.runs.has(seriesId)) state.runs.set(seriesId, { total: 0, done: 0, failed: 0, requests: 0, lastError: null });
@@ -68,30 +83,28 @@ function estimateRequests(lengths) {
   return requests;
 }
 
-function schedule(ms) {
-  clearTimeout(state.timer);
-  state.timer = setTimeout(() => {
-    state.timer = null;
-    state.waiting = null;
-    start();
+function schedule(w, ms) {
+  clearTimeout(w.timer);
+  w.timer = setTimeout(() => {
+    w.timer = null;
+    w.waiting = null;
+    startOwner(w.owner);
   }, Math.max(0, ms));
-  state.timer.unref?.(); // ไม่ค้างโปรเซสไว้ (test จบได้)
+  w.timer.unref?.(); // ไม่ค้างโปรเซสไว้ (test จบได้)
 }
 
-function finishIdle() {
-  state.running = false;
-  state.current = null;
+// ทุกบัญชีว่าง (ไม่มีลูปทำงานและไม่มีใครรอที่) → ปลุกคนที่รอ whenIdle
+function notifyIdle() {
+  if (state.active > 0 || state.slotQueue.length) return;
   const waiters = state.idleWaiters.splice(0);
   waiters.forEach((resolve) => resolve());
 }
 
 // คำขอหนึ่งครั้ง (รวดหรือเดี่ยว) คืน 'continue' | 'wait' · ทำในนามเจ้าของเรื่อง (คิวรวมทุกบัญชี แต่แคช/โควตาเป็นของคนนั้น)
-async function runOnce(seriesId) {
-  const owner = await seriesRepo.ownerOfSeries(seriesId);
-  if (!owner) return 'continue';
-  return runAs(owner, () => runOnceAsOwner(seriesId));
+async function runOnce(w, seriesId) {
+  return runAs(w.owner, () => runOnceAsOwner(w, seriesId));
 }
-async function runOnceAsOwner(seriesId) {
+async function runOnceAsOwner(w, seriesId) {
   const series = await seriesRepo.getSeries(seriesId);
   const queued = await chapterRepo.listQueued(seriesId);
   if (!series || !queued.length) return 'continue';
@@ -103,9 +116,9 @@ async function runOnceAsOwner(seriesId) {
   }
   if (!picked.length) return 'continue';
   const run = runOf(seriesId);
-  state.current = { seriesId, chapterIds: picked.map((c) => c.id), startedAt: Date.now(), mode: picked.length > 1 ? 'batch' : 'single' };
+  w.current = { seriesId, chapterIds: picked.map((c) => c.id), startedAt: Date.now(), mode: picked.length > 1 ? 'batch' : 'single' };
   const controller = new AbortController();
-  state.abort = controller;
+  w.abort = controller;
 
   try {
     if (picked.length === 1) {
@@ -123,7 +136,7 @@ async function runOnceAsOwner(seriesId) {
           modelId: series.modelPref || null,
         },
         () => {},
-        state.abort.signal
+        w.abort.signal
       );
       await chapterRepo.saveTranslation(chapter.id, result.translation, result.model?.id);
       await chapterRepo.saveSummary(chapter.id, result.summary);
@@ -131,7 +144,7 @@ async function runOnceAsOwner(seriesId) {
       state.singleOnly.delete(chapter.id);
       run.done += 1;
     } else {
-      const { model, results } = await batch.translateBatch(picked, series, state.abort.signal);
+      const { model, results } = await batch.translateBatch(picked, series, w.abort.signal);
       for (const item of results) {
         if (item.ok) {
           await chapterRepo.saveTranslation(item.id, item.result.translation, model?.id);
@@ -162,10 +175,17 @@ async function runOnceAsOwner(seriesId) {
       for (const c of picked) await chapterRepo.markCancelled(c.id);
       return 'continue';
     }
+    // ไม่มีคีย์/คีย์ใช้ไม่ได้ (เฟส 4.5) → หยุดคิวของบัญชีนี้ บอกเหตุผล · ใส่คีย์ใหม่แล้วทำต่อเอง
+    if (response.needsKey) {
+      for (const c of picked) await chapterRepo.requeue(c.id);
+      run.lastError = response.error;
+      w.waiting = { seriesId, until: null, reason: 'key' };
+      return 'stop';
+    }
     if (error.code === 'GEMINI_DISABLED') {
       for (const c of picked) await chapterRepo.requeue(c.id);
       run.lastError = response.error;
-      state.waiting = { seriesId, until: null, reason: 'disabled' };
+      w.waiting = { seriesId, until: null, reason: 'disabled' };
       return 'stop';
     }
     run.requests += 1;
@@ -173,7 +193,7 @@ async function runOnceAsOwner(seriesId) {
     if (error.code === 'ALL_EXHAUSTED') {
       for (const c of picked) await chapterRepo.requeue(c.id);
       const until = Math.max(Date.now() + 60_000, error.resetAt ?? 0);
-      state.waiting = { seriesId, until, reason: 'quota' };
+      w.waiting = { seriesId, until, reason: 'quota' };
       run.lastError = response.error;
       console.log(`⏳ คิว: โควตาหมด รอถึง ${new Date(until).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' })}`);
       return 'wait';
@@ -183,7 +203,7 @@ async function runOnceAsOwner(seriesId) {
       run.requests -= 1;
       for (const c of picked) await chapterRepo.requeue(c.id);
       const until = Math.max(Date.now() + 60_000, error.until ?? 0);
-      state.waiting = { seriesId, until, reason: error.reason === 'busy' ? 'busy' : 'quota' };
+      w.waiting = { seriesId, until, reason: error.reason === 'busy' ? 'busy' : 'quota' };
       run.lastError = response.error;
       return 'wait';
     }
@@ -192,7 +212,7 @@ async function runOnceAsOwner(seriesId) {
       run.requests -= 1;
       for (const c of picked) await chapterRepo.requeue(c.id);
       const until = Math.max(Date.now() + 30_000, error.busyUntil ?? 0);
-      state.waiting = { seriesId, until, reason: 'busy' };
+      w.waiting = { seriesId, until, reason: 'busy' };
       run.lastError = response.error;
       return 'wait';
     }
@@ -202,7 +222,7 @@ async function runOnceAsOwner(seriesId) {
     run.transient = (run.transient ?? 0) + 1;
     if (transient && run.transient <= MAX_TRANSIENT) {
       for (const c of picked) await chapterRepo.requeue(c.id);
-      state.waiting = { seriesId, until: Date.now() + TRANSIENT_WAIT_MS, reason: 'busy' };
+      w.waiting = { seriesId, until: Date.now() + TRANSIENT_WAIT_MS, reason: 'busy' };
       run.lastError = response.error;
       return 'wait';
     }
@@ -222,20 +242,20 @@ async function runOnceAsOwner(seriesId) {
     run.transient = 0;
     return 'continue';
   } finally {
-    state.abort = null;
-    state.current = null;
+    w.abort = null;
+    w.current = null;
   }
 }
 
-async function loop() {
+async function loop(w) {
   try {
     for (;;) {
-      state.again = false;
-      const seriesId = await chapterRepo.nextQueuedSeries();
+      w.again = false;
+      const seriesId = await chapterRepo.nextQueuedSeries(w.owner);
       if (seriesId === null) break;
-      const outcome = await runOnce(seriesId);
+      const outcome = await runOnce(w, seriesId);
       if (outcome === 'wait') {
-        schedule(state.waiting.until - Date.now());
+        schedule(w, w.waiting.until - Date.now());
         break;
       }
       if (outcome === 'stop') break;
@@ -244,53 +264,79 @@ async function loop() {
     console.error('คิวแปลสะดุด', error);
   } finally {
     // รอบของเรื่องที่คิวหมดแล้วและไม่ได้รออยู่ = จบรอบ (เก็บผลไว้ให้หน้าเว็บอ่านได้จนกว่าจะเริ่มรอบใหม่)
-    finishIdle();
-    if (state.again && !state.timer) {
-      state.again = false;
-      start();
-    }
+    w.running = false;
+    w.current = null;
+    state.active -= 1;
+    if (w.again && !w.timer && !w.waiting) startOwner(w.owner);
+    // ให้ที่ว่างกับบัญชีที่รออยู่
+    while (state.active < MAX_PARALLEL && state.slotQueue.length) startOwner(state.slotQueue.shift());
+    notifyIdle();
   }
 }
 
-// เริ่มทำงาน (เรียกซ้ำได้ ถ้ากำลังทำอยู่หรือรอเวลาอยู่ก็ไม่ทำอะไร)
-// ลูปดูเองว่ามีคิวไหม (ไม่มี = จบทันที)
-function start() {
-  if (state.running) state.again = true;
-  if (state.running || state.timer) return;
-  state.running = true;
-  state.waiting = null;
-  loop(); // ไม่รอ: ลูปคิวทำงานเบื้องหลัง จบเองและดัก error ข้างในแล้ว
+// เริ่มคิวของบัญชีหนึ่ง (เรียกซ้ำได้ กำลังทำ/รอเวลาอยู่ = ไม่ทำอะไร) · ที่เต็ม = ต่อแถวรอ
+function startOwner(owner) {
+  const w = workerOf(owner);
+  if (w.running) w.again = true;
+  if (w.running || w.timer) return;
+  if (state.active >= MAX_PARALLEL) {
+    if (!state.slotQueue.includes(owner)) state.slotQueue.push(owner);
+    return;
+  }
+  state.slotQueue = state.slotQueue.filter((o) => o !== owner);
+  state.active += 1;
+  w.running = true;
+  w.waiting = null;
+  loop(w); // ไม่รอ: ลูปคิวทำงานเบื้องหลัง จบเองและดัก error ข้างในแล้ว
 }
+
+// เริ่มทำงาน: owner = บัญชีเดียว · ไม่ระบุ = ทุกบัญชีที่มีคิวค้าง (ตอนเปิด server)
+async function start(owner) {
+  if (owner) return startOwner(owner);
+  try {
+    for (const each of await chapterRepo.queuedOwners()) startOwner(each);
+  } catch (error) {
+    console.error('เริ่มคิวไม่สำเร็จ', error);
+  }
+}
+
+const ownerOf = (seriesId) => seriesRepo.ownerOfSeries(seriesId);
+// คิวที่กำลังทำ/รอ เรื่องนี้อยู่
+const workerWith = (seriesId) => [...workers.values()].find((w) => w.current?.seriesId === seriesId || w.waiting?.seriesId === seriesId);
 
 // เพิ่มเข้าคิว ids = null → ทุกตอนที่ยังไม่แปล · คืนจำนวนที่เพิ่ม
 async function enqueue(seriesId, ids = null) {
+  const owner = await ownerOf(seriesId);
   const added = await chapterRepo.enqueue(seriesId, ids);
+  if (!owner) return added;
+  const w = workerOf(owner);
   if (added) {
     const run = runOf(seriesId);
     const { queued, translating } = await chapterRepo.queueCounts(seriesId);
     // เริ่มรอบใหม่ถ้าคิวของเรื่องนี้ว่างอยู่ก่อนหน้า
     if (queued + translating === added) Object.assign(run, { total: 0, done: 0, failed: 0, requests: 0, lastError: null, transient: 0 });
     run.total += added;
-    // กดเพิ่มคิวระหว่างรอ Gemini ที่ปิดไว้/ล่ม → ลองใหม่เลย (ระหว่างรอโควตาไม่ต้อง เดี๋ยวก็ชนอีก)
-    if (state.waiting && state.waiting.reason !== 'quota') {
-      clearTimeout(state.timer);
-      state.timer = null;
-      state.waiting = null;
+    // กดเพิ่มคิวระหว่างรอ Gemini ที่ปิดไว้/ล่ม/ไม่มีคีย์ → ลองใหม่เลย (ระหว่างรอโควตาไม่ต้อง เดี๋ยวก็ชนอีก)
+    if (w.waiting && w.waiting.reason !== 'quota') {
+      clearTimeout(w.timer);
+      w.timer = null;
+      w.waiting = null;
     }
   }
-  start();
+  startOwner(owner);
   return added;
 }
 
 // ยกเลิกคิวของเรื่อง: เอาตอนที่รอออก + หยุดคำขอที่กำลังยิงอยู่ (ถ้าเป็นของเรื่องนี้)
 async function cancel(seriesId) {
   const removed = await chapterRepo.dequeueAll(seriesId);
-  if (state.current?.seriesId === seriesId) state.abort?.abort();
-  if (state.waiting?.seriesId === seriesId) {
-    clearTimeout(state.timer);
-    state.timer = null;
-    state.waiting = null;
-    start(); // เรื่องอื่นอาจมีคิวรออยู่
+  const w = workerWith(seriesId);
+  if (w?.current?.seriesId === seriesId) w.abort?.abort();
+  if (w?.waiting?.seriesId === seriesId) {
+    clearTimeout(w.timer);
+    w.timer = null;
+    w.waiting = null;
+    startOwner(w.owner); // เรื่องอื่นของบัญชีนี้อาจมีคิวรออยู่
   }
   state.runs.delete(seriesId);
   return removed;
@@ -301,18 +347,21 @@ async function status(seriesId) {
   const { queued, translating } = await chapterRepo.queueCounts(seriesId);
   const run = state.runs.get(seriesId) ?? { total: 0, done: 0, failed: 0, requests: 0, lastError: null };
   const untranslated = await chapterRepo.listUntranslated(seriesId);
+  const owner = await ownerOf(seriesId);
+  const w = workers.get(owner) ?? { current: null, waiting: null };
   const mine = (s) => s?.seriesId === seriesId;
   let phase = 'idle';
-  if (mine(state.current)) phase = 'translating';
-  else if (mine(state.waiting)) phase = state.waiting.reason === 'quota' ? 'waiting_quota' : state.waiting.reason === 'disabled' ? 'stopped' : 'waiting_retry';
-  else if (queued) phase = state.current || state.waiting ? 'waiting_other' : 'queued';
+  if (mine(w.current)) phase = 'translating';
+  else if (mine(w.waiting)) phase = w.waiting.reason === 'quota' ? 'waiting_quota' : ['disabled', 'key'].includes(w.waiting.reason) ? 'stopped' : 'waiting_retry';
+  else if (queued) phase = w.current || w.waiting || state.slotQueue.includes(owner) ? 'waiting_other' : 'queued';
   const queuedLengths = (await chapterRepo.listQueued(seriesId)).map((c) => c.sourceText.length);
   return {
     phase,
     queued,
     translating,
-    current: mine(state.current) ? { chapterIds: state.current.chapterIds, mode: state.current.mode, startedAt: state.current.startedAt } : null,
-    resumeAt: mine(state.waiting) ? state.waiting.until : null,
+    current: mine(w.current) ? { chapterIds: w.current.chapterIds, mode: w.current.mode, startedAt: w.current.startedAt } : null,
+    resumeAt: mine(w.waiting) ? w.waiting.until : null,
+    needsKey: Boolean(mine(w.waiting) && w.waiting.reason === 'key'),
     run: { total: Math.max(run.total, run.done + run.failed + queued + translating), done: run.done, failed: run.failed, requests: run.requests, lastError: run.lastError },
     // บอกล่วงหน้า: ตอนในคิวต้องใช้อีกกี่คำขอ / ถ้ากดแปลทุกตอนที่ยังไม่แปลต้องใช้กี่คำขอ
     estimate: {
@@ -324,24 +373,24 @@ async function status(seriesId) {
   };
 }
 
-// สำหรับ test: รอจนคิวว่าง/หยุดรอ
+// สำหรับ test: รอจนคิวว่าง/หยุดรอ (ทุกบัญชี)
 function whenIdle() {
-  if (!state.running) return Promise.resolve();
+  if (state.active === 0 && !state.slotQueue.length) return Promise.resolve();
   return new Promise((resolve) => state.idleWaiters.push(resolve));
 }
 
 // สำหรับ test: ล้างสถานะในหน่วยความจำ
 function reset() {
-  clearTimeout(state.timer);
-  state.timer = null;
-  state.waiting = null;
+  for (const w of workers.values()) clearTimeout(w.timer);
+  workers.clear();
+  state.slotQueue = [];
   state.singleOnly.clear();
   state.runs.clear();
 }
 
 // กำลังแปลตอนนี้อยู่ในคิวไหม (ลบตอน/เรื่อง → หยุด)
 function stopChapter(chapterId) {
-  if (state.current?.chapterIds.includes(chapterId)) state.abort?.abort();
+  for (const w of workers.values()) if (w.current?.chapterIds.includes(chapterId)) w.abort?.abort();
 }
 
-module.exports = { stopChapter, start, enqueue, cancel, status, whenIdle, reset, estimateRequests, pickBatch, BATCH_SIZE, BATCH_MAX_CHARS };
+module.exports = { MAX_PARALLEL, stopChapter, start, enqueue, cancel, status, whenIdle, reset, estimateRequests, pickBatch, BATCH_SIZE, BATCH_MAX_CHARS };
