@@ -65,21 +65,10 @@ function pairCost(s, t, ratio) {
   return cost;
 }
 
-// คืน { aligned, ops, rows, problems, sourceCount, translationCount }
-// rows เรียงตามต้นฉบับ: { kind, sourceIndexes, translationIndexes, source, translation }
-//   kind: ok | missing (AI ตกหล่น) | extra (AI เติมเอง) | merged (AI รวม) | split (AI แตก)
-// problems: แถวที่ไม่ใช่ ok (เลขย่อหน้าเริ่มที่ 0)
-function alignChapter(sourceText, translation) {
-  const S = splitParagraphs(sourceText).map((p) => p.text.trim());
-  const T = splitParagraphs(translation).map((p) => p.text.trim());
-  const n = S.length;
-  const m = T.length;
-  const fs = S.map(features);
-  const ft = T.map(features);
-  const total = (list) => list.reduce((sum, f) => sum + f.length, 0);
-  const ratio = n && m ? Math.max(0.3, Math.min(3, total(ft) / Math.max(1, total(fs)))) : 1;
-
-  // cost[i][j] = ความแปลกน้อยสุดของการจับคู่ S[0..i) กับ T[0..j)
+// ตารางความแปลกน้อยสุด: cost[i][j] = จับคู่ S[0..i) กับ T[0..j) · step = ก้าวสุดท้ายของทางที่ดีที่สุด
+function bestPaths(fs, ft, ratio) {
+  const n = fs.length;
+  const m = ft.length;
   const INF = Number.POSITIVE_INFINITY;
   const cost = Array.from({ length: n + 1 }, () => new Float64Array(m + 1).fill(INF));
   const step = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(null));
@@ -103,6 +92,45 @@ function alignChapter(sourceText, translation) {
       if (i < n && j + 1 < m) relax(i + 1, j + 2, pairCost(fs[i], joinFeatures(ft[j], ft[j + 1]), ratio) + COST.split, 'split');
     }
   }
+  return { cost, step };
+}
+
+// ความมั่นใจของจุด "ตกหล่น" (2 ธ.ค. 2026 ต่อ): ถ้าสมมุติว่าตกหล่นที่ย่อหน้าอื่นแล้วคะแนนแทบเท่ากัน = ไม่แน่ใจว่าตรงไหน
+// บทสั้น/บรรทัดหน้าตาคล้ายกันหมด (เจอใน test เบราว์เซอร์) ตัวจับคู่เคยชี้ผิดแบบมั่นใจ → ตอนนี้บอกเป็นช่วงแทน
+// ทางที่ดีที่สุดที่มีการตกหล่นที่ d = min over j ของ (ต้น→(d,j)) + drop + ((d+1,j)→ปลาย) · ปลายคำนวณจากตารางของลำดับกลับด้าน
+const UNSURE_MARGIN = 1.0;
+function dropCandidates(forward, backward, n, m, margin = UNSURE_MARGIN) {
+  const best = forward[n][m];
+  const out = [];
+  for (let d = 0; d < n; d++) {
+    let cheapest = Number.POSITIVE_INFINITY;
+    let before = 0;
+    for (let j = 0; j <= m; j++) {
+      const total = forward[d][j] + COST.drop + backward[n - d - 1][m - j];
+      if (total < cheapest) [cheapest, before] = [total, j];
+    }
+    // before = ใส่คำแปลของย่อหน้า d ก่อนบรรทัดคำแปลที่ before (ตำแหน่งที่ทางนั้นใช้)
+    if (cheapest <= best + margin) out.push({ sourceIndex: d, before });
+  }
+  return out;
+}
+
+// คืน { aligned, ops, rows, problems, sourceCount, translationCount }
+// rows เรียงตามต้นฉบับ: { kind, sourceIndexes, translationIndexes, source, translation }
+//   kind: ok | missing (AI ตกหล่น) | extra (AI เติมเอง) | merged (AI รวม) | split (AI แตก)
+//   missing มีเพิ่ม: candidates (ย่อหน้าที่อาจเป็นจุดตกหล่นได้พอๆ กัน) · unsure = ชี้จุดเดียวไม่ได้ · span = [ต้น, ท้าย] ของช่วง
+// problems: แถวที่ไม่ใช่ ok (เลขย่อหน้าเริ่มที่ 0)
+function alignChapter(sourceText, translation) {
+  const S = splitParagraphs(sourceText).map((p) => p.text.trim());
+  const T = splitParagraphs(translation).map((p) => p.text.trim());
+  const n = S.length;
+  const m = T.length;
+  const fs = S.map(features);
+  const ft = T.map(features);
+  const total = (list) => list.reduce((sum, f) => sum + f.length, 0);
+  const ratio = n && m ? Math.max(0.3, Math.min(3, total(ft) / Math.max(1, total(fs)))) : 1;
+
+  const { cost, step } = bestPaths(fs, ft, ratio);
 
   // ย้อนเส้นทาง
   const ops = [];
@@ -113,13 +141,31 @@ function alignChapter(sourceText, translation) {
   }
   ops.reverse();
 
+  const missing = ops.filter((op) => op.kind === 'missing');
+  if (missing.length) {
+    const backward = bestPaths([...fs].reverse(), [...ft].reverse(), ratio).cost;
+    const candidates = dropCandidates(cost, backward, n, m);
+    // จับแต่ละจุดตกหล่นกับผู้สมัครที่อยู่ระหว่างจุดตกหล่นข้างเคียง (ตกหล่นหลายจุดไม่ปนกัน)
+    missing.forEach((op, index) => {
+      const k = op.sourceIndexes[0];
+      const low = index > 0 ? Math.floor((missing[index - 1].sourceIndexes[0] + k) / 2) + 1 : 0;
+      const high = index < missing.length - 1 ? Math.floor((k + missing[index + 1].sourceIndexes[0]) / 2) : n - 1;
+      const mine = candidates.filter((c) => c.sourceIndex >= low && c.sourceIndex <= high);
+      if (!mine.some((c) => c.sourceIndex === k)) mine.push({ sourceIndex: k, before: null });
+      mine.sort((a, b) => a.sourceIndex - b.sourceIndex);
+      op.candidates = mine;
+      op.span = [mine[0].sourceIndex, mine[mine.length - 1].sourceIndex];
+      op.unsure = op.span[1] > op.span[0];
+    });
+  }
+
   const rows = ops.map((op) => ({
     ...op,
     source: op.sourceIndexes.length ? op.sourceIndexes.map((k) => S[k]).join('\n') : null,
     translation: op.translationIndexes.length ? op.translationIndexes.map((k) => T[k]).join('\n') : null,
   }));
   const problems = ops.filter((op) => op.kind !== 'ok');
-  return { aligned: problems.length === 0 && n === m, ops, rows, problems, sourceCount: n, translationCount: m };
+  return { aligned: problems.length === 0 && n === m, ops, rows, problems, sourceCount: n, translationCount: m, S };
 }
 
 function range(from, to) {
@@ -133,6 +179,7 @@ const LABEL = { missing: 'AI ตกหล่น', extra: 'AI เติมเอ�
 function describeProblems(problems, limit = 4) {
   if (!problems.length) return null;
   const where = (op) => {
+    if (op.unsure) return `1 ย่อหน้า ในช่วงต้นฉบับ ${op.span[0]}–${op.span[1]} (ไม่แน่ใจว่าย่อหน้าไหน)`;
     if (op.sourceIndexes.length) return `ต้นฉบับย่อหน้าที่ ${op.sourceIndexes.join('–')}`;
     return `คำแปลบรรทัดที่ ${op.translationIndexes.join('–')}`;
   };
@@ -152,7 +199,14 @@ function alignForView(sourceText, translation) {
   const gaps = [];
   for (const row of result.rows) {
     if (!row.translationIndexes.length) {
-      gaps.push({ before: pairs.length, sourceIndexes: row.sourceIndexes, source: row.source });
+      const gap = { before: pairs.length, sourceIndexes: row.sourceIndexes, source: row.source };
+      // ไม่แน่ใจ: ส่งย่อหน้าที่อาจเป็นจุดตกหล่นทั้งหมด ให้ผู้ใช้เลือกเอง (ไม่เดาใส่ให้)
+      if (row.unsure) {
+        gap.unsure = true;
+        gap.span = row.span;
+        gap.candidates = row.candidates.map((c) => ({ ...c, before: c.before ?? pairs.length, source: result.S[c.sourceIndex] }));
+      }
+      gaps.push(gap);
       continue;
     }
     for (const t of row.translationIndexes) {

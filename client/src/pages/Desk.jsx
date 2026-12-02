@@ -382,8 +382,8 @@ function Desk({ seriesId, route }) {
       key={`gap-${gap.sourceIndexes[0]}`}
       gap={gap}
       busy={busy}
-      onSuggest={() => suggestParagraph(gap.sourceIndexes[0])}
-      onInsert={(text) => insertParagraph(gap.before, text)}
+      onSuggest={(sourceIndex) => suggestParagraph(sourceIndex)}
+      onInsert={(before, text) => insertParagraph(before, text)}
     />
   )
   const edited = new Set(chapter?.editedParagraphs ?? [])
@@ -568,7 +568,11 @@ function Desk({ seriesId, route }) {
                               ? jumpTo(p.translationIndexes[0])
                               : document.getElementById(`desk-gap-${p.sourceIndexes[0]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
                           const label = { missing: 'AI ตกหล่น', extra: 'AI เติมเอง', merged: 'AI รวมย่อหน้า', split: 'AI แตกย่อหน้า' }[p.kind]
-                          const where = p.sourceIndexes.length ? `ต้นฉบับย่อหน้าที่ ${p.sourceIndexes.join('–')}` : `คำแปลบรรทัดที่ ${p.translationIndexes.join('–')}`
+                          const where = p.unsure
+                            ? `1 ย่อหน้า ในช่วงต้นฉบับ ${p.span[0]}–${p.span[1]} (ไม่แน่ใจว่าย่อหน้าไหน)`
+                            : p.sourceIndexes.length
+                              ? `ต้นฉบับย่อหน้าที่ ${p.sourceIndexes.join('–')}`
+                              : `คำแปลบรรทัดที่ ${p.translationIndexes.join('–')}`
                           return (
                             <li key={`${p.kind}-${p.sourceIndexes.join()}-${p.translationIndexes.join()}`}>
                               <button type="button" className="min-h-11 cursor-pointer text-left text-translator underline sm:min-h-0" onClick={go}>

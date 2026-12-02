@@ -204,14 +204,22 @@ function Reader({ chapterId, mode }) {
   const gapNote = (gap) => (
     <div key={`gap-${gap.sourceIndexes[0]}`} className="mb-[0.9em] rounded-md border border-dashed border-accent bg-accent-soft/50 px-3 py-2 font-ui font-normal" style={{ fontSize: '0.85em', lineHeight: 1.6 }}>
       <p className="text-text-muted">
-        ยังไม่มีคำแปลตรงนี้ (AI น่าจะตกหล่น) · ต้นฉบับ:
+        {gap.unsure ? 'ยังไม่มีคำแปลแถวนี้ (AI ตกหล่น 1 ย่อหน้า ไม่แน่ใจว่าย่อหน้าไหน) · ต้นฉบับที่เป็นไปได้:' : 'ยังไม่มีคำแปลตรงนี้ (AI น่าจะตกหล่น) · ต้นฉบับ:'}
         {translator && (
           <a className="ml-2 text-translator underline" href={`#/s/${chapter.seriesId}/desk?ch=${chapter.id}`}>
             เติมในโต๊ะนักแปล
           </a>
         )}
       </p>
-      <p lang="en">{gap.source}</p>
+      {gap.unsure ? (
+        gap.candidates.map((c) => (
+          <p key={c.sourceIndex} lang="en">
+            · {c.source}
+          </p>
+        ))
+      ) : (
+        <p lang="en">{gap.source}</p>
+      )}
     </div>
   )
   const editedSet = new Set(chapter.editedParagraphs ?? [])

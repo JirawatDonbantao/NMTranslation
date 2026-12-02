@@ -48,6 +48,21 @@ test('"Who are you?" หาย (แบบที่วัฒน์เจอ) → 
   assert.match(view.summary, /AI ตกหล่น ต้นฉบับย่อหน้าที่ 3/); // เลขเริ่มที่ 0 แบบโต๊ะนักแปล (ชื่อบท = 0)
 });
 
+test('บทสั้นที่บรรทัดหน้าตาเหมือนกันหมด: ไม่ชี้ผิดแบบมั่นใจ · บอกเป็นช่วงพร้อมย่อหน้าที่อาจหายให้ผู้ใช้เลือก', () => {
+  // เคสจาก test เบราว์เซอร์ (2 ธ.ค.): เคยชี้ว่าชื่อบทหาย ทั้งที่ "Two." หาย
+  const source = 'Chapter 1: Title 14\n\nOne 14.\n\nTwo.\n\nThree.\n\nFour.';
+  const thai = 'บทที่ 1: ทดสอบ\n\nคำแปลย่อหน้า 1\n\nคำแปลย่อหน้า 3\n\nคำแปลย่อหน้า 4';
+  const view = alignForView(source, thai);
+  assert.equal(view.gaps.length, 1);
+  const gap = view.gaps[0];
+  assert.equal(gap.unsure, true);
+  assert.ok(gap.candidates.some((c) => c.source === 'Two.' && c.before === 2), 'ย่อหน้าที่หายจริงอยู่ในตัวเลือก พร้อมตำแหน่งใส่ที่ถูก');
+  assert.match(view.summary, /ไม่แน่ใจว่าย่อหน้าไหน/);
+  // บทจริงที่ชัดเจน ("Who are you?") ยังชี้จุดเดียวแบบมั่นใจ
+  const clear = alignForView(join(SOURCE), join(without(THAI, 3)));
+  assert.equal(clear.gaps[0].unsure, undefined);
+});
+
 test('รวม / แตก / เติม / จำนวนเท่าเดิมแต่คู่เลื่อน → ชี้ถูกที่', () => {
   const merged = [...THAI.slice(0, 1), `${THAI[1]} ${THAI[2]}`, ...THAI.slice(3)];
   assert.deepEqual(alignChapter(join(SOURCE), join(merged)).problems.map((p) => [p.kind, p.sourceIndexes]), [['merged', [1, 2]]]);

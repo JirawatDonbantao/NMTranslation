@@ -309,13 +309,17 @@ test('ย่อหน้าหาย: ห้องอ่านแสดงต้
   const { series, chapters } = await story(1, { done: true })
   const id = chapters[0].id
   // จำลอง AI ตกหล่นย่อหน้า "Two." (บรรทัดที่ 2)
+  // บทนี้สั้นมากและคำแปลปลอมยาวเท่ากันทุกบรรทัด จึงไม่มีเบาะแสว่าหายตรงไหน
+  // รอบแรก (7fbf429) ตัวจับคู่ชี้ผิดแบบมั่นใจว่าชื่อบทหาย → ตอนนี้ต้องบอก "ไม่แน่ใจ" แล้วให้ผู้ใช้เลือกย่อหน้าเอง
   await api('DELETE', `/chapters/${id}/paragraphs/2`)
   await b.mode('translator')
   await b.load(`#/s/${series.id}/ch/1`)
-  await b.see('ยังไม่มีคำแปลตรงนี้ (AI น่าจะตกหล่น)')
+  await b.see('ไม่แน่ใจว่าย่อหน้าไหน')
   await b.see('Two.')
   await b.load(`#/s/${series.id}/desk?ch=${id}`)
-  await b.see('AI ตกหล่น ต้นฉบับย่อหน้าที่ 2')
+  await b.see('AI ตกหล่น 1 ย่อหน้า ในช่วงต้นฉบับ')
+  assert.equal(await b.run(`[...document.querySelectorAll('button')].find((x) => x.textContent.includes('เลือกย่อหน้าทางซ้ายก่อน'))?.disabled ?? null`), true, 'ยังไม่เลือก = เติมไม่ได้ (ระบบไม่เดาใส่ให้)')
+  await b.run(`[...document.querySelectorAll('label')].find((l) => l.innerText.includes('Two.')).querySelector('input').click()`)
   await b.click('เติมคำแปลย่อหน้านี้')
   await b.until(`!!document.querySelector('li textarea')`)
   await b.fill('li textarea', 'สอง')
