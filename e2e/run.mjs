@@ -305,6 +305,29 @@ test('ถังขยะ: ลบตอน = ย้ายไปถัง กู�
   assert.deepEqual((await api('GET', `/series/${series.id}/trash`)).chapters, [])
 })
 
+test('ย่อหน้าหาย: ห้องอ่านแสดงต้นฉบับตรงที่หาย · โต๊ะนักแปลชี้จุดแล้วเติมเฉพาะย่อหน้านั้นได้ คำเตือนหาย', async (b) => {
+  const { series, chapters } = await story(1, { done: true })
+  const id = chapters[0].id
+  // จำลอง AI ตกหล่นย่อหน้า "Two." (บรรทัดที่ 2)
+  await api('DELETE', `/chapters/${id}/paragraphs/2`)
+  await b.mode('translator')
+  await b.load(`#/s/${series.id}/ch/1`)
+  await b.see('ยังไม่มีคำแปลตรงนี้ (AI น่าจะตกหล่น)')
+  await b.see('Two.')
+  await b.load(`#/s/${series.id}/desk?ch=${id}`)
+  await b.see('AI ตกหล่น ต้นฉบับย่อหน้าที่ 2')
+  await b.click('เติมคำแปลย่อหน้านี้')
+  await b.until(`!!document.querySelector('li textarea')`)
+  await b.fill('li textarea', 'สอง')
+  await b.key('Enter')
+  await b.until(`!document.body.innerText.includes('AI น่าจะตกหล่น')`)
+  const after = await api('GET', `/chapters/${id}`)
+  assert.equal(after.paragraphs.aligned, true)
+  assert.equal(after.error, null)
+  assert.equal(after.paragraphs.pairs[2].translation, 'สอง')
+  await b.mode('reader')
+})
+
 // เลือกคำในย่อหน้าคำแปลแบบลากเมาส์
 const select = (index, word, side = 'target') => `(() => { const box = document.querySelector('[data-pick=${side}][data-para="${index}"]'); const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); let n; while ((n = walk.nextNode())) { const at = n.data.indexOf(${JSON.stringify(word)}); if (at < 0) continue; const r = document.createRange(); r.setStart(n, at); r.setEnd(n, at + ${word.length}); getSelection().removeAllRanges(); getSelection().addRange(r); return true } return false })()`
 
