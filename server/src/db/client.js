@@ -82,7 +82,8 @@ function sqliteDriver() {
 function pgliteDriver() {
   const { PGlite } = require('@electric-sql/pglite');
   // int8 (COUNT, เวลาแบบ ms) → ตัวเลข ให้เหมือน SQLite และ pg ข้างล่าง
-  const pg = new PGlite({ parsers: { 20: (v) => Number(v), 1700: (v) => Number(v) } });
+  // NMT_PGLITE_DIR = เก็บเป็นไฟล์ (ใช้ลองข้อมูลที่ย้ายแล้วในเครื่อง) · ไม่ตั้ง = ในหน่วยความจำ
+  const pg = new PGlite(process.env.NMT_PGLITE_DIR || undefined, { parsers: { 20: (v) => Number(v), 1700: (v) => Number(v) } });
   const conn = singleConnection({
     query: async (sql, params) => {
       const result = await pg.query(convert(sql, true), params);
@@ -100,7 +101,7 @@ function postgresDriver(url) {
   types.setTypeParser(20, (v) => Number(v)); // COUNT(*) เป็น bigint → ตัวเลข
   types.setTypeParser(1700, (v) => Number(v));
   // allowExitOnIdle: ไม่มีงานค้าง = ให้โปรเซสจบได้ (สคริปต์/test) · server มีพอร์ตเปิดค้างอยู่แล้ว
-  const pool = new Pool({ connectionString: url, max: Number(process.env.NMT_DB_POOL) || 5, allowExitOnIdle: true });
+  const pool = new Pool(require('./pgConfig').pgConfig(url, { max: Number(process.env.NMT_DB_POOL) || 5, allowExitOnIdle: true }));
   // test บน Postgres จริง: แต่ละโปรเซสใช้ schema ของตัวเอง (ไฟล์ test รันพร้อมกันได้ ไม่เห็นข้อมูลกัน)
   if (process.env.NMT_TEST_ISOLATE === '1') {
     const schema = `t_${process.pid}_${Date.now().toString(36)}`;
