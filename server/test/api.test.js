@@ -107,7 +107,7 @@ test('แปล: แคชแยกตาม Glossary และรายงา�
   const glossaryEntries = matchEntries(text, await repo.listEntries(series.id));
   // เลือกเรื่องไว้ = ขอศัพท์ + สรุปตอน · เรื่องใหม่ที่ยังไม่มีโน้ตสไตล์ = ขอโน้ตสไตล์ที่เสนอด้วย (เฟส 3)
   const hash = contextHashFor(
-    buildSystemInstruction('novel', { glossaryEntries, styleNote: '', collectTerms: true, summaryParts: 1, collectStyle: true })
+    buildSystemInstruction('novel', { glossaryEntries, styleNote: '', collectTerms: true, summaryParts: 1, collectStyle: true, paragraphCount: 1 })
   );
   await saveTranslation(text, 'novel', hash, '"ตรวจแง่มุมของแกก่อน"');
 
@@ -303,7 +303,7 @@ test('ระบบตรวจศัพท์: ทดลองไม่ถูก
 test('แคชเก่า (คีย์แบบก่อนมีโมเดลสำรอง) ยังถูกใช้ ไม่ต้องแปลใหม่', async () => {
   const { legacyContextHashFor } = require('../src/services/geminiTranslate');
   const text = 'Legacy cached chapter text.';
-  await saveTranslation(text, 'novel', legacyContextHashFor(buildSystemInstruction('novel', {})), '"แคชรุ่นเก่า"');
+  await saveTranslation(text, 'novel', legacyContextHashFor(buildSystemInstruction('novel', { paragraphCount: 1 })), '"แคชรุ่นเก่า"');
   const result = await call('POST', '/translate', { text });
   assert.equal(result.status, 200);
   assert.equal(result.data.fromCache, true);

@@ -115,6 +115,8 @@ test('แปลทั้งเรื่องผ่านคิว: 5 ตอน 
       assert.match(calls[0].text, /<<<NMT_PART 3>>>/);
       assert.doesNotMatch(calls[0].text, /<<<NMT_PART 4>>>/);
       assert.match(calls[0].systemInstruction, /consecutive chapters/);
+      // จำนวนย่อหน้ารายตอนในรวด (2 ธ.ค. 2026)
+      assert.match(calls[0].systemInstruction, /Paragraph counts[^.]*<<<NMT_PART 1>>> = \d+, <<<NMT_PART 2>>> = \d+, <<<NMT_PART 3>>> = \d+/);
       assert.equal(calls[0].streamed, true); // stream เสมอ (กัน Node ตัดที่ 300 วิ)
       assert.equal(calls[0].hiddenStream, true);
       assert.match(calls[1].text, /Chapter 4[\s\S]*Chapter 5/);

@@ -114,6 +114,8 @@ test('แปลตอน: สถานะ draft → done, เก็บคำแ�
     assert.equal(done.chapter.status, 'done');
     assert.equal(done.chapter.titleTh, 'บทที่ 1: เริ่ม');
     assert.match(calls[0].systemInstruction, /SERIES GENRE: แฟนตาซี/);
+    // บอกจำนวนย่อหน้า + ห้ามเติมบรรทัดเอง (2 ธ.ค. 2026) · ต้นฉบับบทนี้มี 3 ย่อหน้า
+    assert.match(calls[0].systemInstruction, /The input has exactly 3 non-empty lines[\s\S]*no end markers such as "\(จบ\)"/);
   });
 
   const chapter = await call('GET', `/chapters/${first.id}`);

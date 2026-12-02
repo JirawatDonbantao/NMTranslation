@@ -12,6 +12,7 @@ const { createTermsSplitter } = require('./termExtraction');
 const { collectTerms } = require('./termCollector');
 const { wantedProfiles } = require('./characterProfile');
 const { activeRules } = require('./styleRules');
+const { splitParagraphs } = require('../utils/paragraphs');
 const { buildResult, wantsStyleSuggestion, saveStyleSuggestion } = require('./translationService');
 
 const PART_MARKER = (n) => `<<<NMT_PART ${n}>>>`;
@@ -23,6 +24,12 @@ const multiPartInstruction = (count) =>
     'Translate every chapter completely and in order, applying all the rules above to each one, and keep names, terms, and each character\'s pronouns consistent across the chapters.',
     `In your output, put the same marker line (for example ${PART_MARKER(1)}) on its own line right before each translated chapter. Copy the markers exactly; never translate, merge, renumber, or skip them, and output nothing before the first marker.`,
   ].join(' ');
+
+// จำนวนย่อหน้าของแต่ละตอน (กันโมเดลเติม "(จบ)" / "---" หรือรวมย่อหน้า · 2 ธ.ค. 2026 บท 155 เกินมา 1 ย่อหน้าในรวด)
+const partCountsInstruction = (chapters) =>
+  `Paragraph counts (non-empty lines, not counting the marker line): ${chapters
+    .map((c, i) => `${PART_MARKER(i + 1)} = ${splitParagraphs(c.sourceText).length}`)
+    .join(', ')}. Each translated chapter must have exactly that many non-empty lines, one for each source line, and nothing added such as "(จบ)", "(End)", or separator lines.`;
 
 const TERMS_ONCE =
   'Output the term list only once, after the last chapter, covering all chapters together, then the per-chapter summaries. ' +
@@ -69,6 +76,7 @@ async function translateBatch(chapters, series, signal) {
     }),
     TERMS_ONCE,
     multiPartInstruction(chapters.length),
+    partCountsInstruction(chapters),
   ].join('\n\n');
 
   console.log(`🔄 แปลรวด ${chapters.length} ตอนในคำขอเดียว (Glossary ${glossaryEntries.length} คำ)`);

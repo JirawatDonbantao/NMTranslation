@@ -57,6 +57,10 @@ if (THINKING_OVERRIDE && !Object.values(ThinkingLevel).includes(THINKING_OVERRID
   throw new Error(`GEMINI_THINKING_LEVEL ไม่ถูกต้อง: ${THINKING_OVERRIDE} (ใช้ MINIMAL, LOW, MEDIUM, HIGH)`);
 }
 
+// บอกจำนวนย่อหน้าตรงๆ: ที่ผ่านมาย่อหน้าไม่ตรงเกิดจากโมเดลเติม "(จบ)" / "---" เอง หรือรวมสองย่อหน้าเป็นหนึ่ง (2 ธ.ค. 2026)
+const paragraphCountInstruction = (count) =>
+  `The input has exactly ${count} non-empty lines (paragraphs). Your translation must also have exactly ${count} non-empty lines, one for each input line, in the same order. Do not add anything that is not in the input: no end markers such as "(จบ)" or "(End)", no "To be continued", no separator lines, and no headings or notes of your own.`;
+
 // ประกอบ systemInstruction = กฎของ profile + โน้ตสไตล์ประจำเรื่อง + Glossary เฉพาะศัพท์ที่อยู่ในบทนี้
 // collectTerms = ขอให้ Gemini ต่อท้ายคำแปลด้วยรายการศัพท์ใหม่ (Glossary อัตโนมัติ ใช้เมื่อเลือกเรื่องไว้)
 // เฟส 3: previousSummary = สรุปตอนก่อน (บริบท) · summaryParts = ขอสรุปท้ายคำตอบ (0 ไม่ขอ, 1 แปลเดี่ยว, ≥2 แปลรวด n ตอน)
@@ -74,6 +78,7 @@ function buildSystemInstruction(
     summaryParts = 0,
     collectStyle = false,
     continuationOf = '', // เฟส 3 ก้อน C: คำแปลส่วนต้นของตอนเดียวกัน (แปลต่อ/บทยาว)
+    paragraphCount = 0, // จำนวนย่อหน้าของข้อความที่ส่ง (0 = ไม่บอก) · กันโมเดลรวม/แตก/เติมบรรทัด (2 ธ.ค. 2026)
   } = {}
 ) {
   const parts = [PROFILES[profile] || PROFILES.novel];
@@ -81,6 +86,7 @@ function buildSystemInstruction(
   if (block) parts.push(block);
   if (previousSummary.trim()) parts.push(`${PREVIOUS_SUMMARY_LABEL}\n${previousSummary.trim()}`);
   if (continuationOf.trim()) parts.push(`${CONTINUATION_LABEL}\n${continuationOf.trim()}`);
+  if (paragraphCount > 0) parts.push(paragraphCountInstruction(paragraphCount));
   if (collectTerms) parts.push(TERMS_INSTRUCTION);
   if (collectTerms && profileWanted.length) parts.push(profileWantedInstruction(profileWanted));
   if (summaryParts === 1) parts.push(continuationOf.trim() ? `${SUMMARY_INSTRUCTION} ${CONTINUATION_SUMMARY_NOTE}` : SUMMARY_INSTRUCTION);

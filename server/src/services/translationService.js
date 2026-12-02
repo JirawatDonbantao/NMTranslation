@@ -54,6 +54,7 @@ async function buildContext({ text, profile, series, previousSummary = '', conti
     summaryParts: series && wantSummary ? 1 : 0,
     collectStyle,
     continuationOf,
+    paragraphCount: splitParagraphs(text).length,
   });
   return {
     allEntries,

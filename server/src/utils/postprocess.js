@@ -99,16 +99,46 @@ const LEFTOVER_PATTERNS = [
   { type: 'อักษรอื่น', regex: /[Ͱ-ϿЀ-ӿ֐-׿؀-ۿऀ-ॿ]+/g },
 ];
 
-// โมเดลบางตัวเติมบรรทัด "(จบ)" ท้ายตอนเอง ทำให้ย่อหน้าเกินต้นฉบับ → ลบทิ้ง
-// ตัดสินจากจำนวนย่อหน้า: ลบเฉพาะเมื่อคำแปลมีย่อหน้ามากกว่าต้นฉบับ (ต้นฉบับจบด้วย "The End" เอง = จำนวนเท่ากัน ไม่ลบ)
-// เดิมดูแค่ว่าประโยคสุดท้ายของต้นฉบับมีคำว่า end ไหม → บท 155 "The end had begun." เลยไม่ถูกลบ (2 ธ.ค. 2026)
-const END_MARKER = /^\s*[([]?\s*(?:จบ(?:ตอน|บท)?|the end|end)\s*[)\]]?\s*$/i;
+// บรรทัดที่โมเดลชอบเติมเองทั้งที่ต้นฉบับไม่มี → ย่อหน้าเกินต้นฉบับ เทียบรายย่อหน้าไม่ได้
+// เจอจริง: "(จบ)" ท้ายบท (บท 5, 155) · เส้นคั่น "---" ท้ายบท (บท 17) · ลองกันล่วงหน้า: "(ต่อ)", "โปรดติดตามตอนต่อไป", "คำแปล:" หัวข้อความ
+// ประเภทของบรรทัด: end = บรรทัดจบ · sep = เส้นคั่นฉาก · cont = ยังมีต่อ · preface = หัวที่โมเดลเกริ่นเอง
+const MARKER_KINDS = [
+  ['end', /^\s*[([【\-–—~*\s]*(?:จบ(?:ตอน|บท)?(?:ที่\s*\d+)?|the\s+end|end(?:\s+of\s+chapter(?:\s+\d+)?)?)[)\]】\-–—~*.!\s]*$/i],
+  ['sep', /^\s*(?:[-–—_*=~•·#]\s*){3,}$/],
+  ['cont', /^\s*[([【\-–—~*\s]*(?:ต่อ(?:ตอนหน้า)?|มีต่อ|โปรดติดตาม(?:ตอนต่อไป)?|to\s+be\s+continued)[)\]】\-–—~*.!…\s]*$/i],
+  ['preface', /^\s*(?:คำแปล|แปล(?:แล้ว)?|ฉบับแปล|translation|thai\s+translation)\s*[:：]?\s*$/i],
+];
+const kindOf = (line) => MARKER_KINDS.find(([, re]) => re.test(line))?.[0] ?? null;
 const nonEmptyLines = (value) => value.split('\n').filter((l) => l.trim()).length;
-function removeAddedEndMarker(text, sourceText = '') {
+const countKind = (lines, kind) => lines.filter((l) => l.trim() && kindOf(l) === kind).length;
+
+// ลบบรรทัดแบบข้างบนที่ "เกิน" ต้นฉบับ (ต้นฉบับมีเส้นคั่น 2 เส้น = คำแปลเก็บได้ 2 เส้น) จนจำนวนย่อหน้าเท่าต้นฉบับ
+// ทำเฉพาะเมื่อคำแปลมีย่อหน้ามากกว่าต้นฉบับ · ลบจากขอบท้าย/ขอบหัวก่อน แล้วค่อยตัวสุดท้ายที่เกิน
+// เดิม (ก่อน 2 ธ.ค. 2026) ลบแค่ "(จบ)" บรรทัดสุดท้าย และข้ามถ้าประโยคท้ายต้นฉบับมีคำว่า end → บท 155 "The end had begun." หลุด
+function removeAddedMarkerLines(text, sourceText = '') {
   const lines = text.replace(/\s+$/, '').split('\n');
-  const extra = !sourceText || nonEmptyLines(text) > nonEmptyLines(sourceText);
-  if (lines.length > 1 && extra && END_MARKER.test(lines[lines.length - 1])) lines.pop();
-  return lines.join('\n').replace(/\s+$/, '');
+  if (!sourceText) {
+    if (lines.length > 1 && kindOf(lines[lines.length - 1]) === 'end') lines.pop();
+    return lines.join('\n').replace(/\s+$/, '');
+  }
+  const sourceLines = sourceText.split('\n');
+  const target = nonEmptyLines(sourceText);
+  const nonEmptyIndexes = () => lines.map((l, i) => (l.trim() ? i : -1)).filter((i) => i >= 0);
+  while (nonEmptyLines(lines.join('\n')) > target) {
+    const indexes = nonEmptyIndexes();
+    const extraKind = (i) => {
+      const kind = kindOf(lines[i]);
+      return kind && countKind(lines, kind) > countKind(sourceLines, kind) ? kind : null;
+    };
+    const last = indexes[indexes.length - 1];
+    const first = indexes[0];
+    const pick = extraKind(last) ? last : extraKind(first) ? first : [...indexes].reverse().find(extraKind);
+    if (pick === undefined) break;
+    lines.splice(pick, 1);
+    // ไม่ให้เหลือบรรทัดว่างซ้อนกันตรงที่ลบ
+    if (pick > 0 && !lines[pick - 1]?.trim() && !lines[pick]?.trim()) lines.splice(pick, 1);
+  }
+  return lines.join('\n').replace(/^\s*\n/, '').replace(/\s+$/, '');
 }
 
 const MAX_WARNINGS = 20;
@@ -244,7 +274,7 @@ function fixThoughtMarks(sourceText, translation) {
 // sourceText (ถ้าส่งมา) ใช้เติม ? คืนตามต้นฉบับ และจัดเครื่องหมายความคิดในใจ
 function postprocessTranslation(text, sourceText = '') {
   const normalized = removeMidSentenceColons(
-    removeAddedEndMarker(
+    removeAddedMarkerLines(
       removeThaiTrailingPeriods(
         removeColonBeforeDialogue(normalizeSingleQuotes(normalizeQuotes(normalizeEllipsis(stripMarkdownLinks(text)))))
       ),
@@ -264,7 +294,7 @@ module.exports = {
   removeColonBeforeDialogue,
   removeMidSentenceColons,
   removeThaiTrailingPeriods,
-  removeAddedEndMarker,
+  removeAddedMarkerLines,
   stripMarkdownLinks,
   findLeftovers,
   findLeftoverMatches,
