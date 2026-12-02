@@ -16,7 +16,7 @@ import Desk from './pages/Desk'
 import Characters from './pages/Characters'
 import Admin from './pages/Admin'
 import WakeBanner from './components/WakeBanner'
-import { AccountError, AccountLoading, NeedsInvite, SetPassword, SignIn, Suspended } from './pages/Account'
+import { AccountError, AccountLoading, ChangePassword, NeedsInvite, SetPassword, SignIn, Suspended } from './pages/Account'
 import { AccountContext, useAccount } from './lib/useAccount'
 import { inviteCodeOf, setPendingInvite } from './lib/auth'
 import { navigate } from './lib/router'
@@ -87,6 +87,7 @@ function App({ account }) {
   else if (route.name === 'characters') page = <Characters key={`${route.id}/${route.query.get('q')}`} seriesId={route.id} route={route} />
   else if (route.name === 'translate') page = <TranslatePage />
   else if (route.name === 'admin' && account.user?.role === 'admin') page = <Admin />
+  else if (route.name === 'password' && account.auth) page = <ChangePassword />
   else if (route.name === 'desk') {
     // โต๊ะนักแปลใช้เต็มความกว้างจอ (3 คอลัมน์) ไม่จำกัด max-w เหมือนหน้าอื่น
     return (

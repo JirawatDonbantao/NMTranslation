@@ -48,6 +48,18 @@ const useTestKeys = (resolver) => {
   testKeys = resolver;
 };
 
+// error ที่แปลว่า "บัตรนี้ใช้ไม่ได้" (ให้ login ใหม่) · error อื่น (ดึงกุญแจจาก Supabase ไม่ได้ ฯลฯ) = ชั่วคราว ไม่ไล่ผู้ใช้ออก
+const INVALID_TOKEN = new Set([
+  'ERR_JWT_CLAIM_VALIDATION_FAILED',
+  'ERR_JWS_SIGNATURE_VERIFICATION_FAILED',
+  'ERR_JWS_INVALID',
+  'ERR_JWT_INVALID',
+  'ERR_JOSE_ALG_NOT_ALLOWED',
+  'ERR_JOSE_NOT_SUPPORTED',
+  'ERR_JWKS_NO_MATCHING_KEY',
+  'ERR_JWKS_MULTIPLE_MATCHING_KEYS',
+]);
+
 // บัตรผ่าน → ตัวตน { id, email, name } หรือโยน AuthError
 async function verifyToken(token) {
   if (!token) throw new AuthError('ต้องเข้าสู่ระบบก่อน', 'AUTH_REQUIRED');
@@ -61,10 +73,12 @@ async function verifyToken(token) {
     }));
   } catch (error) {
     if (error.code === 'ERR_JWT_EXPIRED') throw new AuthError('การเข้าสู่ระบบหมดอายุ เข้าสู่ระบบใหม่อีกครั้ง', 'AUTH_EXPIRED');
-    if (error.code === 'ERR_JWKS_TIMEOUT' || error.code === 'ERR_JOSE_GENERIC') throw new AuthError('ตรวจการเข้าสู่ระบบไม่ได้ชั่วคราว ลองใหม่อีกครั้ง', 'AUTH_UNAVAILABLE');
-    throw new AuthError('บัตรผ่านไม่ถูกต้อง เข้าสู่ระบบใหม่อีกครั้ง');
+    if (INVALID_TOKEN.has(error.code)) throw new AuthError('บัตรผ่านไม่ถูกต้อง เข้าสู่ระบบใหม่อีกครั้ง');
+    console.error('ตรวจบัตรผ่านไม่ได้ (ดึงกุญแจจาก Supabase ไม่ได้?)', error.code || error.message);
+    throw new AuthError('ตรวจการเข้าสู่ระบบไม่ได้ชั่วคราว ลองใหม่อีกครั้ง', 'AUTH_UNAVAILABLE');
   }
   if (typeof payload.sub !== 'string' || !payload.sub) throw new AuthError('บัตรผ่านไม่ถูกต้อง');
+  if (payload.role !== 'authenticated') throw new AuthError('บัตรผ่านไม่ใช่ของผู้ใช้');
   if (payload.is_anonymous) throw new AuthError('ต้องเข้าสู่ระบบด้วยบัญชีจริง');
   const meta = payload.user_metadata || {};
   return {

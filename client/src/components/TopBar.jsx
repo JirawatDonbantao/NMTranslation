@@ -1,4 +1,4 @@
-import { BookOpen, Languages, LogOut, Moon, Shield, Sun, UserCircle, Zap } from 'lucide-react'
+import { BookOpen, KeyRound, Languages, LogOut, Moon, Shield, Sun, UserCircle, Zap } from 'lucide-react'
 import QuotaBadge from '../QuotaBadge'
 import Logo from './Logo'
 import { IconButton } from './ui'
@@ -74,6 +74,7 @@ function TopBar() {
             icon={UserCircle}
             items={[
               { label: account.user?.email || 'บัญชีของฉัน', icon: UserCircle, disabled: true, onSelect: () => {} },
+              { label: 'เปลี่ยนรหัสผ่าน', icon: KeyRound, onSelect: () => navigate('/password') },
               account.user?.role === 'admin' && { label: 'ผู้ดูแล (บัตรเชิญ/สมาชิก)', icon: Shield, onSelect: () => navigate('/admin') },
               'line',
               { label: 'ออกจากระบบ', icon: LogOut, onSelect: signOut },

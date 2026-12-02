@@ -4,9 +4,12 @@
 // ในเครื่อง (ไม่มีระบบล็อกอิน) = ready ทันที ผู้ใช้ local แอดมิน
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { apiRequest } from '../api'
-import { authEnabled, authMessage, rememberToken, supabase } from './auth'
+import { authEnabled, authMessage, rememberToken, supabase, takeUrlError } from './auth'
 
 const LOCAL = { status: 'ready', user: { id: 'local', role: 'admin', email: null, name: 'ในเครื่อง' }, auth: false }
+
+// ลิงก์ในอีเมลหมดอายุ/ใช้แล้ว ฯลฯ: อ่านครั้งเดียวตอนเปิดเว็บ (ก่อน router อ่าน #error=…)
+const URL_ERROR = authEnabled ? takeUrlError() : null
 
 // บัญชีที่ใช้อยู่ ให้ส่วนอื่นอ่านได้ (เมนูบัญชีบนแถบบน)
 export const AccountContext = createContext(LOCAL)
@@ -15,24 +18,30 @@ export const useCurrentAccount = () => useContext(AccountContext)
 export function useAccount() {
   const [state, setState] = useState(authEnabled ? { status: 'loading' } : LOCAL)
   const recovering = useRef(false)
+  const urlError = useRef(URL_ERROR)
+  const latest = useRef(0) // ตรวจหลายรอบพร้อมกัน → ใช้ผลรอบล่าสุดเท่านั้น
 
   const check = useCallback(async () => {
     if (!authEnabled) return
+    const round = ++latest.current
+    const apply = (next) => round === latest.current && setState(next)
     const client = await supabase()
     const { data } = await client.auth.getSession()
     rememberToken(data.session?.access_token)
-    if (recovering.current) return setState({ status: 'recovery' })
-    if (!data.session) return setState({ status: 'signedOut' })
+    if (recovering.current) return apply({ status: 'recovery' })
+    if (!data.session) return apply({ status: 'signedOut', message: urlError.current })
+    urlError.current = null
     try {
       const me = await apiRequest('/me')
-      setState(me.user ? { status: 'ready', user: me.user, auth: true } : { status: 'needsInvite', email: me.email })
+      apply(me.user ? { status: 'ready', user: me.user, auth: true } : { status: 'needsInvite', email: me.email })
     } catch (error) {
-      if (error.code === 'SUSPENDED') setState({ status: 'suspended', email: data.session.user?.email })
+      if (error.code === 'SUSPENDED') apply({ status: 'suspended', email: data.session.user?.email })
       else if (error.status === 401) {
+        // server ไม่รับบัตรนี้ (หมดอายุ/ปลอม) → ออกเฉพาะเครื่องนี้แล้วให้ login ใหม่
         await client.auth.signOut({ scope: 'local' }).catch(() => {})
         rememberToken(null)
-        setState({ status: 'signedOut', message: error.message })
-      } else setState({ status: 'error', message: error.message || authMessage(error) })
+        apply({ status: 'signedOut', message: error.message })
+      } else apply({ status: 'error', message: error.message || authMessage(error) })
     }
   }, [])
 

@@ -32,8 +32,15 @@ async function insertUser({ id, email, name }, role) {
   return getUser(id);
 }
 
-// แอดมินคนแรก (อีเมลตรง NMT_ADMIN_EMAIL) ไม่ต้องใช้บัตร
-const ensureAdmin = (identity) => db.tx(async () => (await getUser(identity.id)) ?? insertUser(identity, 'admin'));
+// แอดมินคนแรก (อีเมลตรง NMT_ADMIN_EMAIL) ไม่ต้องใช้บัตร · ได้ครั้งเดียว: มีแอดมินบนเว็บแล้ว = ไม่ตั้งเพิ่ม (null)
+// กันกรณีมีคนสมัครด้วยอีเมลเดียวกันทีหลัง (เช่น ถ้าเผลอปิดยืนยันอีเมลใน Supabase)
+const ensureAdmin = (identity) =>
+  db.tx(async () => {
+    const existing = await getUser(identity.id);
+    if (existing) return existing;
+    const admins = await db.get("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND id <> 'local'");
+    return Number(admins.n) === 0 ? insertUser(identity, 'admin') : null;
+  });
 
 async function seats(now = Date.now()) {
   const members = await db.get("SELECT COUNT(*) AS n FROM users WHERE role = 'member' AND status = 'active'");

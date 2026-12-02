@@ -159,6 +159,28 @@ test('หน้าแอดมิน: สมาชิกเข้าไม่ไ
   assert.equal(amy.seriesCount, 1);
 });
 
+test('อีเมลแอดมินได้สิทธิ์ครั้งเดียว: มีแอดมินแล้ว บัญชีอื่นที่ใช้อีเมลเดียวกันไม่ได้เป็นแอดมิน', async () => {
+  const copycat = { id: '55555555-5555-4555-8555-555555555555', email: 'admin@example.com' };
+  const me = await call('GET', '/me', { as: copycat });
+  assert.deepEqual([me.status, me.body.user], [200, null]);
+  assert.equal((await call('GET', '/admin/users', { as: copycat })).status, 403);
+  assert.equal(await sql.get('SELECT id FROM users WHERE id = ?', [copycat.id]), undefined);
+});
+
+test('ดึงกุญแจจาก Supabase ไม่ได้ชั่วคราว = 503 (ไม่ไล่ผู้ใช้ออก) · บัตรที่ไม่ใช่ของผู้ใช้ (role อื่น) = 401', async () => {
+  auth.useTestKeys(async () => {
+    throw new TypeError('fetch failed');
+  });
+  try {
+    const res = await call('GET', '/series', { as: ADMIN });
+    assert.deepEqual([res.status, res.body.code], [503, 'AUTH_UNAVAILABLE']);
+  } finally {
+    auth.useTestKeys(keys.publicKey);
+  }
+  const service = await call('GET', '/series', { bearer: await token(ADMIN, { extra: { role: 'service_role' } }) });
+  assert.equal(service.status, 401);
+});
+
 test('บนเว็บแต่ไม่ได้ตั้ง SUPABASE_URL = ไม่ให้ใช้ (503) แทนที่จะเปิดโล่ง', async () => {
   delete process.env.SUPABASE_URL;
   process.env.RENDER = 'true';

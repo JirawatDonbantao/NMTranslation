@@ -1,7 +1,7 @@
 // หน้าก่อนเข้าใช้ (เฟส 4.4b): เข้าสู่ระบบ / สมัคร / ลืมรหัส / ตั้งรหัสใหม่ / ใช้บัตรเชิญ / ถูกระงับ
 // สมัครได้ทุกคน แต่ใช้งานได้เมื่อมีบัตรเชิญ (server ตรวจ) · รหัสผ่านไปที่ Supabase โดยตรง ไม่ผ่าน server เรา
 import { useEffect, useRef, useState } from 'react'
-import { KeyRound, LogIn, LogOut, Mail, RefreshCw, Ticket, UserPlus } from 'lucide-react'
+import { ArrowLeft, KeyRound, LogIn, LogOut, Mail, RefreshCw, Ticket, UserPlus } from 'lucide-react'
 import Logo from '../components/Logo'
 import { Button, Notice } from '../components/ui'
 import { inputClass } from '../lib/styles'
@@ -138,8 +138,8 @@ export function SignIn({ message }) {
   )
 }
 
-// มาจากลิงก์ "ลืมรหัสผ่าน" ในอีเมล
-export function SetPassword({ onDone }) {
+// ฟอร์มตั้งรหัสใหม่ (ใช้ทั้งตอนมาจากลิงก์ลืมรหัส และเปลี่ยนรหัสจากเมนูบัญชี)
+function PasswordForm({ onDone }) {
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
   const [busy, setBusy] = useState(false)
@@ -152,6 +152,8 @@ export function SetPassword({ onDone }) {
     try {
       const { error: failed } = await (await supabase()).auth.updateUser({ password })
       if (failed) throw failed
+      setPassword('')
+      setAgain('')
       await onDone()
     } catch (err) {
       setError(authMessage(err))
@@ -160,7 +162,7 @@ export function SetPassword({ onDone }) {
     }
   }
   return (
-    <Frame title="ตั้งรหัสผ่านใหม่">
+    <>
       {error && <Notice type="error">{error}</Notice>}
       <form onSubmit={submit} className="space-y-4">
         <Field label="รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -169,7 +171,31 @@ export function SetPassword({ onDone }) {
           บันทึกรหัสใหม่
         </Button>
       </form>
+    </>
+  )
+}
+
+// มาจากลิงก์ "ลืมรหัสผ่าน" ในอีเมล
+export function SetPassword({ onDone }) {
+  return (
+    <Frame title="ตั้งรหัสผ่านใหม่">
+      <PasswordForm onDone={onDone} />
     </Frame>
+  )
+}
+
+// เปลี่ยนรหัสจากเมนูบัญชี (#/password) · บัญชี Google ตั้งรหัสเพิ่มได้ (เข้าด้วยอีเมล+รหัสได้อีกทาง)
+export function ChangePassword() {
+  const [done, setDone] = useState(false)
+  return (
+    <div className="mx-auto max-w-sm space-y-4">
+      <title>เปลี่ยนรหัสผ่าน · NMT</title>
+      <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+        <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
+      </a>
+      <h1 className="font-reading text-2xl font-semibold">เปลี่ยนรหัสผ่าน</h1>
+      {done ? <Notice type="ok">เปลี่ยนรหัสผ่านแล้ว ครั้งหน้าเข้าสู่ระบบด้วยรหัสใหม่</Notice> : <PasswordForm onDone={() => setDone(true)} />}
+    </div>
   )
 }
 
