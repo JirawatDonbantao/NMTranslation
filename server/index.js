@@ -9,6 +9,8 @@ const { chapterInfoOf, hashSource, countWords } = require('./src/utils/chapters'
 const db = require('./src/db/client');
 const { originAllowed, sameSite } = require('./src/middleware/sameSite');
 const { streamNdjson } = require('./src/utils/ndjson');
+const { requireUser } = require('./src/middleware/requireUser');
+const { configProblem } = require('./src/services/auth');
 
 const app = express();
 
@@ -27,6 +29,9 @@ app.use(sameSite);
 app.use(cors({ exposedHeaders: ['X-NMT-Unknown'], origin: (origin, done) => done(null, !origin || originAllowed(origin)) }));
 // เพิ่มตอนทีละหลายไฟล์ได้ (ข้อความไทย 1 ตัวอักษร = 3 ไบต์)
 app.use(express.json({ limit: '32mb' }));
+// บัตรผ่าน (เฟส 4.4): บนเว็บทุกคำขอต้อง login และเป็นสมาชิก · ในเครื่อง = ผู้ใช้ local
+app.use('/api', requireUser);
+app.use('/api', require('./src/routes/authRoutes'));
 
 app.use('/api', glossaryRoutes);
 app.use('/api', chapterRoutes);
@@ -92,6 +97,12 @@ app.use((error, req, res, next) => {
 // รันตรงๆ (node index.js) ค่อยเปิดพอร์ต ส่วนตอน test จะ require ไปเปิดพอร์ตเอง
 // เปิดทุกการ์ดเครือข่าย (มือถือในวง Wi-Fi เดียวกันเรียกผ่านหน้าเว็บที่ Vite proxy มาได้)
 if (require.main === module) {
+  // บนเว็บแต่ไม่ได้ตั้งระบบล็อกอิน = ไม่ยอมเปิด (กันเผลอเปิดข้อมูลโล่ง)
+  const problem = configProblem();
+  if (problem) {
+    console.error(`ไม่เปิด server: ${problem}`);
+    process.exit(1);
+  }
   const port = Number(process.env.PORT) || 5000;
   app.listen(port, () => {
     console.log(`Server running on port ${port}`);

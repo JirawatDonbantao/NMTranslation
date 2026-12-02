@@ -39,7 +39,8 @@ test('เว็บอื่น / origin null / โดเมนแปลกที
 test('CORS_ORIGIN = ที่อยู่หน้าเว็บตอน deploy', async () => {
   process.env.CORS_ORIGIN = 'https://nmt.example/';
   try {
-    assert.equal((await call({ Origin: 'https://nmt.example', Host: 'api.example' }))[0], 200);
+    // ผ่านตัวกันเว็บอื่นแล้ว (ไม่ใช่ 403) · มี CORS_ORIGIN = อยู่บนเว็บ ยังไม่ตั้งล็อกอินจึงได้ 503 (test ใน auth.test.js)
+    assert.equal((await call({ Origin: 'https://nmt.example', Host: 'api.example' }))[0], 503);
     assert.equal((await call({ Origin: 'https://evil.example', Host: 'api.example' }))[0], 403);
   } finally {
     delete process.env.CORS_ORIGIN;
