@@ -154,3 +154,34 @@ test('ตัวเช็กเจ้าของ (owns): ของตัวเ�
   await ownership({ path: '/keys/gemini' }, fakeRes(), () => (passed = true));
   assert.equal(passed, true);
 });
+
+test('ขนาดคำขอรายเส้นทาง (limitFor): เพิ่มตอน 32 MB · ทั้งตอน/รูป 4 MB · ที่เหลือ 1 MB · ไม่สนตัวพิมพ์', () => {
+  const { limitFor, MB: M } = require('../src/middleware/bodyLimits');
+  const cases = {
+    '/api/series/5/chapters': 32,
+    '/API/Series/5/Chapters': 32,
+    '/api/translate': 4,
+    '/api/translate/stream': 4,
+    '/api/chapters/9/translation': 4,
+    '/api/series/5/glossary/import': 4,
+    '/api/series/5/cover': 4,
+    '/api/glossary/3/image': 4,
+    '/api/series/5': 1,
+    '/api/series/5/chapters/extra': 1,
+    '/api/chapters/9/paragraphs/2': 1,
+    '/api/series/5/replace': 1,
+    '/api/chapters/9/translation/x': 1,
+  };
+  for (const [path, mb] of Object.entries(cases)) assert.equal(limitFor(path), mb * M, path);
+});
+
+test('authFailLimit / trustProxy: ค่าเริ่มและค่าที่ตั้งเอง', () => {
+  withEnv({ NMT_AUTH_FAIL_LIMIT: undefined, SUPABASE_URL: undefined }, () => assert.equal(limits.authFailLimit(), null));
+  withEnv({ NMT_AUTH_FAIL_LIMIT: undefined, SUPABASE_URL: 'https://x.supabase.co' }, () => assert.equal(limits.authFailLimit(), 60));
+  withEnv({ NMT_AUTH_FAIL_LIMIT: '0', SUPABASE_URL: 'https://x.supabase.co' }, () => assert.equal(limits.authFailLimit(), null));
+  withEnv({ NMT_TRUST_PROXY: undefined, RENDER: undefined }, () => assert.equal(limits.trustProxy(), false));
+  withEnv({ NMT_TRUST_PROXY: undefined, RENDER: 'true' }, () => assert.equal(limits.trustProxy(), 1));
+  withEnv({ NMT_TRUST_PROXY: '2', RENDER: 'true' }, () => assert.equal(limits.trustProxy(), 2));
+  withEnv({ NMT_TRUST_PROXY: '0', RENDER: 'true' }, () => assert.equal(limits.trustProxy(), 0));
+  withEnv({ NMT_TRUST_PROXY: 'yes' }, () => assert.equal(limits.trustProxy(), false), 'ค่าผิด = ไม่เชื่อ');
+});

@@ -399,3 +399,87 @@ test('ตัวกันทางเข้า: ไม่สนตัวพิม
   }
   assert.deepEqual(await snapshot(ADMIN.id), before);
 });
+
+// ---------- 8 ธ.ค. 2026 (ต่อ): ขนาดคำขอรายเส้นทาง + จำกัดบัตรไม่ผ่านต่อ IP ----------
+const { MB: BODY_MB } = require('../src/middleware/bodyLimits');
+async function raw(method, url, { bearer, body, headers = {} } = {}) {
+  const h = { 'Content-Type': 'application/json', ...headers };
+  if (bearer) h.Authorization = `Bearer ${bearer}`;
+  const res = await fetch(base + url, { method, headers: h, body });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  return { status: res.status, data };
+}
+
+test('ขนาดคำขอ: ทั่วไป 1 MB · ข้อความทั้งตอน/รูป 4 MB · เพิ่มตอน 32 MB · เกิน = 413 บอกขนาดที่รับได้', async () => {
+  const t = await token(BEN);
+  const s = world.ben.seriesId;
+  const big = (bytes) => JSON.stringify({ name: 'x', text: 'a'.repeat(bytes) });
+  const tooBig = await raw('PUT', `/series/${s}`, { bearer: t, body: big(1.2 * BODY_MB) });
+  assert.deepEqual([tooBig.status, tooBig.data.code], [413, 'BODY_TOO_LARGE']);
+  assert.match(tooBig.data.error, /1 MB/);
+  // ข้อความทั้งตอน 2 MB ผ่านตัวอ่าน (ตอบเรื่องจำนวนย่อหน้า ไม่ใช่ 413)
+  const chapter = await raw('PUT', `/chapters/${world.ben.chapterId}/translation`, { bearer: t, body: big(2 * BODY_MB) });
+  assert.notEqual(chapter.status, 413, JSON.stringify(chapter.data).slice(0, 100));
+  assert.equal((await raw('PUT', `/chapters/${world.ben.chapterId}/translation`, { bearer: t, body: big(4.5 * BODY_MB) })).status, 413);
+  // เพิ่มตอน 6 MB ได้ (ทั้งเล่ม) · ตัวพิมพ์ใหญ่ในที่อยู่ก็ได้ขนาดเดียวกัน
+  const book = JSON.stringify({ items: [{ text: `Chapter 1: Big\n\n${'Long line. '.repeat(Math.ceil((6 * BODY_MB) / 11))}` }], dryRun: true });
+  const added = await raw('POST', `/series/${s}/chapters`, { bearer: t, body: book });
+  assert.notEqual(added.status, 413, JSON.stringify(added.data).slice(0, 100));
+  assert.notEqual((await raw('POST', `/SERIES/${s}/CHAPTERS`, { bearer: t, body: book })).status, 413);
+});
+
+test('อ่านข้อมูลหลังผ่านด่าน: ไม่มีบัตร / ของคนอื่น + JSON เสีย = 401/404 (ไม่ใช่ 400 = ไม่ได้อ่านข้อมูล)', async () => {
+  const broken = '{"items": [ ไม่ใช่ JSON';
+  assert.equal((await raw('POST', `/series/${world.ben.seriesId}/chapters`, { body: broken })).status, 401);
+  assert.equal((await raw('POST', `/series/${world.admin.seriesId}/chapters`, { bearer: await token(BEN), body: broken })).status, 404);
+  // ของตัวเอง + JSON เสีย = 400 ตามเดิม (ตัวอ่านยังทำงาน)
+  assert.equal((await raw('POST', `/series/${world.ben.seriesId}/chapters`, { bearer: await token(BEN), body: broken })).status, 400);
+});
+
+test('บัตรไม่ผ่านบ่อยเกินจาก IP เดียว = 429 จนครบนาที · คนบัตรถูกไม่ถูกนับ · ล้างแล้วใช้ได้', async () => {
+  process.env.NMT_AUTH_FAIL_LIMIT = '3';
+  resetRateLimit();
+  try {
+    for (let i = 0; i < 10; i++) assert.equal((await call('GET', '/me', BEN)).status, 200, 'บัตรถูกไม่นับ');
+    for (let i = 0; i < 3; i++) assert.equal((await raw('GET', '/series', { bearer: 'bad.token.here' })).status, 401);
+    assert.equal((await raw('GET', '/series')).status, 429, 'ไม่มีบัตร');
+    const blocked = await call('GET', '/me', BEN);
+    assert.deepEqual([blocked.status, blocked.data.code], [429, 'AUTH_RATE_LIMITED'], 'IP เดียวกันถูกพักทั้งหมดจนครบนาที');
+    assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
+    assert.equal((await fetch(`${base}/health`)).status, 200, '/health ไม่โดน');
+    resetRateLimit();
+    assert.equal((await call('GET', '/me', BEN)).status, 200);
+  } finally {
+    delete process.env.NMT_AUTH_FAIL_LIMIT;
+    resetRateLimit();
+  }
+});
+
+test('IP หลังตัวกลาง: ไม่เชื่อตัวกลาง = ปลอม X-Forwarded-For หลบไม่ได้ · เชื่อ 1 ชั้น = นับแยกตาม IP จริง', async () => {
+  const original = app.get('trust proxy');
+  process.env.NMT_AUTH_FAIL_LIMIT = '2';
+  resetRateLimit();
+  const bad = (ip) => raw('GET', '/series', { bearer: 'bad.token.here', headers: { 'X-Forwarded-For': ip } });
+  try {
+    app.set('trust proxy', false);
+    await bad('1.1.1.1');
+    await bad('2.2.2.2');
+    assert.equal((await bad('3.3.3.3')).status, 429, 'เปลี่ยน X-Forwarded-For แล้วยังถูกนับเป็น IP เดียวกัน');
+    resetRateLimit();
+    app.set('trust proxy', 1);
+    await bad('1.1.1.1');
+    await bad('1.1.1.1');
+    assert.equal((await bad('1.1.1.1')).status, 429);
+    assert.equal((await bad('2.2.2.2')).status, 401, 'อีก IP ยังไม่โดน');
+  } finally {
+    app.set('trust proxy', original);
+    delete process.env.NMT_AUTH_FAIL_LIMIT;
+    resetRateLimit();
+  }
+});

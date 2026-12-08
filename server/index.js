@@ -11,11 +11,13 @@ const { originAllowed, sameSite } = require('./src/middleware/sameSite');
 const { streamNdjson } = require('./src/utils/ndjson');
 const { requireUser, configProblem } = require('./src/middleware/requireUser');
 const { ownership } = require('./src/middleware/ownership');
-const { rateLimiter, spaceLimiter } = require('./src/middleware/limits');
+const { rateLimiter, authFailureLimiter, spaceLimiter, trustProxy } = require('./src/middleware/limits');
 const { securityHeaders } = require('./src/middleware/securityHeaders');
+const { jsonBody } = require('./src/middleware/bodyLimits');
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', trustProxy()); // IP จริงหลังตัวกลางของ Render (นับบัตรไม่ผ่านต่อ IP)
 app.use(securityHeaders);
 
 // เช็กว่า server ตื่นและฐานข้อมูลตอบ (ใช้ตอน deploy) ไม่บอกข้อมูลอื่น จึงไม่ต้องผ่านตัวกันเว็บอื่น
@@ -31,14 +33,16 @@ app.get('/api/health', async (req, res) => {
 
 app.use(sameSite);
 app.use(cors({ exposedHeaders: ['X-NMT-Unknown'], origin: (origin, done) => done(null, !origin || originAllowed(origin)) }));
-// เพิ่มตอนทีละหลายไฟล์ได้ (ข้อความไทย 1 ตัวอักษร = 3 ไบต์)
-app.use(express.json({ limit: '32mb' }));
 // บัตรผ่าน (เฟส 4.4): บนเว็บทุกคำขอต้อง login และเป็นสมาชิก · ในเครื่อง = ผู้ใช้ local
+app.use('/api', authFailureLimiter); // IP ที่บัตรไม่ผ่านบ่อย (4.6)
 app.use('/api', requireUser);
 app.use('/api', rateLimiter); // ต่อบัญชี (4.6)
 // กันข้ามบัญชี (4.6): ของในที่อยู่ (/series/:id, /chapters/:id, …) ต้องเป็นของบัญชีนี้ ไม่งั้น 404
 app.use('/api', ownership);
 app.use('/api', spaceLimiter); // พื้นที่ต่อสมาชิก (4.6)
+// อ่านข้อมูลที่ส่งมา *หลัง* ผ่านด่านบัตร/เจ้าของ/พื้นที่ (คนไม่มีบัตรส่งก้อนใหญ่มาก็ไม่ถูกอ่าน)
+// ขนาดตามชนิดเส้นทาง: เพิ่มตอน 32 MB · ข้อความทั้งตอน/รูป 4 MB · ที่เหลือ 1 MB (middleware/bodyLimits.js)
+app.use(jsonBody);
 app.use('/api', require('./src/routes/authRoutes'));
 app.use('/api', require('./src/routes/keyRoutes'));
 
@@ -96,9 +100,14 @@ app.get('/api/features', (req, res) => res.json({ linkImport: require('./src/ser
 
 // error ที่ไม่ได้ดักไว้ในแต่ละ route ให้ตอบเป็น JSON แทนหน้า HTML ของ Express
 app.use((error, req, res, next) => {
-  console.error(error);
+  // ข้อมูลใหญ่เกิน / JSON เสีย = ฝั่งผู้ส่งผิด จดบรรทัดเดียวพอ (เดิมพิมพ์ทั้ง stack ทุกครั้ง)
+  if (['entity.too.large', 'entity.parse.failed'].includes(error.type)) console.warn(`⚠️ ${req.method} ${req.path}: ${error.type} (${error.length ?? '?'} ไบต์)`);
+  else console.error(error);
   if (res.headersSent) return next(error);
-  if (error.type === 'entity.too.large') return res.status(413).json({ error: 'ข้อความยาวเกินไป' });
+  if (error.type === 'entity.too.large') {
+    const mb = Math.round((error.limit / 1024 / 1024) * 10) / 10;
+    return res.status(413).json({ error: `ข้อมูลที่ส่งมาใหญ่เกินไป (ส่วนนี้รับได้ไม่เกิน ${mb} MB)`, code: 'BODY_TOO_LARGE' });
+  }
   if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'ข้อมูลที่ส่งมาไม่ใช่ JSON ที่ถูกต้อง' });
   return res.status(500).json({ error: 'เกิดข้อผิดพลาดใน server' });
 });

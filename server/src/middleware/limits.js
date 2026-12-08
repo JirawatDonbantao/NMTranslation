@@ -1,47 +1,99 @@
-// ขีดจำกัดต่อบัญชี (เฟส 4.6) · ใช้หลัง requireUser (รู้แล้วว่าใคร)
-// 1) ความถี่: ไม่เกิน N คำขอ/นาที/บัญชี → 429 · บนเว็บ (เปิดล็อกอิน) ค่าเริ่ม 300 · ในเครื่องปิด · NMT_RATE_LIMIT ตั้งเอง (0 = ปิด)
-// 2) พื้นที่: สมาชิกใช้ได้ไม่เกิน NMT_SPACE_LIMIT_MB (ค่าเริ่ม 40) · เต็มแล้วเพิ่ม/แก้ไม่ได้ (413) แต่ลบ/อ่านได้เสมอ · แอดมินและในเครื่องไม่จำกัด
-// ขนาดคำขอเดียว: express.json จำกัด 32 MB อยู่แล้ว (index.js)
+// ขีดจำกัด (เฟส 4.6)
+// 1) ความถี่ต่อบัญชี (หลัง requireUser): ไม่เกิน N คำขอ/นาที/บัญชี → 429 · บนเว็บ (เปิดล็อกอิน) ค่าเริ่ม 300 · ในเครื่องปิด · NMT_RATE_LIMIT ตั้งเอง (0 = ปิด)
+// 2) ความถี่ก่อนล็อกอิน (ก่อน requireUser): IP ที่บัตรผ่านไม่ผ่าน (401) เกิน N ครั้ง/นาที → 429 จนครบนาที
+//    กันยิงบัตรปลอมรัวๆ ให้ server ตรวจลายเซ็นจนเหนื่อย · ค่าเริ่ม 60 (บนเว็บ) · NMT_AUTH_FAIL_LIMIT ตั้งเอง (0 = ปิด)
+//    นับเฉพาะครั้งที่ไม่ผ่าน: คนที่ใช้งานปกติ (บัตรถูก) ไม่ถูกนับเลย แม้ใช้ IP เดียวกันหลายคน
+//    IP จริงหลังตัวกลางของ Render อ่านจาก X-Forwarded-For ตาม app.set('trust proxy') ใน index.js (ดู trustProxy())
+// 3) พื้นที่: สมาชิกใช้ได้ไม่เกิน NMT_SPACE_LIMIT_MB (ค่าเริ่ม 40) · เต็มแล้วเพิ่ม/แก้ไม่ได้ (413) แต่ลบ/อ่านได้เสมอ · แอดมินและในเครื่องไม่จำกัด
+// ขนาดคำขอเดียว: middleware/bodyLimits.js
 const { authEnabled } = require('../services/auth');
 const { usedBytes, limitBytes, MB } = require('../services/space');
 
 const WINDOW_MS = 60_000;
-function rateLimit() {
-  const raw = process.env.NMT_RATE_LIMIT;
+// ตัวเลขจาก env: ไม่ตั้ง = ค่าเริ่ม (เฉพาะเมื่อเปิดล็อกอิน) · 0/ติดลบ/ค่าผิด = ปิด
+function envLimit(name, fallback) {
+  const raw = process.env[name];
   if (raw !== undefined && raw !== '') {
     const n = Number(raw);
     return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
   }
-  return authEnabled() ? 300 : null;
+  return authEnabled() ? fallback : null;
 }
+const rateLimit = () => envLimit('NMT_RATE_LIMIT', 300);
+const authFailLimit = () => envLimit('NMT_AUTH_FAIL_LIMIT', 60);
 
-// นับแบบหน้าต่างคงที่ 1 นาที (เก็บในหน่วยความจำ: server เดียวพอ · restart แล้วเริ่มนับใหม่)
-let windowStart = 0;
-let counts = new Map();
-function hit(key, now = Date.now()) {
-  if (now - windowStart >= WINDOW_MS) {
-    windowStart = now;
-    counts = new Map();
-  }
-  const n = (counts.get(key) ?? 0) + 1;
-  counts.set(key, n);
-  return { n, retryAfter: Math.max(1, Math.ceil((windowStart + WINDOW_MS - now) / 1000)) };
+// ตัวนับแบบหน้าต่างคงที่ 1 นาที (เก็บในหน่วยความจำ: server เดียวพอ · restart แล้วเริ่มนับใหม่)
+function makeWindow() {
+  let start = 0;
+  let counts = new Map();
+  const roll = (now) => {
+    if (now - start >= WINDOW_MS) {
+      start = now;
+      counts = new Map();
+    }
+  };
+  const retryAfter = (now) => Math.max(1, Math.ceil((start + WINDOW_MS - now) / 1000));
+  return {
+    hit(key, now = Date.now()) {
+      roll(now);
+      const n = (counts.get(key) ?? 0) + 1;
+      counts.set(key, n);
+      return { n, retryAfter: retryAfter(now) };
+    },
+    peek(key, now = Date.now()) {
+      roll(now);
+      return { n: counts.get(key) ?? 0, retryAfter: retryAfter(now) };
+    },
+    reset() {
+      start = 0;
+      counts = new Map();
+    },
+  };
 }
+const perAccount = makeWindow();
+const authFailures = makeWindow();
 const resetRateLimit = () => {
-  windowStart = 0;
-  counts = new Map();
+  perAccount.reset();
+  authFailures.reset();
 };
 
 function rateLimiter(req, res, next) {
   const limit = rateLimit();
   if (!limit) return next();
   const key = req.user?.id ?? `pending:${req.identity?.id ?? '?'}`;
-  const { n, retryAfter } = hit(key);
+  const { n, retryAfter } = perAccount.hit(key);
   if (n > limit) {
     res.set('Retry-After', String(retryAfter));
     return res.status(429).json({ error: `ส่งคำขอถี่เกินไป (เกิน ${limit} ครั้งต่อนาที) รอ ${retryAfter} วินาทีแล้วลองใหม่`, code: 'RATE_LIMITED' });
   }
   return next();
+}
+
+// ก่อน requireUser: IP นี้บัตรไม่ผ่านบ่อยเกิน = ไม่รับคำขอใดๆ จนครบนาที (ไม่ตรวจบัตรเลย = ไม่เปลืองแรง)
+function authFailureLimiter(req, res, next) {
+  const limit = authFailLimit();
+  if (!limit) return next();
+  const key = req.ip || req.socket?.remoteAddress || '?';
+  const { n, retryAfter } = authFailures.peek(key);
+  if (n >= limit) {
+    res.set('Retry-After', String(retryAfter));
+    return res.status(429).json({ error: `เข้าสู่ระบบไม่สำเร็จบ่อยเกินไป รอ ${retryAfter} วินาทีแล้วลองใหม่`, code: 'AUTH_RATE_LIMITED' });
+  }
+  res.on('finish', () => {
+    if (res.statusCode === 401) authFailures.hit(key);
+  });
+  return next();
+}
+
+// IP จริงหลังตัวกลาง: NMT_TRUST_PROXY = จำนวนตัวกลาง (บน Render ค่าเริ่ม 1) · ไม่ตั้งในเครื่อง = ไม่เชื่อ X-Forwarded-For (ปลอมได้)
+// ตั้งมากเกินจริง = คนปลอม X-Forwarded-For เพื่อหลบตัวนับได้ · ตั้งน้อยเกิน = ทุกคนนับเป็น IP ของตัวกลาง (บล็อกรวมกัน) → ตรวจตอน 4.8
+function trustProxy() {
+  const raw = process.env.NMT_TRUST_PROXY;
+  if (raw !== undefined && raw !== '') {
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : false;
+  }
+  return process.env.RENDER ? 1 : false;
 }
 
 // เส้นทางที่ไม่เพิ่มข้อมูลเรื่อง/ตอน (บัญชี คีย์ แอดมิน) ไม่ตรวจพื้นที่
@@ -68,4 +120,4 @@ async function spaceLimiter(req, res, next) {
   return next();
 }
 
-module.exports = { rateLimiter, spaceLimiter, rateLimit, resetRateLimit, WINDOW_MS };
+module.exports = { rateLimiter, authFailureLimiter, spaceLimiter, rateLimit, authFailLimit, trustProxy, resetRateLimit, WINDOW_MS };
