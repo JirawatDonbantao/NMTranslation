@@ -227,7 +227,11 @@ test('Gemini ล่มชั่วคราว → รอแล้วลอง�
     async (calls) => {
       await call('POST', `/series/${series.id}/queue`, {});
       await queueWorker.whenIdle();
-      assert.equal((await call('GET', `/series/${series.id}/queue`)).data.phase, 'waiting_retry');
+      // ลองใหม่ตั้งไว้ 20 ms: เครื่องหนัก (ทั้งชุดบน PGlite) คำขอเช็กสถานะช้ากว่านั้น คิวลองใหม่ไปแล้ว → ยอมทั้งสองจังหวะ
+      // สิ่งที่ต้องไม่เกิด: ติดป้าย "แปลไม่สำเร็จ" ทันทีที่ Google ล่ม (8 ธ.ค. 2026: ล้มเพราะเห็น 'idle' แทน 'waiting_retry')
+      const { phase } = (await call('GET', `/series/${series.id}/queue`)).data;
+      assert.ok(phase === 'waiting_retry' || calls.length >= 2, `phase=${phase} calls=${calls.length}`);
+      assert.notEqual((await chapters(series.id))[0].status, 'failed');
       // รอจนคิวลองใหม่จริง (เดิมรอตายตัว 60 ms → เครื่องช้า/PGlite คิวยังไม่ทันเริ่ม test ล้มเป็นบางครั้ง · 2 ธ.ค. 2026)
       const until = Date.now() + 5000;
       while (calls.length < 2 && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 10));
