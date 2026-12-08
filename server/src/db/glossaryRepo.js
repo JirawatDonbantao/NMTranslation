@@ -61,8 +61,9 @@ async function ownerOfSeries(id) {
   return (await db.get('SELECT owner_id AS owner FROM series WHERE id = ?', [id]))?.owner ?? null;
 }
 
+// เฉพาะเรื่องของเจ้าของปัจจุบัน (4.6: เลขเรื่องของคนอื่น = ไม่พบ แม้ส่งมาใน body)
 async function getSeries(id) {
-  return toSeries(await db.get(`${SERIES_SELECT} WHERE s.id = ?`, [id]));
+  return toSeries(await db.get(`${SERIES_SELECT} WHERE s.id = ? AND s.owner_id = ?`, [id, currentOwner()]));
 }
 
 async function createSeries(name, styleNote = '', genres = [], synopsis = '', modelPref = '', rights = 'private', pronounRule = null) {
@@ -123,7 +124,7 @@ async function setCover(id, cover) {
 }
 
 async function getCover(id) {
-  const row = await db.get('SELECT cover AS data, cover_type AS type FROM series WHERE id = ?', [id]);
+  const row = await db.get('SELECT cover AS data, cover_type AS type FROM series WHERE id = ? AND owner_id = ?', [id, currentOwner()]);
   return row?.data ? row : null;
 }
 
@@ -152,7 +153,9 @@ async function listEntries(seriesId) {
 }
 
 async function getEntry(id) {
-  return toEntry(await db.get(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE id = ?`, [id]));
+  return toEntry(
+    await db.get(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE id = ? AND series_id IN (SELECT id FROM series WHERE owner_id = ?)`, [id, currentOwner()])
+  );
 }
 
 // ---------- คำที่ผู้ใช้ปฏิเสธ (ลบทิ้ง) ----------
@@ -271,7 +274,11 @@ const putImage = (entryId, image) =>
       [entryId, image.data, image.type, Math.max(Date.now(), old + 1)]
     );
   });
-const getImage = async (entryId) => (await db.get('SELECT data, type FROM character_images WHERE entry_id = ?', [entryId])) ?? null;
+const getImage = async (entryId) =>
+  (await db.get(
+    'SELECT i.data, i.type FROM character_images i JOIN glossary_entries g ON g.id = i.entry_id JOIN series s ON s.id = g.series_id WHERE i.entry_id = ? AND s.owner_id = ?',
+    [entryId, currentOwner()]
+  )) ?? null;
 async function setImage(entryId, image) {
   if (image) await putImage(entryId, image);
   else await db.run('DELETE FROM character_images WHERE entry_id = ?', [entryId]);

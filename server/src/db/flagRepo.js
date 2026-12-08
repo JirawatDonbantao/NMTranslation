@@ -1,5 +1,6 @@
 // แจ้งว่าแปลแปลก (ตาราง chapter_flags) · เหตุผลเป็นรหัสคงที่ หน้าเว็บแปลงเป็นข้อความไทยเอง
 const db = require('./client');
+const { currentOwner } = require('../services/owner');
 
 const REASONS = ['name', 'confusing', 'leftover', 'meaning', 'other'];
 const REASON_LABELS = {
@@ -38,7 +39,14 @@ async function addFlag({ chapterId, paragraphIndex, reason, note = '', excerpt =
 }
 
 async function resolveFlag(id) {
-  return (await db.run('UPDATE chapter_flags SET resolved_at = ? WHERE id = ? AND resolved_at IS NULL', [Date.now(), id])).changes > 0;
+  // เฉพาะของเจ้าของปัจจุบัน (4.6: ชั้นที่สอง ต่อจากตัวกันที่ทางเข้า)
+  return (
+    await db.run(
+      `UPDATE chapter_flags SET resolved_at = ? WHERE id = ? AND resolved_at IS NULL
+       AND chapter_id IN (SELECT c.id FROM chapters c JOIN series s ON s.id = c.series_id WHERE s.owner_id = ?)`,
+      [Date.now(), id, currentOwner()]
+    )
+  ).changes > 0;
 }
 
 // แก้ย่อหน้าแล้ว → ปิดเรื่องที่แจ้งไว้ในย่อหน้านั้นด้วย

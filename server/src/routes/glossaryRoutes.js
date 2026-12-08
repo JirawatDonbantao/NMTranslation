@@ -167,12 +167,11 @@ router.put('/series/:id', async (req, res) => {
   }
 });
 
-// รูปปก: GET = ไฟล์รูป (หน้าเว็บใส่ ?v=coverVersion ให้เบราว์เซอร์แคชได้นาน) · PUT { dataUrl } = ตั้งรูป · DELETE = ลบรูป
+// รูปปก: GET = ไฟล์รูป (ส่วนตัว: ไม่แคชสาธารณะ เบราว์เซอร์ถามซ้ำด้วย ETag · 4.6) · PUT { dataUrl } = ตั้งรูป · DELETE = ลบรูป
 router.get('/series/:id/cover', async (req, res) => {
   const cover = await repo.getCover(toId(req.params.id));
   if (!cover) return res.status(404).json({ error: 'เรื่องนี้ไม่มีรูปปก' });
   res.setHeader('Content-Type', cover.type);
-  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   return res.send(cover.data);
 });
 
@@ -311,13 +310,11 @@ router.get('/glossary/:entryId/usage', async (req, res) => {
   return res.json(await termUsage(entry));
 });
 
-// รูปตัวละคร: GET = ไฟล์รูป (?v=imageVersion แคชได้นาน) · PUT { dataUrl } · DELETE · ไม่เปลี่ยนสถานะ/ที่มาของชื่อ
+// รูปตัวละคร: GET = ไฟล์รูป (ส่วนตัว ไม่แคชสาธารณะ · 4.6) · PUT { dataUrl } · DELETE · ไม่เปลี่ยนสถานะ/ที่มาของชื่อ
 router.get('/glossary/:entryId/image', async (req, res) => {
   const image = await repo.getImage(toId(req.params.entryId));
   if (!image) return res.status(404).json({ error: 'ตัวละครนี้ไม่มีรูป' });
   res.setHeader('Content-Type', image.type);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   return res.send(image.data);
 });
 router.put('/glossary/:entryId/image', async (req, res) => {

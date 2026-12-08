@@ -11,7 +11,8 @@ const MAX_BYTES = 3 * 1024 * 1024;
 const DELAY_MS = 1_000; // เว้นระหว่างลิงก์ ไม่ยิงเว็บต้นทางรัว
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 
-const linkImportEnabled = () => process.env.NMT_LINK_IMPORT === '1';
+// บนเว็บปิดเสมอ (4.6: server บนเน็ตไม่ไปดึงเว็บอื่นตามคำสั่งผู้ใช้ · กันใช้เป็นตัวยิงเว็บอื่น/ลิขสิทธิ์) · ในเครื่องเปิดด้วย NMT_LINK_IMPORT=1
+const linkImportEnabled = () => process.env.NMT_LINK_IMPORT === '1' && !require('./auth').onWeb();
 const allowLocal = () => process.env.NMT_LINK_ALLOW_LOCAL === '1'; // test เท่านั้น
 
 const makeError = (message, code) => Object.assign(new Error(message), { code });

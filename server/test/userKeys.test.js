@@ -133,7 +133,7 @@ test('ยังไม่มีคีย์: แปลไม่ได้ บอ�
   const error = res.text.trim().split('\n').map((l) => JSON.parse(l)).find((e) => e.type === 'error');
   assert.equal(error.needsKey, true);
   assert.match(error.error, /ยังไม่ได้ใส่คีย์/);
-  assert.equal((await chapterRepo.getChapter(chapterId)).status, 'draft');
+  assert.equal((await sql.get('SELECT status FROM chapters WHERE id = ?', [chapterId])).status, 'draft');
   assert.equal(calls.length, 0);
 });
 
@@ -170,7 +170,7 @@ test('แปลด้วยคีย์ของเจ้าของเรื�
   const error = res.text.trim().split('\n').map((l) => JSON.parse(l)).find((e) => e.type === 'error');
   assert.deepEqual([error.needsKey, calls.length], [true, 1]);
   assert.match(error.error, /คีย์ Gemini ใช้ไม่ได้/);
-  assert.equal((await chapterRepo.getChapter(next)).status, 'draft');
+  assert.equal((await sql.get('SELECT status FROM chapters WHERE id = ?', [next])).status, 'draft');
   await call('PUT', '/keys/gemini', people.amy, { key: KEYS.amy });
 });
 
@@ -184,13 +184,13 @@ test('คิว: คนไม่มีคีย์หยุดเฉพาะค
   const benStatus = (await call('GET', `/series/${ben.series.id}/queue`, people.ben)).data;
   assert.deepEqual([benStatus.phase, benStatus.needsKey, benStatus.queued], ['stopped', true, 1]);
   assert.match(benStatus.run.lastError, /ยังไม่ได้ใส่คีย์/);
-  assert.equal((await chapterRepo.getChapter(amy.chapterId)).status, 'done');
+  assert.equal((await sql.get('SELECT status FROM chapters WHERE id = ?', [amy.chapterId])).status, 'done');
   assert.deepEqual(calls.map((c) => c.apiKey), [KEYS.amy]);
 
   await call('PUT', '/keys/gemini', people.ben, { key: KEYS.ben });
   await new Promise((resolve) => setTimeout(resolve, 20));
   await queue.whenIdle();
-  assert.equal((await chapterRepo.getChapter(ben.chapterId)).status, 'done');
+  assert.equal((await sql.get('SELECT status FROM chapters WHERE id = ?', [ben.chapterId])).status, 'done');
   assert.deepEqual(calls.map((c) => c.apiKey), [KEYS.amy, KEYS.ben]);
 });
 
@@ -213,7 +213,7 @@ test(`คิวทำพร้อมกันได้ไม่เกิน ${qu
   open();
   await queue.whenIdle();
   assert.equal(maxInFlight, queue.MAX_PARALLEL);
-  for (const w of work) assert.equal((await chapterRepo.getChapter(w.chapterId)).status, 'done');
+  for (const w of work) assert.equal((await sql.get('SELECT status FROM chapters WHERE id = ?', [w.chapterId])).status, 'done');
   assert.deepEqual(calls.map((c) => c.apiKey).sort(), [KEYS.amy, KEYS.ben, KEYS.cat].sort());
 });
 

@@ -70,7 +70,7 @@ test('คิวแปลทำในนามเจ้าของเรื่�
     gemini.translateText = original;
   }
   assert.deepEqual(seen, ['alice']);
-  assert.equal((await chapterRepo.getChapter(added[0].id)).status, 'done');
+  assert.equal((await sql.get('SELECT status FROM chapters WHERE id = ?', [added[0].id])).status, 'done');
   const rows = await sql.all("SELECT owner_id FROM api_usage WHERE model = 'fake-model'");
   assert.deepEqual(rows.map((r) => r.owner_id), ['alice']);
 });

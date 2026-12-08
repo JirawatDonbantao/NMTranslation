@@ -1,5 +1,6 @@
 // ตอนของแต่ละเรื่อง (ตาราง chapters)
 const db = require('./client');
+const { currentOwner } = require('../services/owner');
 const { translatedTitleOf, normalizeTranslatedHeading } = require('../utils/chapters');
 const { parseHeading, formatSourceTitle, formatThaiTitle } = require('../utils/chapterTitle');
 const { splitParagraphs } = require('../utils/paragraphs');
@@ -91,8 +92,8 @@ async function getChapter(id) {
     `SELECT ${LIST_COLUMNS}, source_text AS sourceText, ai_translation AS aiTranslation,
       edited_translation AS editedTranslation, summary,
       partial_translation AS partialTranslation, partial_skipped AS partialSkippedJson, refine_json AS refineJson
-     FROM chapters WHERE id = ? AND deleted_at IS NULL`,
-    [id]
+     FROM chapters WHERE id = ? AND deleted_at IS NULL AND series_id IN (SELECT id FROM series WHERE owner_id = ?)`,
+    [id, currentOwner()]
   );
   if (!row) return null;
   const neighbour = async (op, order) =>
@@ -185,8 +186,8 @@ function listSources(seriesId) {
 async function getChapterRow(id) {
   const row = await db.get(
     `SELECT id, series_id AS seriesId, source_text AS sourceText, status, (ai_translation IS NOT NULL) AS hasTranslation
-     FROM chapters WHERE id = ? AND deleted_at IS NULL`,
-    [id]
+     FROM chapters WHERE id = ? AND deleted_at IS NULL AND series_id IN (SELECT id FROM series WHERE owner_id = ?)`,
+    [id, currentOwner()]
   );
   return row ? { ...row, hasTranslation: Boolean(row.hasTranslation) } : null;
 }
@@ -657,7 +658,8 @@ async function listTrash(seriesId) {
   return rows.map((r) => ({ ...r, hasTranslation: Boolean(r.hasTranslation), purgeAt: r.deletedAt + TRASH_DAYS * DAY }));
 }
 // ตอนในถัง (กู้คืน/ลบถาวร) → { id, seriesId } หรือ null
-const getTrashed = async (id) => (await db.get('SELECT id, series_id AS seriesId FROM chapters WHERE id = ? AND deleted_at IS NOT NULL', [id])) ?? null;
+const getTrashed = async (id) =>
+  (await db.get('SELECT id, series_id AS seriesId FROM chapters WHERE id = ? AND deleted_at IS NOT NULL AND series_id IN (SELECT id FROM series WHERE owner_id = ?)', [id, currentOwner()])) ?? null;
 
 // กู้คืน: กลับที่เดิมตามเลขบท
 function restoreChapter(id) {
@@ -671,7 +673,7 @@ function restoreChapter(id) {
 }
 // ลบถาวร (เฉพาะตอนที่อยู่ในถังแล้ว)
 async function purgeChapter(id) {
-  return (await db.run('DELETE FROM chapters WHERE id = ? AND deleted_at IS NOT NULL', [id])).changes > 0;
+  return (await db.run('DELETE FROM chapters WHERE id = ? AND deleted_at IS NOT NULL AND series_id IN (SELECT id FROM series WHERE owner_id = ?)', [id, currentOwner()])).changes > 0;
 }
 async function emptyTrash(seriesId) {
   return (await db.run('DELETE FROM chapters WHERE series_id = ? AND deleted_at IS NOT NULL', [seriesId])).changes;

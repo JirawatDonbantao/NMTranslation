@@ -10,8 +10,13 @@ const db = require('./src/db/client');
 const { originAllowed, sameSite } = require('./src/middleware/sameSite');
 const { streamNdjson } = require('./src/utils/ndjson');
 const { requireUser, configProblem } = require('./src/middleware/requireUser');
+const { ownership } = require('./src/middleware/ownership');
+const { rateLimiter, spaceLimiter } = require('./src/middleware/limits');
+const { securityHeaders } = require('./src/middleware/securityHeaders');
 
 const app = express();
+app.disable('x-powered-by');
+app.use(securityHeaders);
 
 // เช็กว่า server ตื่นและฐานข้อมูลตอบ (ใช้ตอน deploy) ไม่บอกข้อมูลอื่น จึงไม่ต้องผ่านตัวกันเว็บอื่น
 app.get('/api/health', async (req, res) => {
@@ -30,6 +35,10 @@ app.use(cors({ exposedHeaders: ['X-NMT-Unknown'], origin: (origin, done) => done
 app.use(express.json({ limit: '32mb' }));
 // บัตรผ่าน (เฟส 4.4): บนเว็บทุกคำขอต้อง login และเป็นสมาชิก · ในเครื่อง = ผู้ใช้ local
 app.use('/api', requireUser);
+app.use('/api', rateLimiter); // ต่อบัญชี (4.6)
+// กันข้ามบัญชี (4.6): ของในที่อยู่ (/series/:id, /chapters/:id, …) ต้องเป็นของบัญชีนี้ ไม่งั้น 404
+app.use('/api', ownership);
+app.use('/api', spaceLimiter); // พื้นที่ต่อสมาชิก (4.6)
 app.use('/api', require('./src/routes/authRoutes'));
 app.use('/api', require('./src/routes/keyRoutes'));
 
