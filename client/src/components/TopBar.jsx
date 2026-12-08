@@ -1,4 +1,7 @@
-import { BookOpen, KeyRound, Languages, LogOut, Moon, Shield, Sparkles, Sun, UserCircle, Zap } from 'lucide-react'
+import { useState } from 'react'
+import { BookOpen, KeyRound, Languages, LogOut, MessageSquare, Moon, Shield, Sparkles, Sun, UserCircle, Zap } from 'lucide-react'
+import FeedbackSheet from './FeedbackSheet'
+import { useAdminInbox } from '../lib/useAdminInbox'
 import QuotaBadge from '../QuotaBadge'
 import Logo from './Logo'
 import { IconButton } from './ui'
@@ -15,6 +18,9 @@ function TopBar() {
   const translator = mode === 'translator'
   const account = useCurrentAccount()
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark')
+  const [feedback, setFeedback] = useState(false)
+  const isAdmin = account.auth && account.user?.role === 'admin'
+  const inbox = useAdminInbox(isAdmin)
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg">
@@ -72,20 +78,25 @@ function TopBar() {
 
         {/* บัญชี (มีเฉพาะบนเว็บที่มีระบบล็อกอิน) */}
         {account.auth && (
+          <span className="relative">
           <Menu
-            label={`บัญชี ${account.user?.email ?? ''}`}
+            label={`บัญชี ${account.user?.email ?? ''}${inbox ? ` · ข้อความใหม่ ${inbox}` : ''}`}
             icon={UserCircle}
             items={[
-              { label: account.user?.email || 'บัญชีของฉัน', icon: UserCircle, disabled: true, onSelect: () => {} },
+              { label: account.user?.email ? `บัญชีของฉัน (${account.user.email})` : 'บัญชีของฉัน', icon: UserCircle, onSelect: () => navigate('/account') },
               { label: theme === 'dark' ? 'ธีมสว่าง' : 'ธีมกลางคืน', icon: theme === 'dark' ? Sun : Moon, onSelect: toggleTheme },
               { label: 'คีย์ Gemini', icon: Sparkles, onSelect: () => navigate('/keys') },
               { label: 'เปลี่ยนรหัสผ่าน', icon: KeyRound, onSelect: () => navigate('/password') },
-              account.user?.role === 'admin' && { label: 'ผู้ดูแล (บัตรเชิญ/สมาชิก)', icon: Shield, onSelect: () => navigate('/admin') },
+              { label: 'แจ้งเรา', icon: MessageSquare, onSelect: () => setFeedback(true) },
+              isAdmin && { label: inbox ? `ผู้ดูแล · ข้อความใหม่ ${inbox}` : 'ผู้ดูแล', icon: Shield, onSelect: () => navigate(inbox ? '/admin?tab=messages' : '/admin') },
               'line',
               { label: 'ออกจากระบบ', icon: LogOut, onSelect: signOut },
             ]}
           />
+          {inbox > 0 && <span aria-hidden="true" className="pointer-events-none absolute top-1.5 right-1.5 size-2.5 rounded-full bg-danger" />}
+          </span>
         )}
+        {feedback && <FeedbackSheet onClose={() => setFeedback(false)} />}
       </div>
     </header>
   )

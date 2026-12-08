@@ -1,7 +1,8 @@
 // หน้าก่อนเข้าใช้ (เฟส 4.4b): เข้าสู่ระบบ / สมัคร / ลืมรหัส / ตั้งรหัสใหม่ / ใช้บัตรเชิญ / ถูกระงับ
 // สมัครได้ทุกคน แต่ใช้งานได้เมื่อมีบัตรเชิญ (server ตรวจ) · รหัสผ่านไปที่ Supabase โดยตรง ไม่ผ่าน server เรา
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, KeyRound, LogIn, LogOut, Mail, RefreshCw, Ticket, UserPlus } from 'lucide-react'
+import { ArrowLeft, KeyRound, LogIn, LogOut, Mail, MessageSquare, RefreshCw, Ticket, UserPlus } from 'lucide-react'
+import FeedbackSheet from '../components/FeedbackSheet'
 import Logo from '../components/Logo'
 import { Button, Notice } from '../components/ui'
 import { inputClass } from '../lib/styles'
@@ -134,6 +135,7 @@ export function SignIn({ message }) {
         )}
       </div>
       {mode === 'signup' && <p className="text-sm text-text-muted">เว็บนี้เปิดเฉพาะคนที่ได้รับบัตรเชิญ สมัครได้ แต่จะใช้งานได้เมื่อใส่บัตรเชิญแล้ว</p>}
+      <TermsLink />
     </Frame>
   )
 }
@@ -253,10 +255,22 @@ export function NeedsInvite({ email, onJoined }) {
   )
 }
 
+const TermsLink = () => (
+  <a href="#/terms" className="inline-flex min-h-11 items-center text-sm text-text-muted underline hover:text-text">
+    ข้อตกลงการใช้
+  </a>
+)
+
 export function Suspended({ email }) {
+  const [writing, setWriting] = useState(false)
   return (
     <Frame title="บัญชีถูกระงับ">
-      <Notice type="warn">บัญชี {email || 'นี้'} ถูกระงับการใช้งาน ข้อมูลยังอยู่ครบ ติดต่อผู้ดูแลเพื่อเปิดใช้อีกครั้ง</Notice>
+      <Notice type="warn">บัญชี {email || 'นี้'} ถูกระงับการใช้งาน ข้อมูลยังอยู่ครบ ถ้าคิดว่าผิดพลาด ส่งข้อความหาผู้ดูแลได้ที่ปุ่มข้างล่าง</Notice>
+      <Button variant="brand" className="w-full" icon={MessageSquare} onClick={() => setWriting(true)}>
+        ส่งข้อความหาผู้ดูแล
+      </Button>
+      {writing && <FeedbackSheet initialKind="appeal" onClose={() => setWriting(false)} />}
+      <TermsLink />
       <Button variant="ghost" className="w-full" icon={LogOut} onClick={signOut}>
         ออกจากระบบ
       </Button>

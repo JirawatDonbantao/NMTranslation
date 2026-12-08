@@ -1,5 +1,5 @@
-// หน้าผู้ดูแล (เฟส 4.4d): บัตรเชิญ · รายชื่อสมาชิก · ระงับ/เปิดใช้ · จำนวนการใช้
-// เห็นแค่จำนวน ไม่เห็นเนื้อหาเรื่องและคีย์ของใคร · ยกเลิกบัตร/ระงับ ต้องกดยืนยันอีกขั้น
+// หน้าผู้ดูแล (เฟส 4.4d + 4.7): แท็บ สมาชิก (บัตรเชิญ · ระงับ/เปิดใช้) · ข้อความ (แจ้งเรา) · เรื่อง (ระงับ/ปลด)
+// เห็นแค่ชื่อเรื่องและจำนวน ไม่เห็นเนื้อหาเรื่องและคีย์ของใคร · ยกเลิกบัตร/ระงับ ต้องกดยืนยันอีกขั้น
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Ban, Check, Copy, Plus, RotateCcw, Ticket, XCircle } from 'lucide-react'
 import { apiRequest } from '../api'
@@ -7,12 +7,24 @@ import { Button, LoadError, Notice, Spinner } from '../components/ui'
 import { inputClass } from '../lib/styles'
 import { useConfirm } from '../lib/useConfirm'
 import { siteUrl } from '../lib/auth'
+import { useRoute } from '../lib/router'
+import { refreshInbox } from '../lib/useAdminInbox'
+import AdminMessages from '../components/AdminMessages'
+import AdminSeries from '../components/AdminSeries'
 
 const dateOf = (ms) => (ms ? new Date(ms).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }) : '–')
 const STATE = { open: 'ยังไม่ใช้', used: 'ใช้แล้ว', revoked: 'ยกเลิก', expired: 'หมดอายุ' }
 const inviteLink = (code) => `${siteUrl()}#/join?invite=${code}`
 
+const TABS = [
+  ['members', 'สมาชิก'],
+  ['messages', 'ข้อความ'],
+  ['series', 'เรื่อง'],
+]
+
 function Admin() {
+  const route = useRoute()
+  const tab = TABS.some(([key]) => key === route.query.get('tab')) ? route.query.get('tab') : 'members'
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [label, setLabel] = useState('')
@@ -25,6 +37,7 @@ function Admin() {
     try {
       const [summary, invites, users] = await Promise.all([apiRequest('/admin/summary'), apiRequest('/admin/invites'), apiRequest('/admin/users')])
       setData({ summary, invites, users })
+      refreshInbox()
     } catch (err) {
       setError(err.message)
     }
@@ -90,7 +103,26 @@ function Admin() {
           ที่นั่งสมาชิก {summary.used}/{summary.max} (ใช้งาน {summary.members} · บัตรที่ยังไม่ใช้ {summary.openInvites}) · ไม่นับผู้ดูแล
         </p>
       </div>
+      <nav aria-label="เมนูผู้ดูแล" className="flex items-center overflow-x-auto border-b border-border">
+        {TABS.map(([key, text]) => (
+          <a
+            key={key}
+            href={key === 'members' ? '#/admin' : `#/admin?tab=${key}`}
+            aria-current={tab === key ? 'page' : undefined}
+            className={`inline-flex min-h-12 shrink-0 items-center gap-1.5 border-b-[3px] px-3 whitespace-nowrap -outline-offset-2 ${tab === key ? 'border-brand font-semibold text-text' : 'border-transparent text-text-muted hover:text-text'}`}
+          >
+            {text}
+            {key === 'messages' && summary.openFeedback > 0 && (
+              <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-medium text-white">{summary.openFeedback}</span>
+            )}
+          </a>
+        ))}
+      </nav>
       {notice && <Notice type="error" onClose={() => setNotice('')}>{notice}</Notice>}
+      {tab === 'messages' && <AdminMessages onChange={load} />}
+      {tab === 'series' && <AdminSeries />}
+      {tab === 'members' && (
+      <>
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">บัตรเชิญ</h2>
@@ -150,6 +182,7 @@ function Admin() {
                     {user.email || user.name || user.id}
                     {user.role === 'admin' && <span className="ml-2 text-sm font-normal text-brand">ผู้ดูแล</span>}
                     {user.status === 'suspended' && <span className="ml-2 text-sm font-normal text-danger">ระงับอยู่</span>}
+                    {user.deleteAfter && <span className="ml-2 text-sm font-normal text-danger">รอลบ {dateOf(user.deleteAfter)}</span>}
                   </p>
                   <p className="text-sm text-text-muted">
                     {user.seriesCount} เรื่อง · {user.chapterCount} ตอน · ใช้ AI {user.requests30d} ครั้งใน 30 วัน · สมัคร {dateOf(user.createdAt)}
@@ -170,6 +203,8 @@ function Admin() {
           </ul>
         )}
       </section>
+      </>
+      )}
     </div>
   )
 }

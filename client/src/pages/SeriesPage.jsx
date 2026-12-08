@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, BookOpen, Check, Download, Loader2, PanelsTopLeft, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
+import { ArrowLeft, BookOpen, Check, Download, Loader2, MessageSquare, PanelsTopLeft, Plus, ShieldAlert, Sparkles, Square, Trash2 } from 'lucide-react'
 import { apiRequest } from '../api'
 import DownloadSheet from '../components/DownloadSheet'
 import { useConfirm } from '../lib/useConfirm'
@@ -20,6 +20,7 @@ import { useSeriesDraft } from '../lib/useSeriesDraft'
 import { saveCoverChange } from '../lib/cover'
 import ModelSelect from '../components/ModelSelect'
 import { mergeQuestion } from '../lib/merge'
+import FeedbackSheet from '../components/FeedbackSheet'
 
 // 02 หน้าเรื่อง: นักอ่าน = ปุ่มอ่านต่อ + ตอนที่พร้อมอ่าน · นักแปล = ทุกตอน + สั่งแปล + จัดการเรื่อง
 function SeriesPage({ seriesId, mode, route }) {
@@ -29,6 +30,7 @@ function SeriesPage({ seriesId, mode, route }) {
   const [editing, setEditing] = useSeriesDraft(seriesId) // ฟอร์มแก้เรื่องที่ยังไม่บันทึก หรือ null (ออกไปหน้าอื่นแล้วกลับมายังอยู่)
   const [downloading, setDownloading] = useState(false)
   const [synopsisOpen, setSynopsisOpen] = useState(false)
+  const [appealing, setAppealing] = useState(false)
   // โมเดลสำหรับการแปลทีละตอนจากหน้านี้ ('' = ตามที่ตั้งไว้ในเรื่อง) · เฟส 3 ก้อน D
   const [modelChoice, setModelChoice] = useState('')
   const translator = mode === 'translator'
@@ -370,6 +372,24 @@ function SeriesPage({ seriesId, mode, route }) {
             </button>
           )}
         </section>
+      )}
+
+      {series.suspendedAt && (
+        <section role="alert" className="space-y-2 rounded-xl border border-danger/40 bg-danger-soft p-4">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <ShieldAlert size={18} className="text-danger" aria-hidden="true" /> เรื่องนี้ถูกผู้ดูแลระงับ
+          </h2>
+          {series.suspendReason && <p>เหตุผล: {series.suspendReason}</p>}
+          <p className="text-sm text-text-muted">
+            ยังอ่าน ดาวน์โหลด และลบเรื่องได้ตามปกติ แต่แปล แก้ และเพิ่มตอนไม่ได้จนกว่าผู้ดูแลจะปลด · ถ้าคิดว่าผิดพลาด ส่งข้อความขอทบทวนได้
+          </p>
+          <Button size="sm" icon={MessageSquare} onClick={() => setAppealing(true)}>
+            ขอทบทวน
+          </Button>
+        </section>
+      )}
+      {appealing && (
+        <FeedbackSheet initialKind="appeal" seriesId={series.id} seriesName={series.name} onClose={() => setAppealing(false)} />
       )}
 
       {translator && <SeriesNav seriesId={seriesId} active={inSettings ? 'settings' : 'chapters'} chapterCount={chapters.length} trialCount={series.trialCount} />}

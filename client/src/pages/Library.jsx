@@ -166,6 +166,7 @@ function Library({ mode }) {
                     {total > 0 && <Progress value={percent} label={translator ? 'แปลแล้ว' : 'อ่านแล้ว'} className="mt-2" />}
                     <p className="mt-1 text-sm text-text-muted">{label}</p>
                     {s.lastRead && s.doneCount > 0 && <p className="line-clamp-1 text-xs text-text-muted">ค้าง: {s.lastRead.title}</p>}
+                    {s.suspendedAt && <p className="text-xs font-medium text-danger">ถูกผู้ดูแลระงับ</p>}
                   </a>
                 </li>
               )

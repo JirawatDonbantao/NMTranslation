@@ -18,6 +18,8 @@ import Admin from './pages/Admin'
 import KeySettings from './pages/KeySettings'
 import WakeBanner from './components/WakeBanner'
 import { AccountError, AccountLoading, ChangePassword, NeedsInvite, SetPassword, SignIn, Suspended } from './pages/Account'
+import { TermsGate, TermsPage } from './pages/Terms'
+import MyAccount, { DeletingBanner } from './pages/MyAccount'
 import { AccountContext, useAccount } from './lib/useAccount'
 import { inviteCodeOf, setPendingInvite } from './lib/auth'
 import { navigate } from './lib/router'
@@ -56,12 +58,15 @@ function App({ account }) {
     }
   }, [joining, account])
 
+  // ข้อตกลงอ่านได้ทุกคน ไม่ต้องล็อกอิน (ลิงก์จากหน้าเข้าสู่ระบบ / หน้าติ๊กยืนยัน)
+  if (route.name === 'terms') return <TermsPage />
   // ยังเข้าใช้ไม่ได้ → หน้าก่อนเข้าใช้ (เว็บที่มีระบบล็อกอินเท่านั้น)
   if (account.status === 'loading' || joining) return <AccountLoading />
   if (account.status === 'signedOut') return <SignIn message={account.message} />
   if (account.status === 'recovery') return <SetPassword onDone={account.finishRecovery} />
   if (account.status === 'needsInvite') return <NeedsInvite email={account.email} onJoined={account.recheck} />
   if (account.status === 'suspended') return <Suspended email={account.email} />
+  if (account.status === 'terms') return <TermsGate email={account.email} updated={account.updated} onAccepted={account.recheck} />
   if (account.status === 'error') return <AccountError message={account.message} onRetry={account.recheck} />
 
   if (route.name === 'reader') return <Reader key={route.id} chapterId={route.id} mode={mode} />
@@ -90,11 +95,13 @@ function App({ account }) {
   else if (route.name === 'admin' && account.user?.role === 'admin') page = <Admin />
   else if (route.name === 'password' && account.auth) page = <ChangePassword />
   else if (route.name === 'keys') page = <KeySettings />
+  else if (route.name === 'account') page = <MyAccount />
   else if (route.name === 'desk') {
     // โต๊ะนักแปลใช้เต็มความกว้างจอ (3 คอลัมน์) ไม่จำกัด max-w เหมือนหน้าอื่น
     return (
       <>
         <TopBar />
+        <DeletingBanner />
         <main>
           <Desk key={route.id} seriesId={route.id} route={route} />
         </main>
@@ -111,6 +118,7 @@ function App({ account }) {
   return (
     <>
       <TopBar />
+      <DeletingBanner />
       <main className="mx-auto max-w-6xl px-4 pt-4 pb-20">{page}</main>
     </>
   )

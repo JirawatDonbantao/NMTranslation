@@ -16,6 +16,8 @@ const ROUTES = [
   ['admin', /^\/admin$/],
   ['password', /^\/password$/],
   ['keys', /^\/keys$/],
+  ['terms', /^\/terms$/],
+  ['account', /^\/account$/],
 ]
 
 // ลิงก์ห้องอ่านใช้เลขบท (#/s/2/ch/19) ให้ตรงกับชื่อบท · ตอนไม่มีเลขบทใช้ id แบบเดิม (#/read/21)

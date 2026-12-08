@@ -52,7 +52,7 @@ test('ทุกหน้าเปิดได้ สองโหมด สอง
   const { series, chapters } = await story(3, { done: true })
   await api('POST', `/series/${series.id}/glossary`, { source: 'Arin', target: 'อาริน', kind: 'character' })
   const s = series.id
-  const hashes = ['#/', '#/new', `#/s/${s}`, `#/s/${s}?tab=settings`, `#/s/${s}/add`, `#/s/${s}/glossary`, `#/s/${s}/glossary?view=style`, `#/s/${s}/characters`, `#/s/${s}/characters?view=groups`, `#/s/${s}/characters?q=Arin`, `#/s/${s}/desk`, `#/s/${s}/desk?ch=${chapters[1].id}`, `#/s/${s}/ch/2`, `#/read/${chapters[0].id}`, '#/translate', '#/nowhere']
+  const hashes = ['#/', '#/new', `#/s/${s}`, `#/s/${s}?tab=settings`, `#/s/${s}/add`, `#/s/${s}/glossary`, `#/s/${s}/glossary?view=style`, `#/s/${s}/characters`, `#/s/${s}/characters?view=groups`, `#/s/${s}/characters?q=Arin`, `#/s/${s}/desk`, `#/s/${s}/desk?ch=${chapters[1].id}`, `#/s/${s}/ch/2`, `#/read/${chapters[0].id}`, '#/translate', '#/terms', '#/account', '#/admin', '#/admin?tab=messages', '#/admin?tab=series', '#/nowhere']
   for (const [width, height] of [[1400, 900], [375, 812]]) {
     await b.size(width, height)
     for (const mode of ['translator', 'reader']) {
@@ -431,6 +431,69 @@ test('ลากเลือกคำ: ไทย = ศัพท์กับสำ
   await b.mode('reader')
   await b.until(`!!document.querySelector('#read-p-2')`)
   assert.equal(await b.run(`document.querySelectorAll('mark').length`), 0)
+})
+
+test('ระงับเรื่อง (4.7): เจ้าของเห็นเหตุผล ขอทบทวนได้ ผู้ดูแลเห็นข้อความ ปลดแล้วแปลได้', async (b) => {
+  const { series, chapters } = await story(2, { done: true })
+  await api('POST', `/admin/series/${series.id}/suspend`, { reason: 'ทดสอบระงับ' })
+  await b.load(`#/s/${series.id}`)
+  await b.see('เรื่องนี้ถูกผู้ดูแลระงับ')
+  await b.see('เหตุผล: ทดสอบระงับ')
+  // แปลไม่ได้ แต่ยังอ่านได้
+  const blocked = await fetch(`${API}/chapters/${chapters[1].id}/translate/stream`, { method: 'POST' })
+  assert.equal(blocked.status, 423)
+  assert.equal((await api('GET', `/chapters/${chapters[0].id}`)).id, chapters[0].id)
+  await b.click('ขอทบทวน')
+  await b.until(`!!document.querySelector('dialog[open] textarea')`)
+  await b.fill('dialog[open] textarea', 'ขอทบทวนจากเทส')
+  await b.click('ส่ง', 'dialog[open]')
+  await b.see('ส่งแล้ว')
+  await b.click('ปิด', 'dialog[open]')
+  // ผู้ดูแล: ข้อความขึ้น พร้อมชื่อเรื่อง · กดจัดการแล้วหายจากรายการ
+  await b.go('#/admin?tab=messages')
+  await b.see('ขอทบทวนจากเทส')
+  assert.ok(await b.has(`เรื่อง: ${series.name}`))
+  await b.click('ทำเสร็จแล้ว')
+  await b.see('ไม่มีข้อความค้าง')
+  // แท็บเรื่อง: ปลดระงับ (ยืนยันในกล่อง)
+  await b.go('#/admin?tab=series')
+  await b.see('ระงับอยู่')
+  await b.click('ปลดระงับ')
+  await b.until(`!!document.querySelector('dialog[open]')`)
+  await b.click('ปลดระงับ', 'dialog[open]')
+  await b.until(`!document.body.innerText.includes('ระงับอยู่')`)
+  await b.go(`#/s/${series.id}`)
+  await b.until(`!document.body.innerText.includes('เรื่องนี้ถูกผู้ดูแลระงับ')`)
+  await api('GET', '/__mode/ok')
+  const again = await fetch(`${API}/chapters/${chapters[1].id}/translate/stream`, { method: 'POST' })
+  assert.equal(again.status, 200)
+  await again.text()
+  // ระงับใหม่จากหน้าเว็บ ต้องใส่เหตุผลก่อน
+  await b.go('#/admin?tab=series')
+  const mine = `[...document.querySelectorAll('li')].find((li) => li.querySelector('p')?.textContent.trim() === ${JSON.stringify(series.name)})`
+  await b.until(`!!${mine}`)
+  await b.run(`[...${mine}.querySelectorAll('button')].find((x) => x.textContent.trim() === 'ระงับ').click()`)
+  await b.until(`!!document.querySelector('input[placeholder^="เช่น มีผู้แจ้ง"]')`)
+  assert.equal(await b.run(`[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'ระงับเรื่องนี้').disabled`), true)
+  await b.fill('input[placeholder^="เช่น มีผู้แจ้ง"]', 'เหตุผลจากหน้าเว็บ')
+  await b.click('ระงับเรื่องนี้')
+  await b.click('ระงับเรื่อง', 'dialog[open]')
+  await b.see('เหตุผล: เหตุผลจากหน้าเว็บ')
+  assert.ok((await api('GET', `/series/${series.id}`)).suspendedAt)
+})
+
+test('ข้อตกลงและบัญชีของฉัน (4.7): เปิดได้ แจ้งเราส่งได้', async (b) => {
+  await b.load('#/terms')
+  await b.see('ข้อตกลงการใช้')
+  await b.load('#/account')
+  await b.see('ดาวน์โหลดงานของฉัน')
+  await b.click('แจ้งเรา')
+  await b.until(`!!document.querySelector('dialog[open] textarea')`)
+  await b.fill('dialog[open] textarea', 'ปุ่มนี้ไม่ทำงาน')
+  await b.click('ส่ง', 'dialog[open]')
+  await b.see('ส่งแล้ว')
+  const open = await api('GET', '/admin/feedback')
+  assert.ok(open.some((f) => f.message === 'ปุ่มนี้ไม่ทำงาน' && f.kind === 'bug' && f.page === '#/account'))
 })
 
 let bad = 0

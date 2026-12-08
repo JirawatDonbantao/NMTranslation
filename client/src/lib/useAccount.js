@@ -1,6 +1,6 @@
 // สถานะบัญชีของคนที่เปิดเว็บ (เฟส 4.4)
 // loading → signedOut (ยังไม่ login) / recovery (มาจากลิงก์ลืมรหัส) / needsInvite (login แล้วแต่ยังไม่มีบัตรเชิญ)
-//         / suspended (ถูกระงับ) / error (server ไม่ตอบ) / ready (ใช้งานได้)
+//         / suspended (ถูกระงับ) / terms (ยังไม่ยอมรับข้อตกลงรุ่นล่าสุด · 4.7) / error (server ไม่ตอบ) / ready (ใช้งานได้)
 // ในเครื่อง (ไม่มีระบบล็อกอิน) = ready ทันที ผู้ใช้ local แอดมิน
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { apiRequest } from '../api'
@@ -33,7 +33,9 @@ export function useAccount() {
     urlError.current = null
     try {
       const me = await apiRequest('/me')
-      apply(me.user ? { status: 'ready', user: me.user, auth: true } : { status: 'needsInvite', email: me.email })
+      if (!me.user) apply({ status: 'needsInvite', email: me.email })
+      else if (me.user.termsVersion !== me.terms) apply({ status: 'terms', email: me.email, updated: Boolean(me.user.termsVersion) })
+      else apply({ status: 'ready', user: me.user, auth: true })
     } catch (error) {
       if (error.code === 'SUSPENDED') apply({ status: 'suspended', email: data.session.user?.email })
       else if (error.status === 401) {
