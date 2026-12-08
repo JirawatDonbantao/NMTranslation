@@ -1,7 +1,7 @@
 # แผนเฟส 4 — ปิด V1: ขึ้นเว็บ ใช้เอง ดาวน์โหลดงานได้ และระบบสมาชิกใช้ได้จริง
 
 เขียน 25 พ.ย. 2026 · ปรับเย็นวันเดียวกัน: V1 ใช้เองและทำเป็นผลงาน ทดสอบสมาชิกด้วยบัญชีรองของวัฒน์ เพิ่มก้อนดาวน์โหลด 4.2 (ก้อนเดิมเลื่อนเลข)
-สถานะ: **4.1–4.2 เสร็จ · ตรวจโค้ดและแก้บัคก่อน 4.3 เสร็จ 25 พ.ย. ([ความเสี่ยง](risks.md)) · 4.3a เสร็จ 1 ธ.ค. (`server/src/db/client.js`) · 4.3b เสร็จ 1 ธ.ค. (`server/src/db/migrations.js`, CI รันกับ Postgres จริง) · 4.3c เสร็จ 1 ธ.ค. (รุ่น 2: users/invites/user_keys/feedback + owner_id, `services/owner.js`) · 4.3d เสร็จ 1 ธ.ค. (รุ่น 3 ถังขยะตอน) · 4.3e เสร็จ 2 ธ.ค. (`scripts/copy-to-postgres.js`) · **4.3 ปิด** · 4.4 เสร็จ 2 ธ.ค. รอลองกับ Supabase จริง (`services/auth.js`, `db/userRepo.js`, `pages/Account.jsx`, `pages/Admin.jsx`) · 4.5 เสร็จ 2 ธ.ค. (`services/userKeys.js`, คิวรายบัญชี, `pages/KeySettings.jsx`) · ถัดไป 4.6**
+สถานะ: **4.1–4.2 เสร็จ · ตรวจโค้ดและแก้บัคก่อน 4.3 เสร็จ 25 พ.ย. ([ความเสี่ยง](risks.md)) · 4.3a เสร็จ 1 ธ.ค. (`server/src/db/client.js`) · 4.3b เสร็จ 1 ธ.ค. (`server/src/db/migrations.js`, CI รันกับ Postgres จริง) · 4.3c เสร็จ 1 ธ.ค. (รุ่น 2: users/invites/user_keys/feedback + owner_id, `services/owner.js`) · 4.3d เสร็จ 1 ธ.ค. (รุ่น 3 ถังขยะตอน) · 4.3e เสร็จ 2 ธ.ค. (`scripts/copy-to-postgres.js`) · **4.3 ปิด** · 4.4 เสร็จ 2 ธ.ค. รอลองกับ Supabase จริง (`services/auth.js`, `db/userRepo.js`, `pages/Account.jsx`, `pages/Admin.jsx`) · 4.5 เสร็จ 2 ธ.ค. (`services/userKeys.js`, คิวรายบัญชี, `pages/KeySettings.jsx`) · 4.6 เสร็จ 8 ธ.ค. (`middleware/ownership.js`, `middleware/limits.js`, `test/crossAccount.test.js`) · ถัดไป 4.7**
 แทนรายการเฟส 4 เดิมใน `plan-v1-novel.md` (ส่วนที่ทำไปแล้ว: ฟอนต์ ปรับการอ่าน ลากไฟล์ README)
 
 ## 1. เป้าหมาย
@@ -177,6 +177,20 @@ flowchart LR
 - ปิดดึงจากลิงก์บนเว็บ
 
 **เสร็จเมื่อ:** ผลทดสอบเป็นตารางให้วัฒน์ดู และไม่มีเส้นทางหลุด
+
+**✅ ผล 8 ธ.ค. 2026**
+| ทำ | ที่ | ทดสอบ |
+|---|---|---|
+| ตัวกันทางเข้าจุดเดียว: /series /chapters /flags /glossary ของคนอื่น = 404 (ไม่สนตัวพิมพ์) | `middleware/ownership.js` | ยิง 66 เส้นทาง × 2 ทิศ ได้ 404 ครบ ข้อมูลเจ้าของไม่เปลี่ยน · โค้ดก่อน 4.6 รั่ว 60/66 |
+| ชั้นที่สอง: ตัวดึงข้อมูลกรองเจ้าของ (getSeries/getChapter/getChapterRow/getEntry/getCover/getImage/ถัง/resolveFlag) | `db/*` | ถอดชั้นแรกออก ข้อมูลยังไม่หลุด · กันเลขใน body (seriesId ของแปลด่วน ฯลฯ) |
+| เส้นทางใหม่ที่ไม่ได้จัดกลุ่ม = test ไม่ผ่าน | `test/crossAccount.test.js` | อ่านรายการจาก Express |
+| ความถี่ 300/นาที/บัญชี (บนเว็บ) → 429 | `middleware/limits.js` | |
+| พื้นที่ 40 MB/สมาชิก (นับไบต์จริง) → 413 · อ่าน/ลบ/จำตำแหน่งอ่านได้เสมอ · แอดมินไม่จำกัด | `services/space.js` | Shadow Slave 362 บท ≈ 8.9 MB |
+| หัวความปลอดภัย server (nosniff, CSP none, private no-cache, HSTS บนเว็บ) · รูปไม่ public แล้ว | `middleware/securityHeaders.js` | |
+| CSP หน้าเว็บ (Cloudflare) · สคริปต์ธีมแยกไฟล์ · vite preview ใช้ชุดเดียวกัน · test เบราว์เซอร์จับการบล็อก CSP | `client/public/_headers` | 16 ข้อผ่านภายใต้ CSP |
+| ดึงลิงก์ปิดบนเว็บเสมอ | `services/linkImport.js` | |
+
+ข้อจำกัด: ขนาดคำขอใช้ 32 MB เดิม · พื้นที่เกินได้ 1 ตอนที่ AI แปลอยู่ · ตัวนับความถี่อยู่ในหน่วยความจำ (server เดียว) · คำขอที่ไม่มีบัตร (401) ไม่ถูกนับ · CSP ยังไม่ได้ลองบน Cloudflare จริง (4.8)
 
 ### 4.7 ข้อตกลงและสิทธิ์ผู้ใช้
 - ฉบับสั้น หน้าเดียว ภาษาคน: ใช้ทำอะไรได้, ห้ามใส่งานที่ไม่มีสิทธิ์, เก็บข้อมูลอะไร, ใครเข้าถึงได้ (**ผู้ดูแลฐานข้อมูลเข้าถึงข้อมูลดิบได้ บอกตรงๆ**), ช่องติดต่อ, ปิดเว็บแจ้ง 30 วัน

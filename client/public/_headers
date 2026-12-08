@@ -1,0 +1,10 @@
+# หัวความปลอดภัยของหน้าเว็บ (Cloudflare Pages อ่านไฟล์นี้ตอน deploy · vite preview ใช้ชุดเดียวกัน ดู vite.config.js) · เฟส 4.6
+# CSP: สคริปต์/ฟอนต์/สไตล์มาจากเว็บนี้เท่านั้น · ห้ามสคริปต์ฝังในหน้า (ธีมอยู่ใน theme-init.js)
+#   connect-src https: = server (Render) + ล็อกอิน (Supabase) · รูปจาก server ดึงเป็น blob: · ห้ามฝังเว็บนี้ในเว็บอื่น
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Cross-Origin-Opener-Policy: same-origin

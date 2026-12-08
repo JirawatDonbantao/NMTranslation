@@ -47,11 +47,13 @@ export async function openBrowser(origin) {
     }
     if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') problems.push(m.params.args.map((a) => a.value ?? a.description).join(' '))
+    // CSP บล็อกอะไร (4.6) = ปัญหา · Chrome แจ้งผ่าน Log ไม่ใช่ console.error
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && m.params.entry.source === 'security') problems.push(`CSP: ${m.params.entry.text}`)
     if (m.method === 'Network.responseReceived' && m.params.response.status >= 400) failed.push(`${m.params.response.status} ${m.params.response.url.replace(origin, '')}`)
     if (m.method === 'Page.javascriptDialogOpening') cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => {})
     listeners.forEach((fn) => fn(m))
   }
-  for (const domain of ['Runtime', 'Page', 'Network', 'DOM']) await cdp(`${domain}.enable`)
+  for (const domain of ['Runtime', 'Page', 'Network', 'DOM', 'Log']) await cdp(`${domain}.enable`)
 
   const run = async (expression) => {
     const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
