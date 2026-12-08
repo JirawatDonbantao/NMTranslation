@@ -35,6 +35,7 @@ function toSeries(row) {
 const SERIES_SELECT = `
   SELECT s.id, s.name, s.style_note AS styleNote, s.synopsis, s.genres AS genresRaw,
     s.style_suggestion AS styleSuggestion, s.style_suggested AS styleSuggestedRaw, s.model_pref AS modelPref, s.rights, s.pronoun_rule AS pronounRuleRaw, s.style_rules AS styleRulesRaw,
+    s.suspended_at AS suspendedAt, s.suspend_reason AS suspendReason,
     CASE WHEN s.cover IS NULL THEN NULL ELSE s.cover_updated_at END AS coverVersion,
     s.last_read_chapter_id AS lastReadChapterId, s.last_read_percent AS lastReadPercent, s.last_read_at AS lastReadAt,
     COALESCE(lc.title_th, lc.title) AS lastReadTitle, lc.position AS lastReadPosition,

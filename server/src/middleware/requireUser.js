@@ -13,8 +13,13 @@ const { runAs, LOCAL } = require('../services/owner');
 const users = require('../db/userRepo');
 
 const LOCAL_USER = Object.freeze({ id: LOCAL, email: null, name: 'ในเครื่อง', role: 'admin', status: 'active' });
+const { TERMS_VERSION } = require('../services/terms');
 // ใช้ได้ก่อนเป็นสมาชิก
 const BEFORE_MEMBER = new Set(['GET /me', 'POST /auth/redeem']);
+// บัญชีถูกระงับยังส่งข้อความหาผู้ดูแลได้ (4.7)
+const WHILE_SUSPENDED = new Set(['POST /feedback']);
+// ใช้ได้ก่อนยอมรับข้อตกลงรุ่นล่าสุด (4.7)
+const BEFORE_TERMS = new Set(['GET /me', 'POST /me/terms', 'POST /feedback']);
 
 async function requireUser(req, res, next) {
   const problem = configProblem();
@@ -40,10 +45,16 @@ async function requireUser(req, res, next) {
       return res.status(error.status).json({ error: error.message, code: error.code });
     }
   }
-  if (user?.status === 'suspended') return res.status(403).json({ error: 'บัญชีนี้ถูกระงับ ติดต่อผู้ดูแล', code: 'SUSPENDED' });
+  const line = `${req.method} ${req.path}`;
+  if (user?.status === 'suspended' && !WHILE_SUSPENDED.has(line)) {
+    return res.status(403).json({ error: 'บัญชีนี้ถูกระงับ ข้อมูลยังอยู่ครบ ส่งข้อความหาผู้ดูแลได้จากหน้านี้', code: 'SUSPENDED' });
+  }
   req.user = user ?? null;
-  if (!user && !BEFORE_MEMBER.has(`${req.method} ${req.path}`)) {
+  if (!user && !BEFORE_MEMBER.has(line)) {
     return res.status(403).json({ error: 'บัญชีนี้ยังไม่ได้เป็นสมาชิก ต้องใช้บัตรเชิญก่อน', code: 'NEEDS_INVITE' });
+  }
+  if (user && user.termsVersion !== TERMS_VERSION && !BEFORE_TERMS.has(line)) {
+    return res.status(403).json({ error: 'ข้อตกลงการใช้มีรุ่นใหม่ อ่านและกดยอมรับก่อนใช้ต่อ', code: 'TERMS_REQUIRED' });
   }
   return runAs(user ? user.id : `pending:${identity.id}`, next);
 }

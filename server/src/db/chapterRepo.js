@@ -570,10 +570,13 @@ async function nextQueuedSeries(owner) {
   const row = owner
     ? await db.get(
         `SELECT c.series_id AS seriesId FROM chapters c JOIN series s ON s.id = c.series_id
-         WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.owner_id = ? ORDER BY c.queued_at, c.position, c.id LIMIT 1`,
+         WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.suspended_at IS NULL AND s.owner_id = ? ORDER BY c.queued_at, c.position, c.id LIMIT 1`,
         [owner]
       )
-    : await db.get("SELECT series_id AS seriesId FROM chapters WHERE status = 'queued' AND deleted_at IS NULL ORDER BY queued_at, position, id LIMIT 1");
+    : await db.get(
+        `SELECT c.series_id AS seriesId FROM chapters c JOIN series s ON s.id = c.series_id
+         WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.suspended_at IS NULL ORDER BY c.queued_at, c.position, c.id LIMIT 1`
+      );
   return row?.seriesId ?? null;
 }
 
@@ -581,7 +584,7 @@ async function nextQueuedSeries(owner) {
 async function queuedOwners() {
   const rows = await db.all(
     `SELECT s.owner_id AS owner, MIN(c.queued_at) AS first FROM chapters c JOIN series s ON s.id = c.series_id
-     WHERE c.status = 'queued' AND c.deleted_at IS NULL GROUP BY s.owner_id ORDER BY first`
+     WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.suspended_at IS NULL GROUP BY s.owner_id ORDER BY first`
   );
   return rows.map((r) => r.owner);
 }

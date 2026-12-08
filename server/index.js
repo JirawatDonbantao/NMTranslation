@@ -14,6 +14,7 @@ const { ownership } = require('./src/middleware/ownership');
 const { rateLimiter, authFailureLimiter, spaceLimiter, trustProxy } = require('./src/middleware/limits');
 const { securityHeaders } = require('./src/middleware/securityHeaders');
 const { jsonBody } = require('./src/middleware/bodyLimits');
+const { accountGuards } = require('./src/middleware/accountGuards');
 
 const app = express();
 app.disable('x-powered-by');
@@ -39,6 +40,7 @@ app.use('/api', requireUser);
 app.use('/api', rateLimiter); // ต่อบัญชี (4.6)
 // กันข้ามบัญชี (4.6): ของในที่อยู่ (/series/:id, /chapters/:id, …) ต้องเป็นของบัญชีนี้ ไม่งั้น 404
 app.use('/api', ownership);
+app.use('/api', accountGuards); // บัญชีที่รอลบ / เรื่องที่ถูกระงับ: อ่านได้ แก้ไม่ได้ (4.7)
 app.use('/api', spaceLimiter); // พื้นที่ต่อสมาชิก (4.6)
 // อ่านข้อมูลที่ส่งมา *หลัง* ผ่านด่านบัตร/เจ้าของ/พื้นที่ (คนไม่มีบัตรส่งก้อนใหญ่มาก็ไม่ถูกอ่าน)
 // ขนาดตามชนิดเส้นทาง: เพิ่มตอน 32 MB · ข้อความทั้งตอน/รูป 4 MB · ที่เหลือ 1 MB (middleware/bodyLimits.js)
@@ -126,7 +128,12 @@ if (require.main === module) {
     console.log(`Server running on port ${port}`);
     require('./src/services/queueWorker').start(); // มีคิวค้างจากรอบก่อน → ทำต่อ
     // ถังขยะ: ตอนที่ลบเกิน 30 วันลบจริง ตอนเปิดและทุกวัน
-    const purge = () => chapterRepo.purgeExpired().catch((error) => console.error('ล้างถังขยะไม่สำเร็จ', error));
+    // บัญชีที่ขอลบครบ 7 วันแล้ว ลบจริง (4.7) ตอนเปิดและทุกวันเหมือนกัน
+    const { purgeDue } = require('./src/services/accountCleanup');
+    const purge = async () => {
+      await chapterRepo.purgeExpired().catch((error) => console.error('ล้างถังขยะไม่สำเร็จ', error));
+      await purgeDue().catch((error) => console.error('ลบบัญชีที่ครบกำหนดไม่สำเร็จ', error));
+    };
     purge(); // ไม่รอ: ทำเบื้องหลัง ดัก error แล้ว
     setInterval(purge, 86_400_000).unref();
   });

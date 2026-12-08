@@ -44,14 +44,22 @@ async function token(who, { key = keys.privateKey, exp = '1h', iss = `${SUPABASE
     .setExpirationTime(exp)
     .sign(key);
 }
+// ข้อตกลง (4.7): test ชุดนี้ไม่ได้ทดสอบเรื่องข้อตกลง → เจอ TERMS_REQUIRED แล้วกดยอมรับให้เองหนึ่งครั้ง (ทดสอบข้อตกลงจริงใน terms.test.js)
 async function call(method, url, { as, bearer, body } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   const t = bearer ?? (as ? await token(as) : null);
   if (t) headers.Authorization = `Bearer ${t}`;
-  const res = await fetch(base + url, { method, headers, body: body && JSON.stringify(body) });
-  const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
+  const send = async () => {
+    const res = await fetch(base + url, { method, headers, body: body && JSON.stringify(body) });
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  };
+  const first = await send();
+  if (first.body?.code !== 'TERMS_REQUIRED') return first;
+  await fetch(`${base}/me/terms`, { method: 'POST', headers, body: JSON.stringify({ version: TERMS_VERSION, adult: true, inThailand: true }) });
+  return send();
 }
+const { TERMS_VERSION } = require('../src/services/terms');
 
 test('ไม่มีบัตร / บัตรปลอม / หมดอายุ / ผู้ออกบัตรผิด / บัญชีนิรนาม = 401 · /api/health ไม่ต้องใช้บัตร', async () => {
   assert.equal((await fetch(`${base}/health`)).status, 200);
@@ -156,7 +164,7 @@ test('หน้าแอดมิน: สมาชิกเข้าไม่ไ
   const people = (await call('GET', '/admin/users', { as: ADMIN })).body;
   assert.ok(!people.some((p) => p.id === 'local'));
   const amy = people.find((p) => p.id === AMY.id);
-  assert.deepEqual(Object.keys(amy).sort(), ['chapterCount', 'createdAt', 'email', 'id', 'name', 'requests30d', 'role', 'seriesCount', 'status']);
+  assert.deepEqual(Object.keys(amy).sort(), ['chapterCount', 'createdAt', 'deleteAfter', 'email', 'id', 'name', 'requests30d', 'role', 'seriesCount', 'status']);
   assert.equal(amy.seriesCount, 1);
 });
 

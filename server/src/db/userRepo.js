@@ -8,6 +8,7 @@ const db = require('./client');
 const INVITE_DAYS = 7;
 const MAX_MEMBERS = 10;
 const DAY = 86_400_000;
+const DELETE_DAYS = 7; // ขอลบบัญชีแล้วรอกี่วันก่อนลบจริง (4.7)
 
 class UserError extends Error {
   constructor(message, code, status = 400) {
@@ -20,7 +21,7 @@ class UserError extends Error {
 const hashCode = (code) => crypto.createHash('sha256').update(String(code).trim()).digest('hex');
 const newCode = () => crypto.randomBytes(18).toString('base64url');
 
-const USER_COLUMNS = 'id, email, name, role, status, created_at AS createdAt';
+const USER_COLUMNS = 'id, email, name, role, status, created_at AS createdAt, terms_version AS termsVersion, delete_after AS deleteAfter';
 const getUser = (id) => db.get(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`, [id]);
 
 async function insertUser({ id, email, name }, role) {
@@ -44,7 +45,7 @@ const ensureAdmin = (identity) =>
 
 async function seats(now = Date.now()) {
   const members = await db.get("SELECT COUNT(*) AS n FROM users WHERE role = 'member' AND status = 'active'");
-  const open = await db.get('SELECT COUNT(*) AS n FROM invites WHERE used_by IS NULL AND revoked_at IS NULL AND expires_at > ?', [now]);
+  const open = await db.get('SELECT COUNT(*) AS n FROM invites WHERE used_by IS NULL AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?', [now]);
   return { members: Number(members.n), openInvites: Number(open.n), used: Number(members.n) + Number(open.n), max: MAX_MEMBERS };
 }
 
@@ -66,7 +67,7 @@ function createInvite(createdBy, label = '') {
 }
 
 function inviteState(row, now = Date.now()) {
-  if (row.usedBy) return 'used';
+  if (row.usedBy || row.usedAt) return 'used'; // usedBy ว่างได้เมื่อบัญชีที่ใช้บัตรถูกลบแล้ว (4.7)
   if (row.revokedAt) return 'revoked';
   if (row.expiresAt <= now) return 'expired';
   return 'open';
@@ -82,7 +83,7 @@ async function listInvites() {
 }
 
 async function revokeInvite(id) {
-  return (await db.run('UPDATE invites SET revoked_at = ? WHERE id = ? AND used_by IS NULL AND revoked_at IS NULL', [Date.now(), id])).changes > 0;
+  return (await db.run('UPDATE invites SET revoked_at = ? WHERE id = ? AND used_by IS NULL AND used_at IS NULL AND revoked_at IS NULL', [Date.now(), id])).changes > 0;
 }
 
 const REDEEM_ERRORS = {
@@ -98,7 +99,7 @@ function redeemInvite(identity, code) {
     const existing = await getUser(identity.id);
     if (existing) return existing;
     if (typeof code !== 'string' || code.trim().length < 10 || code.length > 100) throw new UserError(...REDEEM_ERRORS.missing);
-    const row = await db.get('SELECT id, expires_at AS expiresAt, used_by AS usedBy, revoked_at AS revokedAt FROM invites WHERE code_hash = ?', [hashCode(code)]);
+    const row = await db.get('SELECT id, expires_at AS expiresAt, used_by AS usedBy, used_at AS usedAt, revoked_at AS revokedAt FROM invites WHERE code_hash = ?', [hashCode(code)]);
     const state = row ? inviteState(row) : 'missing';
     if (state !== 'open') throw new UserError(...REDEEM_ERRORS[state]);
     const user = await insertUser(identity, 'member');
@@ -111,7 +112,7 @@ function redeemInvite(identity, code) {
 async function listUsers() {
   const since = Date.now() - 30 * DAY;
   return db.all(
-    `SELECT u.id, u.email, u.name, u.role, u.status, u.created_at AS createdAt,
+    `SELECT u.id, u.email, u.name, u.role, u.status, u.created_at AS createdAt, u.delete_after AS deleteAfter,
        (SELECT COUNT(*) FROM series s WHERE s.owner_id = u.id) AS seriesCount,
        (SELECT COUNT(*) FROM chapters c JOIN series s ON s.id = c.series_id WHERE s.owner_id = u.id AND c.deleted_at IS NULL) AS chapterCount,
        (SELECT COUNT(*) FROM api_usage a WHERE a.owner_id = u.id AND a.created_at > ?) AS requests30d
@@ -134,4 +135,51 @@ function setStatus(id, status) {
   });
 }
 
-module.exports = { UserError, INVITE_DAYS, MAX_MEMBERS, getUser, ensureAdmin, seats, createInvite, listInvites, revokeInvite, redeemInvite, listUsers, setStatus, hashCode };
+// ---------- 4.7 ข้อตกลง / ลบบัญชี ----------
+async function acceptTerms(id, version) {
+  await db.run('UPDATE users SET terms_version = ?, terms_accepted_at = ? WHERE id = ?', [version, Date.now(), id]);
+  return getUser(id);
+}
+
+// ขอลบบัญชี: ลบจริงเมื่อครบ DELETE_DAYS · ผู้ดูแลลบตัวเองไม่ได้ (กันเว็บไม่มีผู้ดูแล) · ขอซ้ำ = วันเดิม
+async function requestDeletion(id, now = Date.now()) {
+  return db.tx(async () => {
+    const user = await getUser(id);
+    if (!user || user.id === 'local') throw new UserError('ไม่พบบัญชีนี้', 'NOT_FOUND', 404);
+    if (user.role === 'admin') throw new UserError('บัญชีผู้ดูแลลบจากหน้านี้ไม่ได้', 'ADMIN_LOCKED', 409);
+    if (!user.deleteAfter) await db.run('UPDATE users SET delete_after = ? WHERE id = ?', [now + DELETE_DAYS * DAY, id]);
+    return getUser(id);
+  });
+}
+
+async function cancelDeletion(id) {
+  await db.run('UPDATE users SET delete_after = NULL WHERE id = ?', [id]);
+  return getUser(id);
+}
+
+async function dueDeletions(now = Date.now()) {
+  return (await db.all('SELECT id FROM users WHERE delete_after IS NOT NULL AND delete_after <= ?', [now])).map((r) => r.id);
+}
+
+// ลบบัญชีจริง (ครบ 7 วัน): เรื่อง (ตอน/ศัพท์/รูป/แจ้ง ลบตาม) แคช บันทึกคำขอ คีย์ ข้อความที่เคยส่ง แถวผู้ใช้
+// บัตรเชิญที่เคยใช้คงไว้ (used_at) แต่ไม่ชี้ไปที่ใครแล้ว · ทิ้งข้อความเตือนผู้ดูแลให้ลบบัญชีล็อกอินใน Supabase เอง
+// คืนอีเมล (หรือ null ถ้าไม่ได้ลบ เช่น ยกเลิกไปแล้ว)
+function purgeUser(id, now = Date.now()) {
+  return db.tx(async () => {
+    const user = await getUser(id);
+    if (!user || !user.deleteAfter || user.deleteAfter > now || user.role === 'admin') return null;
+    await db.run('DELETE FROM series WHERE owner_id = ?', [id]);
+    for (const table of ['translation_cache', 'api_usage', 'model_state']) await db.run(`DELETE FROM ${table} WHERE owner_id = ?`, [id]);
+    await db.run('DELETE FROM user_keys WHERE user_id = ?', [id]);
+    await db.run('DELETE FROM feedback WHERE user_id = ?', [id]);
+    await db.run('UPDATE invites SET used_by = NULL WHERE used_by = ?', [id]);
+    await db.run('DELETE FROM users WHERE id = ?', [id]);
+    await db.run("INSERT INTO feedback (user_id, kind, message, page, created_at) VALUES (NULL, 'account_deleted', ?, '', ?)", [
+      `ลบข้อมูลบัญชี ${user.email || id} ครบแล้ว · เหลือบัญชีล็อกอินใน Supabase (Authentication → Users) ให้ลบเอง · id ${id}`,
+      now,
+    ]);
+    return user.email || id;
+  });
+}
+
+module.exports = { UserError, INVITE_DAYS, MAX_MEMBERS, DELETE_DAYS, acceptTerms, requestDeletion, cancelDeletion, dueDeletions, purgeUser, getUser, ensureAdmin, seats, createInvite, listInvites, revokeInvite, redeemInvite, listUsers, setStatus, hashCode };

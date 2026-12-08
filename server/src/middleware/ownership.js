@@ -7,18 +7,18 @@ const db = require('../db/client');
 const { currentOwner } = require('../services/owner');
 
 const KINDS = {
-  series: { sql: 'SELECT owner_id AS owner FROM series WHERE id = ?', missing: 'ไม่พบเรื่องนี้' },
+  series: { sql: 'SELECT s.owner_id AS owner, s.id AS seriesId, s.suspended_at AS suspendedAt, s.suspend_reason AS suspendReason FROM series s WHERE s.id = ?', missing: 'ไม่พบเรื่องนี้' },
   chapters: {
-    sql: 'SELECT s.owner_id AS owner FROM chapters c JOIN series s ON s.id = c.series_id WHERE c.id = ?',
+    sql: 'SELECT s.owner_id AS owner, s.id AS seriesId, s.suspended_at AS suspendedAt, s.suspend_reason AS suspendReason FROM chapters c JOIN series s ON s.id = c.series_id WHERE c.id = ?',
     missing: 'ไม่พบตอนนี้',
   },
   flags: {
-    sql: `SELECT s.owner_id AS owner FROM chapter_flags f JOIN chapters c ON c.id = f.chapter_id JOIN series s ON s.id = c.series_id
+    sql: `SELECT s.owner_id AS owner, s.id AS seriesId, s.suspended_at AS suspendedAt, s.suspend_reason AS suspendReason FROM chapter_flags f JOIN chapters c ON c.id = f.chapter_id JOIN series s ON s.id = c.series_id
           WHERE f.id = ?`,
     missing: 'ไม่พบรายการแจ้งนี้',
   },
   glossary: {
-    sql: 'SELECT s.owner_id AS owner FROM glossary_entries g JOIN series s ON s.id = g.series_id WHERE g.id = ?',
+    sql: 'SELECT s.owner_id AS owner, s.id AS seriesId, s.suspended_at AS suspendedAt, s.suspend_reason AS suspendReason FROM glossary_entries g JOIN series s ON s.id = g.series_id WHERE g.id = ?',
     missing: 'ไม่พบศัพท์นี้',
   },
 };
@@ -26,11 +26,13 @@ const KINDS = {
 const PATH = /^\/(series|chapters|flags|glossary)\/([^/]+)/i;
 const MAX_ID = 2 ** 53 - 1;
 
-// ของที่เป็นของบัญชีนี้หรือไม่ (ใช้ใน test และที่อื่นได้)
-async function owns(kind, id) {
+// แถวของ (เจ้าของ + เรื่องที่สังกัด + สถานะระงับ) ถ้าเป็นของบัญชีนี้ · ไม่ใช่ = null
+async function ownedRow(kind, id) {
   const row = await db.get(KINDS[kind].sql, [id]);
-  return Boolean(row) && row.owner === currentOwner();
+  return row && row.owner === currentOwner() ? row : null;
 }
+// ของที่เป็นของบัญชีนี้หรือไม่ (ใช้ใน test และที่อื่นได้)
+const owns = async (kind, id) => Boolean(await ownedRow(kind, id));
 
 async function ownership(req, res, next) {
   const match = PATH.exec(req.path);
@@ -38,7 +40,10 @@ async function ownership(req, res, next) {
   const [, rawKind, raw] = match;
   const kind = rawKind.toLowerCase();
   const id = /^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : null;
-  if (!id || id > MAX_ID || !(await owns(kind, id))) return res.status(404).json({ error: KINDS[kind].missing });
+  const row = id && id <= MAX_ID ? await ownedRow(kind, id) : null;
+  if (!row) return res.status(404).json({ error: KINDS[kind].missing });
+  // เรื่องที่สังกัด (4.7: ตัวกันเรื่องที่ถูกระงับใน accountGuards.js ใช้ต่อ)
+  req.ownedSeries = { id: row.seriesId, suspendedAt: row.suspendedAt ?? null, suspendReason: row.suspendReason ?? '' };
   return next();
 }
 

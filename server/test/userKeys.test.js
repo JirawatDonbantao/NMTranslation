@@ -93,12 +93,15 @@ async function token(who) {
     .sign(signing.privateKey);
 }
 const raw = [];
+// ข้อตกลง (4.7): test ชุดนี้ไม่ได้ทดสอบเรื่องข้อตกลง → เจอ TERMS_REQUIRED แล้วกดยอมรับให้เองหนึ่งครั้ง (ทดสอบข้อตกลงจริงใน terms.test.js)
+const { TERMS_VERSION } = require('../src/services/terms');
 async function call(method, url, who, body) {
-  const res = await fetch(base + url, {
-    method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token(who)}` },
-    body: body && JSON.stringify(body),
-  });
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${await token(who)}` };
+  let res = await fetch(base + url, { method, headers, body: body && JSON.stringify(body) });
+  if (res.status === 403 && (await res.clone().json().catch(() => null))?.code === 'TERMS_REQUIRED') {
+    await fetch(`${base}/me/terms`, { method: 'POST', headers, body: JSON.stringify({ version: TERMS_VERSION, adult: true, inThailand: true }) });
+    res = await fetch(base + url, { method, headers, body: body && JSON.stringify(body) });
+  }
   const text = await res.text();
   raw.push(text);
   let data = null;

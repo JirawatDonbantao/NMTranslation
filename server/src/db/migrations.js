@@ -281,7 +281,20 @@ const MIGRATIONS = [
     sqlite: 'ALTER TABLE chapters ADD COLUMN deleted_at INTEGER;\nCREATE INDEX IF NOT EXISTS idx_chapters_series_deleted ON chapters (series_id, deleted_at);',
     postgres: 'ALTER TABLE chapters ADD COLUMN deleted_at BIGINT;\nCREATE INDEX IF NOT EXISTS idx_chapters_series_deleted ON chapters (series_id, deleted_at);',
   },
+  // 4.7 ข้อตกลง / ลบบัญชี / ระงับเรื่อง (เพิ่มคอลัมน์อย่างเดียว ข้อมูลเดิมไม่แตะ)
+  // users.terms_version = รุ่นข้อตกลงที่ยอมรับ · users.delete_after (ms) = ขอลบบัญชีแล้ว ลบจริงเมื่อถึงเวลานี้ (null = ปกติ)
+  // series.suspended_at (ms) + suspend_reason = ผู้ดูแลระงับเรื่อง · feedback.series_id = เรื่องที่ขอทบทวน
+  { version: 4, name: 'terms_delete_suspend', sqlite: migration4('INTEGER'), postgres: migration4('BIGINT') },
 ];
+
+function migration4(time) {
+  return `ALTER TABLE users ADD COLUMN terms_version TEXT;
+ALTER TABLE users ADD COLUMN delete_after ${time};
+ALTER TABLE series ADD COLUMN suspended_at ${time};
+ALTER TABLE series ADD COLUMN suspend_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE feedback ADD COLUMN series_id INTEGER;
+CREATE INDEX IF NOT EXISTS idx_feedback_open ON feedback (resolved_at, created_at);`;
+}
 
 const TABLES = ['series', 'translation_cache', 'glossary_entries', 'api_usage', 'model_state', 'character_images', 'glossary_rejections', 'chapters', 'chapter_flags', 'users', 'invites', 'user_keys', 'feedback'];
 

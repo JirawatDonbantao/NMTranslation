@@ -29,6 +29,7 @@ async function validateTranslateRequest(body) {
   if (seriesId !== null) {
     series = Number.isInteger(seriesId) ? await glossaryRepo.getSeries(seriesId) : null;
     if (!series) return { error: 'ไม่พบเรื่องที่เลือก' };
+    if (series.suspendedAt) return { error: `เรื่องนี้ถูกผู้ดูแลระงับ: ${series.suspendReason || 'ไม่ได้ระบุเหตุผล'}` };
   }
   // เฟส 3 ก้อน D: model = 'auto' | id · ไม่ส่ง = โมเดลประจำเรื่อง (ถ้ามี) ไม่งั้นอัตโนมัติ
   const model = body?.model;

@@ -61,10 +61,20 @@ async function token(who) {
   }
   return tokens.get(who.id);
 }
+// ข้อตกลง (4.7): test ชุดนี้ไม่ได้ทดสอบเรื่องข้อตกลง → เจอ TERMS_REQUIRED แล้วกดยอมรับให้เองหนึ่งครั้ง (ทดสอบข้อตกลงจริงใน terms.test.js)
+const { TERMS_VERSION } = require('../src/services/terms');
 async function call(method, url, as, body) {
   const headers = { Authorization: `Bearer ${await token(as)}` };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let res = await fetch(base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (res.status === 403 && (await res.clone().json().catch(() => null))?.code === 'TERMS_REQUIRED') {
+    await fetch(`${base}/me/terms`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: TERMS_VERSION, adult: true, inThailand: true }),
+    });
+    res = await fetch(base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  }
   const text = await res.text();
   let data = null;
   try {
@@ -144,9 +154,21 @@ const NO_ID = {
   'POST /translate/stream': 'เหมือน /translate (ทดสอบข้างล่าง)',
   'GET /quota': 'โควตาของตัวเอง (usageRepo ใช้ currentOwner)',
   'GET /features': 'ค่าตั้งของ server ไม่มีข้อมูลใคร',
+  'POST /me/terms': 'ยอมรับข้อตกลงของบัญชีตัวเอง (req.user)',
+  'POST /me/delete': 'ขอลบบัญชีตัวเอง (req.user)',
+  'POST /me/delete/cancel': 'ยกเลิกการลบบัญชีตัวเอง',
+  'POST /feedback': 'ส่งในนามตัวเอง · seriesId ของคนอื่นถูกทิ้ง (ทดสอบใน terms.test.js)',
+  'GET /admin/feedback': 'แอดมินเท่านั้น',
+  'GET /admin/series': 'แอดมินเท่านั้น (ชื่อเรื่อง ไม่มีเนื้อหา)',
 };
 // เส้นทางแอดมินที่มีเลขในที่อยู่ (เลขบัตรเชิญ/ผู้ใช้ ไม่ใช่ของในเรื่อง) · สมาชิกยิงแล้วต้อง 404
-const ADMIN_ONLY = ['DELETE /admin/invites/:id', 'POST /admin/users/:id/status'];
+const ADMIN_ONLY = [
+  'DELETE /admin/invites/:id',
+  'POST /admin/users/:id/status',
+  'POST /admin/feedback/:id/resolve',
+  'POST /admin/series/:id/suspend',
+  'POST /admin/series/:id/unsuspend',
+];
 // ตอนในถังขยะ: ใช้เลขตอนที่อยู่ในถัง
 const TRASH = new Set(['POST /chapters/:id/restore', 'DELETE /chapters/:id/permanent']);
 
