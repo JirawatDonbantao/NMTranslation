@@ -93,6 +93,16 @@ const expect = async (promise, status, code) => {
 };
 
 // สมาชิกใหม่ด้วยบัตรเชิญ (ยังไม่ยอมรับข้อตกลง)
+// สถานะคิวหลังหยุด: ตอนที่ AI กำลังแปลอยู่ คืนสถานะเมื่องานที่ถูกหยุดจบจริง (Postgres จริงช้ากว่า SQLite) → รอสูงสุด 2 วิ
+async function settledQueue(seriesId) {
+  let q = await chapterRepo.queueCounts(seriesId);
+  for (let i = 0; i < 100 && q.queued + q.translating > 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    q = await chapterRepo.queueCounts(seriesId);
+  }
+  return q;
+}
+
 async function join(who) {
   const invite = await ok(call('POST', '/admin/invites', ADMIN, { label: who.email }));
   await ok(call('POST', '/auth/redeem', who, { code: invite.code }));
@@ -213,7 +223,7 @@ test('ระงับเรื่อง: ต้องมีเหตุผล ·
   await expect(call('POST', `/admin/series/${s.seriesId}/suspend`, ADMIN, { reason: 'ก'.repeat(301) }), 400, 'REASON_TOO_LONG');
   await expect(call('POST', '/admin/series/999999/suspend', ADMIN, { reason: 'x' }), 404);
   await ok(call('POST', `/admin/series/${s.seriesId}/suspend`, ADMIN, { reason: 'มีผู้แจ้งว่าละเมิดลิขสิทธิ์' }));
-  const q = await chapterRepo.queueCounts(s.seriesId);
+  const q = await settledQueue(s.seriesId);
   assert.equal(q.queued + q.translating, 0, 'คิวถูกยกเลิกตอนระงับ');
 
   const listed = (await ok(call('GET', '/admin/series', ADMIN))).find((x) => x.id === s.seriesId);
@@ -274,7 +284,7 @@ test('บัญชีถูกระงับ: ใช้อะไรไม่ไ
   const s = await seriesWithChapters(CAT, 'Cat Story', 2);
   await ok(call('POST', `/series/${s.seriesId}/queue`, CAT, {}));
   await ok(call('POST', `/admin/users/${CAT.id}/status`, ADMIN, { status: 'suspended' }));
-  const q = await chapterRepo.queueCounts(s.seriesId);
+  const q = await settledQueue(s.seriesId);
   assert.equal(q.queued + q.translating, 0, 'ระงับบัญชีแล้วคิวหยุด');
   await expect(call('GET', '/me', CAT), 403, 'SUSPENDED');
   await expect(call('GET', '/series', CAT), 403, 'SUSPENDED');
@@ -301,7 +311,7 @@ test('ลบบัญชี: ต้องพิมพ์ยืนยัน · �
   const { user } = await ok(call('POST', '/me/delete', DAN, { confirm: 'ลบบัญชี' }));
   assert.ok(user.deleteAfter >= before + 7 * DAY && user.deleteAfter <= Date.now() + 7 * DAY);
   assert.equal((await userKeys.keyInfo(DAN.id)).has, false, 'คีย์ลบทันที');
-  const q = await chapterRepo.queueCounts(s.seriesId);
+  const q = await settledQueue(s.seriesId);
   assert.equal(q.queued + q.translating, 0, 'คิวถูกยกเลิก');
   // ขอซ้ำ = วันเดิม (ไม่เลื่อนออกไป)
   const again = await ok(call('POST', '/me/delete', DAN, { confirm: 'ลบบัญชี' }));

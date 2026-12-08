@@ -162,7 +162,8 @@ test('แปลเอง: Esc = ไม่บันทึก · คลิกท�
   await b.fill('#desk-p-2 textarea', 'บันทึกเลย')
   await b.run(`document.querySelector('#desk-p-2 textarea').focus()`)
   await b.run(`document.querySelector('#desk-p-2 textarea').blur()`)
-  await b.see('บันทึกแล้ว')
+  // รอ server บันทึกจริง (คำว่า "บันทึกแล้ว" มีอยู่ในคำแนะนำบนหน้าตั้งแต่แรก ใช้รอไม่ได้)
+  for (let i = 0; i < 50 && (await done()) !== 1; i++) await wait(100)
   assert.equal(await done(), 1)
 })
 
