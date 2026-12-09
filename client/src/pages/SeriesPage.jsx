@@ -27,6 +27,8 @@ function SeriesPage({ seriesId, mode, route }) {
   const [series, setSeries] = useState(null)
   const [chapters, setChapters] = useState(null)
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [editing, setEditing] = useSeriesDraft(seriesId) // ฟอร์มแก้เรื่องที่ยังไม่บันทึก หรือ null (ออกไปหน้าอื่นแล้วกลับมายังอยู่)
   const [downloading, setDownloading] = useState(false)
   const [synopsisOpen, setSynopsisOpen] = useState(false)
@@ -242,7 +244,11 @@ function SeriesPage({ seriesId, mode, route }) {
     }
   }
 
+  // บันทึกตั้งค่า: error แสดงในแถบบันทึกด้านล่าง (แถบลอยอยู่ล่างจอ ข้อความบนสุดของหน้ามองไม่เห็น · ตรวจก่อน 4.8) · กดซ้ำระหว่างบันทึกไม่ได้
   const saveSeries = async () => {
+    if (saving) return
+    setSaving(true)
+    setSaveError('')
     try {
       const updated = await apiRequest(`/series/${seriesId}`, {
         method: 'PUT',
@@ -261,7 +267,9 @@ function SeriesPage({ seriesId, mode, route }) {
       setEditing(null)
       showToast('บันทึกแล้ว')
     } catch (err) {
-      setError(err.message)
+      setSaveError(err.message)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -498,11 +506,25 @@ function SeriesPage({ seriesId, mode, route }) {
             <SeriesForm value={form} onChange={setEditing} series={series} />
             <p className="text-sm text-text-muted">เปลี่ยนแนวเรื่อง/สไตล์การเขียน มีผลกับตอนที่แปลหลังจากนี้</p>
             <div className={`flex flex-wrap items-center gap-2 ${editing ? 'sticky bottom-3 z-10 rounded-lg border border-control bg-surface p-3 shadow-lg' : ''}`}>
-              <Button variant="translator" onClick={saveSeries} disabled={!editing || !form.name.trim()}>
-                บันทึก
+              <Button variant="translator" onClick={saveSeries} disabled={!editing || !form.name.trim() || saving}>
+                {saving ? 'กำลังบันทึก…' : 'บันทึก'}
               </Button>
-              {editing && <Button onClick={() => setEditing(null)}>ยกเลิกที่แก้</Button>}
-              {editing && <span className="text-sm text-text-muted">มีการแก้ที่ยังไม่บันทึก</span>}
+              {editing && (
+                <Button
+                  onClick={() => {
+                    setEditing(null)
+                    setSaveError('')
+                  }}
+                >
+                  ยกเลิกที่แก้
+                </Button>
+              )}
+              {editing && !saveError && <span className="text-sm text-text-muted">มีการแก้ที่ยังไม่บันทึก</span>}
+              {saveError && (
+                <p role="alert" className="basis-full text-sm text-danger">
+                  ยังไม่ได้บันทึก: {saveError}
+                </p>
+              )}
             </div>
           </section>
           <section className="flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 p-4">

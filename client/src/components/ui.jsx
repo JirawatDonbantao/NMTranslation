@@ -1,4 +1,5 @@
 // ชิ้นส่วนหน้าเว็บที่ใช้ซ้ำ (ปุ่ม, ปก, ป้ายสถานะ, กล่องแจ้ง) — สีทั้งหมดมาจากโทเคนใน index.css
+import { useEffect, useRef } from 'react'
 import { AlertTriangle, CheckCircle2, Circle, Clock, Loader2, RotateCcw, X } from 'lucide-react'
 import { ICON } from '../lib/styles'
 import { coverUrl } from '../lib/cover'
@@ -112,6 +113,12 @@ function Status({ icon: Icon, text, className, spin }) {
 }
 
 export function Notice({ type = 'info', children, onClose }) {
+  // error ขึ้นนอกจอ (ฟอร์มยาว/แผ่นข้างเลื่อนลงไปแล้ว) = ผู้ใช้คิดว่ากดแล้วเงียบ → เลื่อนมาให้เห็น (ตรวจก่อน 4.8)
+  const box = useRef(null)
+  const text = typeof children === 'string' ? children : ''
+  useEffect(() => {
+    if (type === 'error') box.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [type, text])
   const styles = {
     info: 'border-info/30 bg-info-soft text-text',
     ok: 'border-success/40 bg-success-soft text-text',
@@ -119,7 +126,7 @@ export function Notice({ type = 'info', children, onClose }) {
     error: 'border-danger/40 bg-danger-soft text-text',
   }
   return (
-    <div role={type === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2 rounded-md border p-3 text-sm ${styles[type]}`}>
+    <div ref={box} role={type === 'error' ? 'alert' : 'status'} className={`flex scroll-my-20 items-start gap-2 rounded-md border p-3 text-sm ${styles[type]}`}>
       <div className="min-w-0 flex-1">{children}</div>
       {onClose && (
         <button type="button" aria-label="ปิด" onClick={onClose} className="cursor-pointer text-text-muted hover:text-text">

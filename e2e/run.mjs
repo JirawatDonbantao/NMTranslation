@@ -483,6 +483,30 @@ test('ระงับเรื่อง (4.7): เจ้าของเห็น
   assert.ok((await api('GET', `/series/${series.id}`)).suspendedAt)
 })
 
+// ตรวจก่อน 4.8 ขั้น 2: เรื่องถูกระงับแล้วกดแก้ตามหน้าต่างๆ ต้องเห็นเหตุผลในจอ (ไม่ใช่เงียบ/ข้อความอยู่นอกจอ)
+const visibleText = (pattern) => `[...document.querySelectorAll('body *')].some((e) => !e.children.length && ${pattern}.test(e.textContent) && (() => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0 })())`
+test('ระงับเรื่อง: กดแก้ทุกหน้าแล้วเห็นเหตุผลในจอ', async (b) => {
+  const { series } = await story(2, { done: true })
+  await api('POST', `/series/${series.id}/glossary`, { source: 'Arin', target: 'อาริน', kind: 'character' })
+  await api('POST', `/admin/series/${series.id}/suspend`, { reason: 'ทดสอบทุกหน้า' })
+  // ตั้งค่าเรื่อง: ปุ่มบันทึกอยู่แถบล่าง → ข้อความต้องอยู่ในจอ ไม่ใช่บนสุดของหน้า
+  await b.size(1000, 600)
+  await b.load(`#/s/${series.id}?tab=settings`)
+  await b.until(`!!document.querySelector('textarea')`)
+  await b.fill('textarea', 'เรื่องย่อใหม่')
+  await b.run(`scrollTo(0, document.body.scrollHeight)`)
+  await b.click('บันทึก')
+  await b.until(visibleText(/ทดสอบทุกหน้า/))
+  // การ์ดตัวละคร: ฟอร์มยาว เลื่อนลงไปกดบันทึก → ข้อความต้องเลื่อนมาให้เห็น
+  await b.go(`#/s/${series.id}/characters?q=Arin`)
+  await b.click('แก้ข้อมูล')
+  await b.fill('input[placeholder="เช่น นาย/แก"]', 'เจ้า')
+  await b.run(`[...document.querySelectorAll('dialog[open] button')].filter((x) => x.getAttribute('aria-expanded') === 'false').forEach((x) => x.click())`)
+  await b.run(`(() => { const d = document.querySelector('dialog[open]'); d.scrollTop = d.scrollHeight })()`)
+  await b.click('บันทึกข้อมูล', 'dialog[open]')
+  await b.until(visibleText(/ทดสอบทุกหน้า/))
+})
+
 test('ข้อตกลงและบัญชีของฉัน (4.7): เปิดได้ แจ้งเราส่งได้', async (b) => {
   await b.load('#/terms')
   await b.see('ข้อตกลงการใช้')
