@@ -108,3 +108,18 @@ test('ตัวละคร/ศัพท์: นับบทไม่รวม�
   assert.equal((await call('GET', `/glossary/${entry.id}/usage`)).data.count, 1);
   assert.equal((await call('GET', `${url}/characters`)).data.find((c) => c.id === entry.id).chapterCount, 1);
 });
+
+// ตรวจก่อน 4.8 (9 ธ.ค. 2026 · CI Postgres จริงจับได้): คิวหยิบตอนไปแล้ว (กำลังแปล) แล้วผู้ใช้กดหยุดคิว/บัญชีถูกระงับในจังหวะนั้น
+// → งานที่ค้างล้มแบบ "รอแล้วลองใหม่" (ไม่มีคีย์/โควตาหมด/ล่ม) แล้วเรียก requeue = ตอนกลับเข้าคิวทั้งที่หยุดไปแล้ว
+test('หยุดคิวระหว่างที่ตอนกำลังแปล → งานที่ค้างคืนสถานะเดิม ไม่กลับเข้าคิว', async () => {
+  const { url, ids } = await story(1);
+  const seriesId = Number(url.split('/')[2]);
+  await sql.run("UPDATE chapters SET ai_translation = NULL, status = 'draft' WHERE id = ?", [ids[0]]);
+  await chapterRepo.enqueue(seriesId, ids);
+  assert.ok(await chapterRepo.claimQueued(ids[0])); // คิวหยิบไปแล้ว
+  await chapterRepo.dequeueAll(seriesId); // ผู้ใช้กดหยุด
+  await chapterRepo.requeue(ids[0]); // งานที่ค้างล้มแบบรอแล้วลองใหม่
+  const row = await sql.get('SELECT status, queued_at FROM chapters WHERE id = ?', [ids[0]]);
+  assert.deepEqual([row.status, row.queued_at], ['draft', null]);
+  assert.deepEqual(await chapterRepo.queueCounts(seriesId), { queued: 0, translating: 0 });
+});

@@ -548,15 +548,19 @@ function enqueue(seriesId, ids = null) {
   });
 }
 
-// เอาออกจากคิวทั้งหมด (ตอนที่กำลังแปลอยู่ไม่แตะ — ตัวทำงานคิวจัดการเองตอนยกเลิก)
-async function dequeueAll(seriesId) {
-  return (
-    await db.run(
+// เอาออกจากคิวทั้งหมด · คืนจำนวนตอนที่รออยู่ที่เอาออก
+// ตอนที่คิวกำลังแปลอยู่: ปลดออกจากคิวด้วย (queued_at = NULL) แต่สถานะ "กำลังแปล" ไว้ให้ตัวทำงานคิวคืนเอง
+// (ตรวจก่อน 4.8: เดิมไม่แตะ → งานที่ค้างล้มแบบรอแล้วลองใหม่ เรียก requeue แล้วตอนกลับเข้าคิวทั้งที่ผู้ใช้กดหยุด/ถูกระงับไปแล้ว)
+function dequeueAll(seriesId) {
+  return db.tx(async () => {
+    const { changes } = await db.run(
       `UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END, queued_at = NULL
        WHERE series_id = ? AND status = 'queued'`,
       [seriesId]
-    )
-  ).changes;
+    );
+    await db.run("UPDATE chapters SET queued_at = NULL WHERE series_id = ? AND status = 'translating' AND queued_at IS NOT NULL", [seriesId]);
+    return changes;
+  });
 }
 
 // เอาตอนเดียวออกจากคิว (เช่น ผู้ใช้กดแปลตอนนี้เองระหว่างที่รอคิว)
@@ -610,8 +614,13 @@ async function claimQueued(id) {
 }
 
 // ตอนที่กำลังแปลแบบคิวแล้วต้องกลับเข้าคิว (เช่น โควตาหมด รอรีเซ็ต)
+// ถูกเอาออกจากคิวไประหว่างนั้น (กดหยุดคิว/ระงับ/ลบตอน) = คืนสถานะเดิมแทน ไม่กลับเข้าคิว
 async function requeue(id) {
-  await db.run("UPDATE chapters SET status = 'queued' WHERE id = ? AND queued_at IS NOT NULL", [id]);
+  await db.run(
+    `UPDATE chapters SET status = CASE WHEN queued_at IS NOT NULL THEN 'queued' WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END
+     WHERE id = ? AND status = 'translating'`,
+    [id]
+  );
 }
 
 // สรุปคิวของเรื่อง: { queued, translating }
