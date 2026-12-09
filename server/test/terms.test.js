@@ -216,7 +216,9 @@ test('ระงับเรื่อง: ต้องมีเหตุผล ·
   const entry = await ok(call('POST', `/series/${s.seriesId}/glossary`, BEN, { source: 'Sunny', target: 'ซันนี่' }));
   // เข้าคิวไว้ก่อน (ไม่มีคีย์ → คิวรอ ไม่มีคำขอออกไป)
   await ok(call('POST', `/series/${s.seriesId}/queue`, BEN, {}));
-  assert.equal((await chapterRepo.queueCounts(s.seriesId)).queued, 3);
+  // คิวอาจหยิบตอนแรกไปแล้ว (กำลังแปล → ไม่มีคีย์ → กลับเข้าคิว) · นับรวมสองสถานะ (CI Postgres จริง 9 ธ.ค. เห็น 2 + 1)
+  const before = await chapterRepo.queueCounts(s.seriesId);
+  assert.equal(before.queued + before.translating, 3);
 
   await expect(call('POST', `/admin/series/${s.seriesId}/suspend`, ADMIN, {}), 400, 'REASON_REQUIRED');
   await expect(call('POST', `/admin/series/${s.seriesId}/suspend`, ADMIN, { reason: ' ' }), 400, 'REASON_REQUIRED');
