@@ -353,7 +353,9 @@ async function status(seriesId) {
   const untranslated = await chapterRepo.listUntranslated(seriesId);
   const owner = await ownerOf(seriesId);
   const w = workers.get(owner) ?? { current: null, waiting: null };
-  const mine = (s) => s?.seriesId === seriesId;
+  // รอ (โควตา/ลองใหม่/คีย์) นับเฉพาะเมื่อเรื่องนี้ยังมีตอนในคิว · คิวว่างแล้วแต่ตัวทำงานยังตั้งเวลาไว้ (จังหวะชนกับการกดหยุด) = ไม่รอแล้ว (ตรวจก่อน 4.8)
+  const hasWork = queued + translating > 0;
+  const mine = (s) => s?.seriesId === seriesId && (s !== w.waiting || hasWork);
   let phase = 'idle';
   if (mine(w.current)) phase = 'translating';
   else if (mine(w.waiting)) phase = w.waiting.reason === 'quota' ? 'waiting_quota' : ['disabled', 'key'].includes(w.waiting.reason) ? 'stopped' : 'waiting_retry';

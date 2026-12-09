@@ -324,3 +324,23 @@ test('ลบตอนกลางรวด → ตอนอื่นในรว
     }
   );
 });
+
+// ตรวจก่อน 4.8 (ต5 ต่อ): ตัวทำงานตั้งสถานะ "รอโควตา" หลังจากผู้ใช้กดหยุดไปแล้ว (จังหวะชนกัน) → หน้าเว็บต้องไม่ค้าง "รอโควตา" ทั้งที่คิวว่าง
+test('คิวว่างแล้ว = ไม่แสดงว่ารอโควตา แม้ตัวทำงานยังตั้งเวลารออยู่', async () => {
+  const series = await makeSeries('Stale Wait', 1);
+  await withFakeGemini(
+    () => {
+      throw Object.assign(new Error('หมด'), { code: 'ALL_EXHAUSTED', status: 429, resetAt: Date.now() + 3_600_000 });
+    },
+    async () => {
+      await call('POST', `/series/${series.id}/queue`, {});
+      await queueWorker.whenIdle();
+      assert.equal((await call('GET', `/series/${series.id}/queue`)).data.phase, 'waiting_quota');
+      // คิวถูกล้างโดยไม่ผ่าน cancel() (แบบจังหวะชนกัน: ตัวทำงานตั้งเวลารอหลังจากหยุดคิวไปแล้ว)
+      const chapterRepo = require('../src/db/chapterRepo');
+      await chapterRepo.dequeueAll(series.id);
+      const status = (await call('GET', `/series/${series.id}/queue`)).data;
+      assert.deepEqual([status.phase, status.queued, status.resumeAt], ['idle', 0, null]);
+    }
+  );
+});
