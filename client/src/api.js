@@ -1,12 +1,14 @@
 // ที่อยู่ server กับฟังก์ชันเรียก API กลาง (คืน data หรือโยน Error ที่มีข้อความไทยจาก server)
 // ค่าเริ่มต้น /api = ผ่าน proxy ของ Vite (เปิดจากมือถือได้) · ตอน deploy ตั้ง VITE_API_BASE เป็นที่อยู่ server จริง
-import { accessToken } from './lib/auth'
+import { accessToken, authEnabled } from './lib/auth'
 
 export const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
 async function readError(response) {
   const data = await response.json().catch(() => null)
-  const error = new Error(data?.error || `เกิดข้อผิดพลาด (${response.status})`)
+  // ไม่ใช่ JSON = ตัวกลาง (Render/Cloudflare) ตอบแทน server เช่น 502 ตอน server ล่ม/กำลังตื่น → บอกทางไปต่อ (ตรวจก่อน 4.8)
+  const fallback = response.status >= 500 ? `server ขัดข้องชั่วคราว (${response.status}) รอสักครู่แล้วลองใหม่` : `เกิดข้อผิดพลาด (${response.status}) ลองรีเฟรชหน้าแล้วทำใหม่`
+  const error = new Error(data?.error || fallback)
   error.status = response.status
   error.details = data?.details
   error.code = data?.code
@@ -44,7 +46,8 @@ async function send(path, init = {}) {
     response = await fetch(API_BASE + path, { ...init, headers })
   } catch (error) {
     if (error.name === 'AbortError') throw error
-    throw new Error('เชื่อมต่อ server ไม่ได้ (เปิด server อยู่ไหม?)', { cause: error })
+    // บนเว็บผู้ใช้เปิด server เองไม่ได้ → ให้ตรวจเน็ต · ในเครื่อง = ลืมเปิด server
+    throw new Error(authEnabled ? 'เชื่อมต่อ server ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่' : 'เชื่อมต่อ server ไม่ได้ (เปิด server อยู่ไหม?)', { cause: error })
   } finally {
     done()
   }
@@ -89,7 +92,7 @@ export async function streamRequest(path, body, onChunk, signal, onEvent) {
     }
     if (done) break
   }
-  throw new Error('การเชื่อมต่อขาดก่อนแปลเสร็จ')
+  throw new Error('การเชื่อมต่อขาดก่อนแปลเสร็จ ลองใหม่อีกครั้ง')
 }
 
 export const streamTranslate = (body, onChunk, signal, onEvent) => streamRequest('/translate/stream', body, onChunk, signal, onEvent)

@@ -60,10 +60,8 @@ function TranslatePage() {
   useEffect(() => {
     apiRequest('/series')
       .then(setSeriesList)
-      .catch((error) => {
-        console.error('เชื่อมต่อ server ไม่ได้:', error)
-        setMessage('เชื่อมต่อ server ไม่ได้ (เปิด server แล้วกด refresh)')
-      })
+      // ใช้ข้อความจริง (เคยทับทุก error ว่า "เชื่อมต่อ server ไม่ได้" แม้ server ตอบ 401/502 · ตรวจก่อน 4.8)
+      .catch((error) => setMessage(error.message))
   }, [])
 
   useEffect(() => {

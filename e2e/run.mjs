@@ -528,6 +528,24 @@ test('กดซ้ำเร็วๆ: บัตรเชิญไม่เกิ
   assert.equal((await api('GET', `/series/${series.id}/glossary`)).filter((e) => e.source === 'Kai').length, 1)
 })
 
+// ตรวจก่อน 4.8 ขั้น 2.1: ตัวกลาง (Render/Cloudflare) ตอบ 502 เป็นหน้า HTML → ข้อความต้องบอกทางไปต่อ ไม่ใช่ "เปิด server" หรือรหัสเปล่าๆ
+test('server ขัดข้อง (502 ไม่ใช่ JSON): ข้อความบอกให้ลองใหม่', async (b) => {
+  await b.cdp('Fetch.enable', { patterns: [{ urlPattern: '*/api/series', requestStage: 'Response' }] })
+  b.on((m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const body = Buffer.from('<html><body>Bad Gateway</body></html>').toString('base64')
+    b.cdp('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 502, responseHeaders: [{ name: 'Content-Type', value: 'text/html' }], body }).catch(() => {})
+  })
+  try {
+    await b.load('#/translate')
+    await b.see('ลองใหม่')
+    assert.equal(await b.has('เปิด server'), false)
+    assert.ok(await b.has('502'))
+  } finally {
+    await b.cdp('Fetch.disable')
+  }
+})
+
 test('ข้อตกลงและบัญชีของฉัน (4.7): เปิดได้ แจ้งเราส่งได้', async (b) => {
   await b.load('#/terms')
   await b.see('ข้อตกลงการใช้')
