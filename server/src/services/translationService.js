@@ -1,6 +1,7 @@
 // ขั้นตอนแปลหนึ่งบท ใช้ร่วมกันทั้ง /api/translate (ตอบทีเดียว) และ /api/translate/stream (ทยอยส่ง)
 // เรียก gemini ผ่าน object ของโมดูล (ไม่ destructure) เพื่อให้ test แทนที่ด้วย Gemini ปลอมได้
 const gemini = require('./geminiTranslate');
+const { authEnabled } = require('./auth');
 const { MODELS } = require('../config/models');
 const { getCached, saveTranslation } = require('../db/translationMemory');
 const glossaryRepo = require('../db/glossaryRepo');
@@ -463,9 +464,16 @@ function baseErrorResponse(error) {
     return { status: 502, error: 'การเชื่อมต่อกับ Gemini ขาดกลางทาง (มักเกิดตอนคนใช้เยอะ หรือเน็ตหลุด) ลองใหม่อีกครั้ง' };
   }
   if (error.status === 400 || error.status === 403) {
-    return { status: 502, error: 'Gemini ไม่รับคำขอ (key ไม่ถูกต้อง หรือไม่มีสิทธิ์ใช้โมเดลนี้) ตรวจ GEMINI_API_KEY ในไฟล์ .env ของ server' };
+    // บนเว็บแต่ละคนใส่คีย์เองที่เมนูบัญชี → "คีย์ Gemini" · ในเครื่องใช้คีย์ในไฟล์ .env (ตรวจก่อน 4.8: เดิมบอก .env ทุกที่)
+    const where = authEnabled() ? 'ตรวจคีย์ที่เมนูบัญชี → “คีย์ Gemini”' : 'ตรวจ GEMINI_API_KEY ในไฟล์ .env ของ server';
+    return { status: 502, error: `Gemini ไม่รับคำขอ (คีย์ไม่ถูกต้อง หรือไม่มีสิทธิ์ใช้โมเดลนี้) ${where}` };
   }
-  return { status: 500, error: `แปลไม่สำเร็จ (${String(error.message ?? 'ไม่ทราบสาเหตุ').slice(0, 120)}) ลองใหม่อีกครั้ง` };
+  // error ที่ไม่รู้จัก: บอกเหตุผลได้เฉพาะข้อความไทยที่ระบบเราตั้งเอง · ข้อความภายใน (ฐานข้อมูล/ไลบรารี เป็นอังกฤษ) ไม่ส่งให้ผู้ใช้ ดูใน log ของ server แทน
+  const own = /[\u0E00-\u0E7F]/.test(String(error.message ?? ''));
+  if (own) return { status: 500, error: `แปลไม่สำเร็จ (${String(error.message).slice(0, 120)}) ลองใหม่อีกครั้ง` };
+  // ปุ่ม "แจ้งเรา" มีเฉพาะบนเว็บ (เมนูบัญชี) · ในเครื่องดูสาเหตุได้ในหน้าต่าง server
+  const next = authEnabled() ? 'ถ้ายังไม่ได้ กด “แจ้งเรา” ในเมนูบัญชี พร้อมบอกว่าทำอะไรอยู่' : 'ดูสาเหตุในหน้าต่าง server';
+  return { status: 500, error: `แปลไม่สำเร็จ ลองใหม่อีกครั้ง (${next})` };
 }
 
 module.exports = {
