@@ -16,6 +16,7 @@ const BATCH_SIZE = Math.max(1, Number(process.env.NMT_BATCH_SIZE) || 3);
 const BATCH_MAX_CHARS = Math.max(1000, Number(process.env.NMT_BATCH_MAX_CHARS) || 40_000);
 const TRANSIENT_WAIT_MS = Number(process.env.NMT_QUEUE_RETRY_MS) || 60_000;
 const MAX_TRANSIENT = 3;
+const CHAPTER_DELETED = 'chapter-deleted'; // เหตุผลที่หยุดคำขอ: ผู้ใช้ลบตอนในรวด (ต่างจากยกเลิกคิว)
 
 const MAX_PARALLEL = Math.max(1, Number(process.env.NMT_QUEUE_PARALLEL) || 2);
 
@@ -152,8 +153,8 @@ async function runOnceAsOwner(w, seriesId) {
           run.done += 1;
         } else {
           console.log(`↩️ ตอน ${item.id} รวดแล้วไม่ผ่าน (${item.reason}) → แปลเดี่ยวอีกรอบ`);
-          // ผู้ใช้ยกเลิกคิวตอนที่คำตอบกำลังมาพอดี → ไม่เอากลับเข้าคิว
-          if (controller.signal.aborted) await chapterRepo.markCancelled(item.id);
+          // ผู้ใช้ยกเลิกคิวตอนที่คำตอบกำลังมาพอดี → ไม่เอากลับเข้าคิว (ลบบางตอน = ตอนอื่นกลับเข้าคิวตามปกติ)
+          if (controller.signal.aborted && controller.signal.reason !== CHAPTER_DELETED) await chapterRepo.markCancelled(item.id);
           else {
             state.singleOnly.add(item.id);
             await chapterRepo.requeue(item.id);
@@ -172,7 +173,10 @@ async function runOnceAsOwner(w, seriesId) {
     }
     const response = toErrorResponse(error);
     if (error.code === 'ABORTED' || controller.signal.aborted) {
-      for (const c of picked) await chapterRepo.markCancelled(c.id);
+      // หยุดเพราะผู้ใช้ลบบางตอนในรวด → ตอนที่เหลือกลับเข้าคิว (ตอนที่ลบไม่มี queued_at แล้ว requeue จึงไม่แตะ)
+      // ไม่งั้นตอนที่ไม่ได้ลบหลุดคิวเงียบๆ แล้วคิวข้ามไปแปลตอนถัดไป ลำดับศัพท์ขาดช่วง (ตรวจก่อน 4.8)
+      if (controller.signal.reason === CHAPTER_DELETED) for (const c of picked) await chapterRepo.requeue(c.id);
+      else for (const c of picked) await chapterRepo.markCancelled(c.id);
       return 'continue';
     }
     // ไม่มีคีย์/คีย์ใช้ไม่ได้ (เฟส 4.5) → หยุดคิวของบัญชีนี้ บอกเหตุผล · ใส่คีย์ใหม่แล้วทำต่อเอง
@@ -390,7 +394,7 @@ function reset() {
 
 // กำลังแปลตอนนี้อยู่ในคิวไหม (ลบตอน/เรื่อง → หยุด)
 function stopChapter(chapterId) {
-  for (const w of workers.values()) if (w.current?.chapterIds.includes(chapterId)) w.abort?.abort();
+  for (const w of workers.values()) if (w.current?.chapterIds.includes(chapterId)) w.abort?.abort(CHAPTER_DELETED);
 }
 
 module.exports = { MAX_PARALLEL, stopChapter, start, enqueue, cancel, status, whenIdle, reset, estimateRequests, pickBatch, BATCH_SIZE, BATCH_MAX_CHARS };

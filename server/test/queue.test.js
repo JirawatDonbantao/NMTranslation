@@ -292,3 +292,35 @@ test('แปลรวด: สรุปแต่ละตอนเก็บแย
   assert.deepEqual(summaries, ['สรุปตอน 1', 'สรุปตอน 2', 'สรุปตอน 3', 'สรุปตอน 4']);
   assert.equal((await call('GET', `/series/${series.id}`)).data.styleSuggestion, 'ซันนี่ใช้ ฉัน');
 });
+
+// ตรวจก่อน 4.8 (9 ธ.ค. 2026): ลบตอนหนึ่งระหว่างที่รวดกำลังแปล → ตอนอื่นในรวดต้องกลับเข้าคิว ไม่หลุดคิวเงียบๆ
+// (เดิม: ทั้งรวดถูกยกเลิก ตอนที่ไม่ได้ลบกลายเป็น "ยังไม่แปล" แล้วคิวข้ามไปแปลตอนถัดไป ลำดับศัพท์ขาดช่วง)
+test('ลบตอนกลางรวด → ตอนอื่นในรวดกลับเข้าคิวและแปลต่อตามลำดับ', async () => {
+  const series = await makeSeries('Delete Mid Batch', 4);
+  const list = await chapters(series.id);
+  await withFakeGemini(
+    (text, options, n) => {
+      if (n > 1) return fakeTranslate(text);
+      // คำขอแรก (รวด 1–3) ค้างจนถูกหยุด
+      return new Promise((resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(Object.assign(new Error('ยกเลิก'), { code: 'ABORTED' })), { once: true });
+      });
+    },
+    async (calls) => {
+      await call('POST', `/series/${series.id}/queue`, {});
+      const until = Date.now() + 5000;
+      while (calls.length < 1 && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.equal((await call('DELETE', `/chapters/${list[1].id}`)).status, 204);
+      for (let i = 0; i < 200; i += 1) {
+        await queueWorker.whenIdle();
+        const { queued, translating } = (await call('GET', `/series/${series.id}/queue`)).data;
+        if (!queued && !translating) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const after = await chapters(series.id);
+      assert.deepEqual(after.map((c) => [c.id, c.status]), [list[0], list[2], list[3]].map((c) => [c.id, 'done']));
+      // ตอนที่ 1 ต้องถูกแปลก่อนตอนที่ 3 (คำขอถัดไปเริ่มที่บท 1)
+      assert.match(calls[1].text, /^(<<<NMT_PART 1>>>\n)?Chapter 1/);
+    }
+  );
+});
