@@ -101,12 +101,14 @@ function postgresDriver(url) {
   types.setTypeParser(20, (v) => Number(v)); // COUNT(*) เป็น bigint → ตัวเลข
   types.setTypeParser(1700, (v) => Number(v));
   // allowExitOnIdle: ไม่มีงานค้าง = ให้โปรเซสจบได้ (สคริปต์/test) · server มีพอร์ตเปิดค้างอยู่แล้ว
-  const pool = new Pool(require('./pgConfig').pgConfig(url, { max: Number(process.env.NMT_DB_POOL) || 5, allowExitOnIdle: true }));
   // test บน Postgres จริง: แต่ละโปรเซสใช้ schema ของตัวเอง (ไฟล์ test รันพร้อมกันได้ ไม่เห็นข้อมูลกัน)
-  if (process.env.NMT_TEST_ISOLATE === '1') {
-    const schema = `t_${process.pid}_${Date.now().toString(36)}`;
-    pool.on('connect', (client) => client.query(`CREATE SCHEMA IF NOT EXISTS ${schema}; SET search_path TO ${schema}`));
-  }
+  // ตั้ง search_path ตอนเชื่อมต่อ (options) และสร้าง schema ครั้งเดียวก่อนคำสั่งแรก
+  // (เดิมยิง CREATE/SET ใน pool.on('connect') โดยไม่รอ → คำสั่งถัดไปซ้อนใน connection เดียว = คำเตือน pg "already executing a query" ซึ่ง pg 9 จะพัง · ตรวจก่อน 4.8)
+  const schema = process.env.NMT_TEST_ISOLATE === '1' ? `t_${process.pid}_${Date.now().toString(36)}` : null;
+  const extra = { max: Number(process.env.NMT_DB_POOL) || 5, allowExitOnIdle: true, ...(schema ? { options: `-c search_path=${schema}` } : {}) };
+  const pool = new Pool(require('./pgConfig').pgConfig(url, extra));
+  let prepared = null;
+  const prepare = () => (schema ? (prepared ??= pool.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`)) : null);
   const run = async (client, sql, params) => {
     const result = await client.query(convert(sql, true), params);
     return { rows: result.rows, changes: result.rowCount ?? 0 };
@@ -114,9 +116,11 @@ function postgresDriver(url) {
   return {
     dialect: 'postgres',
     raw: pool,
-    query: (sql, params) => run(openTx()?.client ?? pool, sql, params),
+    // บนเว็บ (ไม่มี schema test) ไม่มีขั้นเตรียม → เรียกตรงเหมือนเดิม
+    query: (sql, params) => (schema ? prepare().then(() => run(openTx()?.client ?? pool, sql, params)) : run(openTx()?.client ?? pool, sql, params)),
     async tx(fn) {
       if (openTx()) return fn();
+      if (schema) await prepare();
       const client = await pool.connect();
       const store = { client, open: true };
       try {
