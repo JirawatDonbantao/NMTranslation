@@ -507,6 +507,27 @@ test('ระงับเรื่อง: กดแก้ทุกหน้าแ
   await b.until(visibleText(/ทดสอบทุกหน้า/))
 })
 
+// ตรวจก่อน 4.8 ขั้น 2.1: กดปุ่มสร้าง/เพิ่มสองครั้งติด ต้องส่งครั้งเดียว
+test('กดซ้ำเร็วๆ: บัตรเชิญไม่เกิดสองใบ · เพิ่มตัวละครไม่ขึ้น error ซ้ำ', async (b) => {
+  const before = (await api('GET', '/admin/invites')).length
+  await b.load('#/admin')
+  await b.until(`[...document.querySelectorAll('button')].some((x) => x.textContent.trim() === 'สร้างบัตรเชิญ' && !x.disabled)`)
+  await b.run(`(() => { const x = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'สร้างบัตรเชิญ'); x.click(); x.click() })()`)
+  await b.see('สร้างบัตรแล้ว')
+  await wait(500)
+  assert.equal(((await api('GET', '/admin/invites')).length) - before, 1)
+  const { series } = await story()
+  await b.go(`#/s/${series.id}/characters`)
+  await b.click('เพิ่มตัวละคร')
+  await b.fill('input[aria-label="ชื่อในต้นฉบับ"]', 'Kai')
+  await b.fill('input[aria-label="ชื่อไทย"]', 'ไค')
+  await b.run(`(() => { const f = document.querySelector('input[aria-label="ชื่อไทย"]').form; f.requestSubmit(); f.requestSubmit() })()`)
+  await b.see('เพิ่ม ไค แล้ว')
+  await wait(500)
+  assert.equal(await b.has('อยู่แล้ว'), false)
+  assert.equal((await api('GET', `/series/${series.id}/glossary`)).filter((e) => e.source === 'Kai').length, 1)
+})
+
 test('ข้อตกลงและบัญชีของฉัน (4.7): เปิดได้ แจ้งเราส่งได้', async (b) => {
   await b.load('#/terms')
   await b.see('ข้อตกลงการใช้')

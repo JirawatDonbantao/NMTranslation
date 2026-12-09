@@ -1,6 +1,6 @@
 // หน้าผู้ดูแล (เฟส 4.4d + 4.7): แท็บ สมาชิก (บัตรเชิญ · ระงับ/เปิดใช้) · ข้อความ (แจ้งเรา) · เรื่อง (ระงับ/ปลด)
 // เห็นแค่ชื่อเรื่องและจำนวน ไม่เห็นเนื้อหาเรื่องและคีย์ของใคร · ยกเลิกบัตร/ระงับ ต้องกดยืนยันอีกขั้น
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Ban, Check, Copy, Plus, RotateCcw, Ticket, XCircle } from 'lucide-react'
 import { apiRequest } from '../api'
 import { Button, LoadError, Notice, Spinner } from '../components/ui'
@@ -46,7 +46,13 @@ function Admin() {
     load() // eslint-disable-line react-hooks/set-state-in-effect -- โหลดข้อมูลตอนเปิดหน้า
   }, [load])
 
+  // งานผู้ดูแลทีละอย่าง: กดซ้ำเร็วๆ ไม่ส่งซ้ำ (เคยสร้างบัตรเชิญได้ 2 ใบ ใบแรกไม่เห็นลิงก์ · ตรวจก่อน 4.8)
+  const running = useRef(false)
+  const [busy, setBusy] = useState(false)
   const act = async (work) => {
+    if (running.current) return
+    running.current = true
+    setBusy(true)
     setNotice('')
     try {
       await work()
@@ -54,6 +60,8 @@ function Admin() {
       setNotice(err.message)
     }
     await load()
+    running.current = false
+    setBusy(false)
   }
   const create = () =>
     act(async () => {
@@ -132,7 +140,7 @@ function Admin() {
             <span className="mb-1 block text-sm font-medium">ชื่อเรียก (ไม่บังคับ)</span>
             <input className={inputClass} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="เช่น บัญชีรองของฉัน" />
           </label>
-          <Button variant="brand" icon={Plus} onClick={create} disabled={full}>
+          <Button variant="brand" icon={Plus} onClick={create} disabled={full || busy}>
             สร้างบัตรเชิญ
           </Button>
         </div>
