@@ -441,3 +441,22 @@ test('รุ่นข้อตกลงในหน้าเว็บตรง�
   assert.ok(match, 'Terms.jsx ต้องมี TERMS_VERSION');
   assert.equal(match[1], TERMS_VERSION);
 });
+
+// ตรวจก่อน 4.8 (9 ธ.ค. 2026): คิวต้องไม่หยิบงานของบัญชีที่ถูกระงับ/รอลบ แม้มีตอนค้างในคิว
+// (ช่องโหว่: กดเข้าคิวผ่านด่านไปแล้วพอดีกับที่ถูกระงับ, หรือ restart server แล้วคิวเริ่มทุกบัญชีที่มีตอนค้าง)
+test('คิวไม่หยิบงานของบัญชีที่ถูกระงับหรือรอลบ แม้มีตอนค้างในคิว', async () => {
+  const EVE = { id: 'eeeeeeee-5555-4555-8555-555555555555', email: 'eve@example.com' };
+  await join(EVE);
+  await ok(call('POST', '/me/terms', EVE, ACCEPT));
+  const s = await seriesWithChapters(EVE, 'Eve Leftover', 1);
+  await sql.run("UPDATE chapters SET status = 'queued', queued_at = ? WHERE id = ?", [Date.now(), s.chapterIds[0]]);
+  assert.ok((await chapterRepo.queuedOwners()).includes(EVE.id), 'บัญชีปกติ: คิวหยิบได้');
+  await sql.run("UPDATE users SET status = 'suspended' WHERE id = ?", [EVE.id]);
+  assert.ok(!(await chapterRepo.queuedOwners()).includes(EVE.id), 'ระงับแล้ว: ไม่เริ่มคิว');
+  assert.equal(await chapterRepo.nextQueuedSeries(EVE.id), null);
+  await sql.run("UPDATE users SET status = 'active', delete_after = ? WHERE id = ?", [Date.now() + 7 * DAY, EVE.id]);
+  assert.ok(!(await chapterRepo.queuedOwners()).includes(EVE.id), 'รอลบ: ไม่เริ่มคิว');
+  assert.equal(await chapterRepo.nextQueuedSeries(EVE.id), null);
+  await sql.run('UPDATE users SET delete_after = NULL WHERE id = ?', [EVE.id]);
+  await chapterRepo.dequeueAll(s.seriesId);
+});

@@ -570,21 +570,22 @@ async function nextQueuedSeries(owner) {
   const row = owner
     ? await db.get(
         `SELECT c.series_id AS seriesId FROM chapters c JOIN series s ON s.id = c.series_id
-         WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.suspended_at IS NULL AND s.owner_id = ? ORDER BY c.queued_at, c.position, c.id LIMIT 1`,
+         WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.suspended_at IS NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.owner_id AND (u.status <> 'active' OR u.delete_after IS NOT NULL)) AND s.owner_id = ? ORDER BY c.queued_at, c.position, c.id LIMIT 1`,
         [owner]
       )
     : await db.get(
         `SELECT c.series_id AS seriesId FROM chapters c JOIN series s ON s.id = c.series_id
-         WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.suspended_at IS NULL ORDER BY c.queued_at, c.position, c.id LIMIT 1`
+         WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.suspended_at IS NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.owner_id AND (u.status <> 'active' OR u.delete_after IS NOT NULL)) ORDER BY c.queued_at, c.position, c.id LIMIT 1`
       );
   return row?.seriesId ?? null;
 }
 
 // บัญชีที่มีตอนรอในคิว (เปิด server แล้วทำต่อทุกคน)
+// ทั้งสองฟังก์ชันข้ามเรื่องที่ถูกระงับ และบัญชีที่ถูกระงับ/รอลบ (ตอนค้างในคิวจากจังหวะชนกัน ไม่ถูกแปลด้วยคีย์ของเขา)
 async function queuedOwners() {
   const rows = await db.all(
     `SELECT s.owner_id AS owner, MIN(c.queued_at) AS first FROM chapters c JOIN series s ON s.id = c.series_id
-     WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.suspended_at IS NULL GROUP BY s.owner_id ORDER BY first`
+     WHERE c.status = 'queued' AND c.deleted_at IS NULL AND s.suspended_at IS NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.owner_id AND (u.status <> 'active' OR u.delete_after IS NOT NULL)) GROUP BY s.owner_id ORDER BY first`
   );
   return rows.map((r) => r.owner);
 }
