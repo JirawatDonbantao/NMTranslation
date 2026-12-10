@@ -61,6 +61,27 @@ test('แปลเอง: เริ่ม → ความคืบหน้า 
   assert.equal(item.manual, true);
 });
 
+test('ตอนที่ AI แปลล้ม แล้วเริ่มแปลเอง → ป้าย "แปลไม่สำเร็จ" และข้อความ error เดิมหาย', async () => {
+  const chapterRepo = require('../src/db/chapterRepo');
+  const { data: series } = await call('POST', '/series', { name: 'Manual After Failure' });
+  const { data: added } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: SOURCE }] });
+  const id = added.added[0].id;
+  await chapterRepo.markFailed(id, 'Gemini คนใช้เยอะ ให้ลองใหม่ในสักครู่');
+  assert.equal((await call('GET', `/chapters/${id}`)).data.status, 'failed');
+
+  const started = await call('POST', `/chapters/${id}/manual`);
+  assert.equal(started.status, 200);
+  assert.equal(started.data.status, 'draft', 'แปลเองแล้วไม่นับเป็นตอนที่ล้ม');
+  assert.equal(started.data.error, null, 'ข้อความ error จากรอบ AI ที่ล้มต้องหาย');
+
+  const saved = await call('PUT', `/chapters/${id}/translation`, { text: 'บทที่ 3: ทดสอบ\n\nบรรทัดแรก\n\nบรรทัดที่สอง' });
+  assert.equal(saved.data.status, 'draft');
+  assert.equal(saved.data.error, null);
+  const item = (await call('GET', `/series/${series.id}/chapters`)).data.find((c) => c.id === id);
+  assert.equal(item.status, 'draft', 'รายการตอนไม่ขึ้น "แปลไม่สำเร็จ"');
+  assert.equal(item.error, null);
+});
+
 test('ทิ้งที่แก้ทั้งตอน = เลิกแปลเอง กลับเป็นยังไม่แปล · ตอนที่มีคำแปล AI แล้วเริ่มแปลเองไม่ได้', async () => {
   const { data: series } = await call('POST', '/series', { name: 'Manual Series 2' });
   const { data: added } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: SOURCE }] });
