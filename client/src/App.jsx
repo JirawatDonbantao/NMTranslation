@@ -1,21 +1,12 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Languages } from 'lucide-react'
 import TopBar from './components/TopBar'
-import { Button } from './components/ui'
+import { Button, Spinner } from './components/ui'
 import { useRoute } from './lib/router'
 import { useAppTheme, useMode, useReaderSettings } from './lib/prefs'
 import Library from './pages/Library'
 import SeriesPage from './pages/SeriesPage'
-import NewSeries from './pages/NewSeries'
-import AddChapters from './pages/AddChapters'
 import Reader, { ReaderByNumber } from './pages/Reader'
-import GlossaryPage from './pages/GlossaryPage'
-import StylePage from './pages/StylePage'
-import TranslatePage from './pages/TranslatePage'
-import Desk from './pages/Desk'
-import Characters from './pages/Characters'
-import Admin from './pages/Admin'
-import KeySettings from './pages/KeySettings'
 import WakeBanner from './components/WakeBanner'
 import { AccountError, AccountLoading, ChangePassword, NeedsInvite, SetPassword, SignIn, Suspended } from './pages/Account'
 import { TermsGate, TermsPage } from './pages/Terms'
@@ -23,6 +14,18 @@ import MyAccount, { DeletingBanner } from './pages/MyAccount'
 import { AccountContext, useAccount } from './lib/useAccount'
 import { inviteCodeOf, setPendingInvite } from './lib/auth'
 import { navigate } from './lib/router'
+
+// หน้าโหมดนักแปลและหน้าที่ใช้น้อย โหลดตอนเปิดหน้านั้น (ก้อน JS แรกเล็กลง นักอ่านเปิดเร็วขึ้น · ตรวจก่อน 4.8)
+// ห้องสมุด / หน้าเรื่อง / ห้องอ่าน อยู่ก้อนแรกตามเดิม
+const NewSeries = lazy(() => import('./pages/NewSeries'))
+const AddChapters = lazy(() => import('./pages/AddChapters'))
+const GlossaryPage = lazy(() => import('./pages/GlossaryPage'))
+const StylePage = lazy(() => import('./pages/StylePage'))
+const TranslatePage = lazy(() => import('./pages/TranslatePage'))
+const Desk = lazy(() => import('./pages/Desk'))
+const Characters = lazy(() => import('./pages/Characters'))
+const Admin = lazy(() => import('./pages/Admin'))
+const KeySettings = lazy(() => import('./pages/KeySettings'))
 
 // หน้าที่มีเฉพาะในโหมดนักแปล
 const TRANSLATOR_ONLY = new Set(['newSeries', 'addChapters', 'glossary', 'characters', 'translate', 'desk'])
@@ -103,7 +106,9 @@ function App({ account }) {
         <TopBar />
         <DeletingBanner />
         <main>
-          <Desk key={route.id} seriesId={route.id} route={route} />
+          <Suspense fallback={<Spinner />}>
+            <Desk key={route.id} seriesId={route.id} route={route} />
+          </Suspense>
         </main>
       </>
     )
@@ -119,7 +124,9 @@ function App({ account }) {
     <>
       <TopBar />
       <DeletingBanner />
-      <main className="mx-auto max-w-6xl px-4 pt-4 pb-20">{page}</main>
+      <main className="mx-auto max-w-6xl px-4 pt-4 pb-20">
+        <Suspense fallback={<Spinner />}>{page}</Suspense>
+      </main>
     </>
   )
 }
