@@ -130,88 +130,87 @@ function Admin() {
       {tab === 'messages' && <AdminMessages onChange={load} />}
       {tab === 'series' && <AdminSeries />}
       {tab === 'members' && (
-      <>
+        <>
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold">บัตรเชิญ</h2>
+            <p className="text-sm text-text-muted">บัตร 1 ใบ ใช้ได้ 1 คน ภายใน 7 วัน · ส่งลิงก์ให้คนที่ไว้ใจเท่านั้น</p>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="min-w-0 flex-1 basis-48">
+                <span className="mb-1 block text-sm font-medium">ชื่อเรียก (ไม่บังคับ)</span>
+                <input className={inputClass} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="เช่น บัญชีรองของฉัน" />
+              </label>
+              <Button variant="brand" icon={Plus} onClick={create} disabled={full || busy}>
+                สร้างบัตรเชิญ
+              </Button>
+            </div>
+            {full && <Notice type="warn">ที่นั่งเต็มแล้ว ยกเลิกบัตรที่ยังไม่ใช้ หรือระงับบัญชีก่อน</Notice>}
+            {fresh && (
+              <Notice type="ok" onClose={() => setFresh(null)}>
+                <p className="font-medium">สร้างบัตรแล้ว{fresh.label ? ` (${fresh.label})` : ''} · ลิงก์นี้เห็นครั้งเดียว คัดลอกเก็บไว้ก่อนปิด</p>
+                <p className="my-2 rounded border border-border bg-surface p-2 font-mono text-xs break-all select-all">{inviteLink(fresh.code)}</p>
+                <Button size="sm" icon={copied ? Check : Copy} onClick={copy}>
+                  {copied ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์'}
+                </Button>
+                <span className="ml-2 text-sm text-text-muted">หมดอายุ {dateOf(fresh.expiresAt)}</span>
+              </Notice>
+            )}
+            {invites.length > 0 && (
+              <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+                {invites.map((invite) => (
+                  <li key={invite.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                    <Ticket size={16} className="shrink-0 text-text-muted" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 basis-40 truncate">{invite.label || `บัตร #${invite.id}`}</span>
+                    <span className="text-sm text-text-muted">
+                      {STATE[invite.state]}
+                      {invite.state === 'used' && invite.usedEmail ? ` · ${invite.usedEmail}` : ''}
+                      {invite.state === 'open' ? ` · ถึง ${dateOf(invite.expiresAt)}` : ''}
+                    </span>
+                    {invite.state === 'open' && (
+                      <Button size="sm" variant="ghostDanger" icon={XCircle} onClick={() => revoke(invite)}>
+                        ยกเลิก
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">บัตรเชิญ</h2>
-        <p className="text-sm text-text-muted">บัตร 1 ใบ ใช้ได้ 1 คน ภายใน 7 วัน · ส่งลิงก์ให้คนที่ไว้ใจเท่านั้น</p>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="min-w-0 flex-1 basis-48">
-            <span className="mb-1 block text-sm font-medium">ชื่อเรียก (ไม่บังคับ)</span>
-            <input className={inputClass} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="เช่น บัญชีรองของฉัน" />
-          </label>
-          <Button variant="brand" icon={Plus} onClick={create} disabled={full || busy}>
-            สร้างบัตรเชิญ
-          </Button>
-        </div>
-        {full && <Notice type="warn">ที่นั่งเต็มแล้ว ยกเลิกบัตรที่ยังไม่ใช้ หรือระงับบัญชีก่อน</Notice>}
-        {fresh && (
-          <Notice type="ok" onClose={() => setFresh(null)}>
-            <p className="font-medium">สร้างบัตรแล้ว{fresh.label ? ` (${fresh.label})` : ''} · ลิงก์นี้เห็นครั้งเดียว คัดลอกเก็บไว้ก่อนปิด</p>
-            <p className="my-2 rounded border border-border bg-surface p-2 font-mono text-xs break-all select-all">{inviteLink(fresh.code)}</p>
-            <Button size="sm" icon={copied ? Check : Copy} onClick={copy}>
-              {copied ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์'}
-            </Button>
-            <span className="ml-2 text-sm text-text-muted">หมดอายุ {dateOf(fresh.expiresAt)}</span>
-          </Notice>
-        )}
-        {invites.length > 0 && (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
-            {invites.map((invite) => (
-              <li key={invite.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                <Ticket size={16} className="shrink-0 text-text-muted" aria-hidden="true" />
-                <span className="min-w-0 flex-1 basis-40 truncate">{invite.label || `บัตร #${invite.id}`}</span>
-                <span className="text-sm text-text-muted">
-                  {STATE[invite.state]}
-                  {invite.state === 'used' && invite.usedEmail ? ` · ${invite.usedEmail}` : ''}
-                  {invite.state === 'open' ? ` · ถึง ${dateOf(invite.expiresAt)}` : ''}
-                </span>
-                {invite.state === 'open' && (
-                  <Button size="sm" variant="ghostDanger" icon={XCircle} onClick={() => revoke(invite)}>
-                    ยกเลิก
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">สมาชิก</h2>
-        {users.length === 0 ? (
-          <p className="text-text-muted">ยังไม่มีสมาชิก</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
-            {users.map((user) => (
-              <li key={user.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                <div className="min-w-0 flex-1 basis-48">
-                  <p className="truncate font-medium">
-                    {user.email || user.name || user.id}
-                    {user.role === 'admin' && <span className="ml-2 text-sm font-normal text-brand">ผู้ดูแล</span>}
-                    {user.status === 'suspended' && <span className="ml-2 text-sm font-normal text-danger">ระงับอยู่</span>}
-                    {user.deleteAfter && <span className="ml-2 text-sm font-normal text-danger">รอลบ {dateOf(user.deleteAfter)}</span>}
-                  </p>
-                  <p className="text-sm text-text-muted">
-                    {user.seriesCount} เรื่อง · {user.chapterCount} ตอน · ใช้ AI {user.requests30d} ครั้งใน 30 วัน · สมัคร {dateOf(user.createdAt)}
-                  </p>
-                </div>
-                {user.role !== 'admin' &&
-                  (user.status === 'suspended' ? (
-                    <Button size="sm" icon={RotateCcw} onClick={() => setStatus(user, 'active')}>
-                      เปิดใช้
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="ghostDanger" icon={Ban} onClick={() => setStatus(user, 'suspended')}>
-                      ระงับ
-                    </Button>
-                  ))}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      </>
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold">สมาชิก</h2>
+            {users.length === 0 ? (
+              <p className="text-text-muted">ยังไม่มีสมาชิก</p>
+            ) : (
+              <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+                {users.map((user) => (
+                  <li key={user.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                    <div className="min-w-0 flex-1 basis-48">
+                      <p className="truncate font-medium">
+                        {user.email || user.name || user.id}
+                        {user.role === 'admin' && <span className="ml-2 text-sm font-normal text-brand">ผู้ดูแล</span>}
+                        {user.status === 'suspended' && <span className="ml-2 text-sm font-normal text-danger">ระงับอยู่</span>}
+                        {user.deleteAfter && <span className="ml-2 text-sm font-normal text-danger">รอลบ {dateOf(user.deleteAfter)}</span>}
+                      </p>
+                      <p className="text-sm text-text-muted">
+                        {user.seriesCount} เรื่อง · {user.chapterCount} ตอน · ใช้ AI {user.requests30d} ครั้งใน 30 วัน · สมัคร {dateOf(user.createdAt)}
+                      </p>
+                    </div>
+                    {user.role !== 'admin' &&
+                      (user.status === 'suspended' ? (
+                        <Button size="sm" icon={RotateCcw} onClick={() => setStatus(user, 'active')}>
+                          เปิดใช้
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="ghostDanger" icon={Ban} onClick={() => setStatus(user, 'suspended')}>
+                          ระงับ
+                        </Button>
+                      ))}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
       )}
     </div>
   )
