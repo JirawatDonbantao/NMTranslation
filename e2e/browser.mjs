@@ -14,16 +14,34 @@ const CANDIDATES = [
 ]
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export async function openBrowser(origin) {
-  const exe = CANDIDATES.find((p) => p && fs.existsSync(p))
-  if (!exe) throw new Error('ไม่พบ Chrome (ตั้ง env CHROME)')
+// เปิด Chrome 1 ครั้ง · ได้ null ถ้าไม่ขึ้นใน 10 วิ (DevToolsActivePort ไม่มา)
+async function launch(exe) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nmt-e2e-'))
   const flags = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1400,900']
   if (process.platform === 'linux') flags.push('--no-sandbox')
   const chrome = spawn(exe, [...flags, 'about:blank'], { stdio: 'ignore' })
+  chrome.on('error', () => {}) // เปิดไม่ได้เลย = ถือว่าไม่ขึ้น
   const portFile = path.join(profile, 'DevToolsActivePort')
   for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await wait(100)
-  const port = fs.readFileSync(portFile, 'utf8').split('\n')[0]
+  if (fs.existsSync(portFile)) return { chrome, profile, port: fs.readFileSync(portFile, 'utf8').split('\n')[0] }
+  const gone = new Promise((resolve) => chrome.once('exit', resolve))
+  chrome.kill()
+  await Promise.race([gone, wait(3000)])
+  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  return null
+}
+
+export async function openBrowser(origin) {
+  const exe = CANDIDATES.find((p) => p && fs.existsSync(p))
+  if (!exe) throw new Error('ไม่พบ Chrome (ตั้ง env CHROME)')
+  // CI บางครั้ง Chrome เปิดไม่ขึ้น (#38) → ลองเปิดใหม่อีก 1 ครั้ง · ลองใหม่เฉพาะตอนเปิดเบราว์เซอร์ ไม่ลองเทสซ้ำ
+  let opened = await launch(exe)
+  if (!opened) {
+    console.log('Chrome เปิดไม่ขึ้นใน 10 วิ ลองเปิดใหม่อีก 1 ครั้ง')
+    opened = await launch(exe)
+  }
+  if (!opened) throw new Error('Chrome เปิดไม่ขึ้น 2 ครั้ง (ไม่มี DevToolsActivePort)')
+  const { chrome, profile, port } = opened
   const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
   const ws = new WebSocket(pages.find((p) => p.type === 'page').webSocketDebuggerUrl)
   await new Promise((resolve) => (ws.onopen = resolve))
