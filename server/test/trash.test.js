@@ -123,3 +123,34 @@ test('หยุดคิวระหว่างที่ตอนกำลั�
   assert.deepEqual([row.status, row.queued_at], ['draft', null]);
   assert.deepEqual(await chapterRepo.queueCounts(seriesId), { queued: 0, translating: 0 });
 });
+
+// ตรวจก่อน 4.8 ต11 (10 ธ.ค. 2026 · CI Postgres จริงล้มเป็นบางรอบ): งานที่ค้างเรียก requeue *ระหว่าง* คำสั่งของ dequeueAll
+// (Postgres หลายการเชื่อมต่อ ทำงานแทรกกันได้) → ตอนกลับเป็น 'queued' หลังคำสั่งแรกผ่านไปแล้ว คำสั่งที่สองหาไม่เจอ ตอนค้างในคิว
+// จำลองจังหวะนั้น: แทรก requeue หลังคำสั่งแรกของ dequeueAll
+test('หยุดคิว: งานที่ค้างคืนตอนเข้าคิวกลางจังหวะหยุด → ตอนไม่ค้างในคิว', async () => {
+  const db = require('../src/db/client');
+  const { url, ids } = await story(1);
+  const seriesId = Number(url.split('/')[2]);
+  await sql.run("UPDATE chapters SET ai_translation = NULL, status = 'draft' WHERE id = ?", [ids[0]]);
+  await chapterRepo.enqueue(seriesId, ids);
+  assert.ok(await chapterRepo.claimQueued(ids[0])); // คิวหยิบไปแล้ว
+  const run = db.run;
+  let armed = true;
+  db.run = async (...args) => {
+    const result = await run.apply(db, args);
+    if (armed) {
+      armed = false;
+      await chapterRepo.requeue(ids[0]); // งานที่ค้างล้มแบบรอแล้วลองใหม่ ตรงจังหวะนี้
+    }
+    return result;
+  };
+  try {
+    await chapterRepo.dequeueAll(seriesId); // ผู้ใช้กดหยุด / บัญชีถูกระงับ
+  } finally {
+    db.run = run;
+  }
+  await chapterRepo.requeue(ids[0]); // ถ้ายังกำลังแปลอยู่ งานที่ค้างจะคืนทีหลัง
+  const row = await sql.get('SELECT status, queued_at FROM chapters WHERE id = ?', [ids[0]]);
+  assert.deepEqual([row.status, row.queued_at], ['draft', null]);
+  assert.deepEqual(await chapterRepo.queueCounts(seriesId), { queued: 0, translating: 0 });
+});
