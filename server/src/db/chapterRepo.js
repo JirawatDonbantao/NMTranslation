@@ -563,11 +563,6 @@ function dequeueAll(seriesId) {
   });
 }
 
-// เอาตอนเดียวออกจากคิว (เช่น ผู้ใช้กดแปลตอนนี้เองระหว่างที่รอคิว)
-async function dequeueOne(id) {
-  await db.run('UPDATE chapters SET queued_at = NULL WHERE id = ?', [id]);
-}
-
 // เรื่องที่ต้องทำต่อ = เรื่องที่มีตอนเข้าคิวก่อนสุด · คืนตอนในคิวของเรื่องนั้นเรียงตามลำดับตอน (มีต้นฉบับ)
 // เรื่องถัดไปที่มีคิว (owner = เฉพาะเรื่องของบัญชีนั้น · ไม่ระบุ = ทุกบัญชี)
 async function nextQueuedSeries(owner) {
@@ -747,7 +742,6 @@ module.exports = {
   TRASH_DAYS,
   enqueue,
   dequeueAll,
-  dequeueOne,
   nextQueuedSeries,
   queuedOwners,
   listQueued,

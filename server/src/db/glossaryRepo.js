@@ -203,16 +203,6 @@ function addAutoEntries(seriesId, entries) {
   });
 }
 
-// ชั้นที่ 2: ศัพท์ "ทดลอง" ที่ถูกใช้ตรงในการแปลตอนอื่น → ยืนยันอัตโนมัติ คืนจำนวนที่ยืนยัน
-async function confirmEntries(ids) {
-  if (!ids.length) return 0;
-  return db.tx(async () => {
-    let count = 0;
-    for (const id of ids) count += (await db.run("UPDATE glossary_entries SET status = 'confirmed' WHERE id = ? AND status = 'trial'", [id])).changes;
-    return count;
-  });
-}
-
 async function upsertEntry(seriesId, entry) {
   await db.tx(() => upsertOne(seriesId, entry));
   return toEntry(await db.get(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? AND source = ?`, [seriesId, entry.source]));
@@ -337,7 +327,6 @@ module.exports = {
   upsertEntry,
   importEntries,
   addAutoEntries,
-  confirmEntries,
   listRejected,
   updateEntry,
   renameEntry,

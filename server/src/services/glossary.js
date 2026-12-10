@@ -75,11 +75,6 @@ function matchEntries(text, entries) {
   return [...found, ...viaAlias];
 }
 
-// ตัวละครนี้ (ชื่อหลักหรือชื่อเรียกอื่น) อยู่ในข้อความไหม · includes ก่อน regex เพราะเร็วกว่ามากเมื่อเรื่องยาวหลายพันตอน
-function appearsIn(text, entry) {
-  return [entry.source, ...aliasNames(entry)].some((name) => text.includes(name) && sourcePattern(name, true).test(text));
-}
-
 // สร้างบล็อกข้อความต่อท้าย systemInstruction
 // genres = แนวเรื่องที่ผู้ใช้เลือก (ไม่มี = ไม่ใส่บรรทัดนี้ → prompt และคีย์แคชเหมือนเดิมทุกตัวอักษร)
 // pronounRule = กฎสรรพนามของเรื่อง (auto/ไม่มี = ไม่ใส่บล็อก)
@@ -224,7 +219,6 @@ module.exports = {
   isCaseSensitive,
   sourcePattern,
   matchEntries,
-  appearsIn,
   buildGlossaryBlock,
   parseImport,
   findMissingTerms,

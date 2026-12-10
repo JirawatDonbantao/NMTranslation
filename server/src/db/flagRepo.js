@@ -3,13 +3,6 @@ const db = require('./client');
 const { currentOwner } = require('../services/owner');
 
 const REASONS = ['name', 'confusing', 'leftover', 'meaning', 'other'];
-const REASON_LABELS = {
-  name: 'ชื่อตัวละครเพี้ยน',
-  confusing: 'ประโยคอ่านงง',
-  leftover: 'คำหลุดภาษาอังกฤษ',
-  meaning: 'ความหมายผิด',
-  other: 'อื่นๆ',
-};
 
 const COLUMNS = `f.id, f.chapter_id AS chapterId, f.paragraph_index AS paragraphIndex, f.reason, f.note, f.excerpt,
   f.created_at AS createdAt, f.resolved_at AS resolvedAt`;
@@ -70,4 +63,4 @@ async function shiftParagraphs(chapterId, from, delta) {
   ]);
 }
 
-module.exports = { REASONS, REASON_LABELS, listForChapter, listOpenForSeries, addFlag, resolveFlag, resolveParagraph, shiftParagraphs };
+module.exports = { REASONS, listForChapter, listOpenForSeries, addFlag, resolveFlag, resolveParagraph, shiftParagraphs };

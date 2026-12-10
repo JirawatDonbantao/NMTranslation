@@ -79,10 +79,6 @@ async function listAllSeries() {
   );
 }
 
-async function seriesOwner(id) {
-  return (await db.get('SELECT owner_id AS owner FROM series WHERE id = ?', [id]))?.owner ?? null;
-}
-
 // ระงับ (ต้องมีเหตุผล) / ปลด · คืน false ถ้าไม่มีเรื่องนี้
 async function suspendSeries(id, reason) {
   const text = typeof reason === 'string' ? reason.trim() : '';
@@ -106,7 +102,6 @@ module.exports = {
   openFeedbackCount,
   setFeedbackResolved,
   listAllSeries,
-  seriesOwner,
   suspendSeries,
   unsuspendSeries,
 };

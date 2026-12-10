@@ -8,7 +8,6 @@ const RIGHTS = {
   public_domain: { label: 'สาธารณสมบัติ (หมดลิขสิทธิ์)', publishable: true },
 };
 
-const DEFAULT_RIGHTS = 'private';
 const isRights = (value) => typeof value === 'string' && Object.hasOwn(RIGHTS, value);
 
-module.exports = { RIGHTS, DEFAULT_RIGHTS, isRights };
+module.exports = { RIGHTS, isRights };
