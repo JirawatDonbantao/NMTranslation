@@ -551,16 +551,17 @@ function enqueue(seriesId, ids = null) {
 // เอาออกจากคิวทั้งหมด · คืนจำนวนตอนที่รออยู่ที่เอาออก
 // ตอนที่คิวกำลังแปลอยู่: ปลดออกจากคิวด้วย (queued_at = NULL) แต่สถานะ "กำลังแปล" ไว้ให้ตัวทำงานคิวคืนเอง
 // (ตรวจก่อน 4.8: เดิมไม่แตะ → งานที่ค้างล้มแบบรอแล้วลองใหม่ เรียก requeue แล้วตอนกลับเข้าคิวทั้งที่ผู้ใช้กดหยุด/ถูกระงับไปแล้ว)
-function dequeueAll(seriesId) {
-  return db.tx(async () => {
-    const { changes } = await db.run(
-      `UPDATE chapters SET status = CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END, queued_at = NULL
-       WHERE series_id = ? AND status = 'queued'`,
-      [seriesId]
-    );
-    await db.run("UPDATE chapters SET queued_at = NULL WHERE series_id = ? AND status = 'translating' AND queued_at IS NOT NULL", [seriesId]);
-    return changes;
-  });
+// ทำในคำสั่งเดียว (ต11): เดิมแยกสองคำสั่ง requeue แทรกตรงกลางได้บน Postgres → ตอนกลับเป็น 'queued' แล้วไม่มีคำสั่งไหนเก็บ
+// คำสั่งเดียว Postgres ล็อกแถวที่ชนกันแล้วตรวจเงื่อนไขใหม่ จึงไม่มีช่องให้แทรก
+async function dequeueAll(seriesId) {
+  const rows = await db.all(
+    `UPDATE chapters SET status = CASE WHEN status = 'queued' THEN (CASE WHEN ai_translation IS NULL THEN 'draft' ELSE 'done' END) ELSE status END,
+       queued_at = NULL
+     WHERE series_id = ? AND queued_at IS NOT NULL AND status IN ('queued', 'translating')
+     RETURNING status`,
+    [seriesId]
+  );
+  return rows.filter((r) => r.status !== 'translating').length;
 }
 
 // เรื่องที่ต้องทำต่อ = เรื่องที่มีตอนเข้าคิวก่อนสุด · คืนตอนในคิวของเรื่องนั้นเรียงตามลำดับตอน (มีต้นฉบับ)
