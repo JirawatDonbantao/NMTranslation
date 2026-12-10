@@ -437,8 +437,10 @@ async function saveEditedTx(id, text) {
 
 // เฟส 3.8 B: เริ่มแปลเอง · ใช้ได้เฉพาะตอนที่ยังไม่มีคำแปลเลย · ฉบับแก้ = สำเนาต้นฉบับ (ย่อหน้าตรงกันทุกย่อหน้า) แล้วผู้ใช้แทนทีละย่อหน้า
 async function startManual(id) {
+  // ตอนที่ AI เคยแปลล้ม: เริ่มแปลเองแล้วไม่ใช่ตอนที่ล้มอีกต่อไป → ล้างสถานะ failed + ข้อความ error เดิม (เหมือน markFailed ของตอนแปลเอง)
   const info = await db.run(
-    `UPDATE chapters SET manual = 1, edited_translation = source_text, partial_translation = NULL, partial_count = NULL, partial_skipped = '[]'
+    `UPDATE chapters SET manual = 1, edited_translation = source_text, partial_translation = NULL, partial_count = NULL, partial_skipped = '[]',
+       status = 'draft', error = NULL
      WHERE id = ? AND ai_translation IS NULL AND edited_translation IS NULL AND status NOT IN ('queued', 'translating')`,
     [id]
   );
