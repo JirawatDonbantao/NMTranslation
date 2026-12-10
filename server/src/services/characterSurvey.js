@@ -9,7 +9,7 @@ const { keepUsed } = require('./termCollector');
 const { parseHeading } = require('../utils/chapterTitle');
 const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
 
-const makeError = (message, code, extra = {}) => Object.assign(new Error(message), { code, ...extra });
+const { makeError } = require('../utils/errors');
 
 const MAX_PEOPLE = 25; // ต่อหนึ่งคำขอ
 const PER_PERSON = 14;

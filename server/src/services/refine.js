@@ -9,7 +9,7 @@ const { PREVIOUS_SUMMARY_LABEL } = require('./termExtraction');
 const { splitParagraphs } = require('../utils/paragraphs');
 const { postprocessTranslation } = require('../utils/postprocess');
 
-const makeError = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra);
+const { makeError } = require('../utils/errors');
 
 // เกณฑ์เดียวกับที่ใช้ตรวจบท 7 ด้วยมือ (docs/style-guide-novel.md)
 const REFINE_RULES = [

@@ -39,10 +39,7 @@ function pickModel(query, series) {
   return MODELS[id] ? id : false;
 }
 
-const toId = (value) => {
-  const id = Number(value);
-  return Number.isInteger(id) && id > 0 ? id : null;
-};
+const { toId } = require('../utils/errors');
 const MAX_ITEMS = 1000; // EPUB/ZIP ทั้งเล่ม (ทั้งคำขอยังไม่เกิน 10 MB)
 const MAX_CHARS = 400_000; // ต่อตอน
 const MAX_ITEM_CHARS = 8_000_000; // ต่อไฟล์ (ทั้งเล่ม ตัดเป็นตอนก่อนบันทึก)

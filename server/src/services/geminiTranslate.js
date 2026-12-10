@@ -130,7 +130,7 @@ function resetBusy() {
   busyUntil.clear();
 }
 
-const makeError = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra);
+const { makeError } = require('../utils/errors');
 
 // เวลาที่ Google บอกให้รอ เช่น "Please retry in 5h32m16.03s" หรือ "retryDelay":"19936s" → ms
 function retryDelayMs(error) {

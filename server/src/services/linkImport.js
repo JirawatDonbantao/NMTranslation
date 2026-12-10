@@ -15,7 +15,7 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const linkImportEnabled = () => process.env.NMT_LINK_IMPORT === '1' && !require('./auth').onWeb();
 const allowLocal = () => process.env.NMT_LINK_ALLOW_LOCAL === '1'; // test เท่านั้น
 
-const makeError = (message, code) => Object.assign(new Error(message), { code });
+const { makeError } = require('../utils/errors');
 
 // ---------- ความปลอดภัย: ไม่ให้ลิงก์ชี้เข้าเครื่องตัวเอง/วงแลน ----------
 function isPrivateAddress(address) {

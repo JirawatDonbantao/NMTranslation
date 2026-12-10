@@ -9,7 +9,7 @@ const { splitParagraphs } = require('../utils/paragraphs');
 const { postprocessTranslation } = require('../utils/postprocess');
 
 const CONTEXT_PARAGRAPHS = 2;
-const makeError = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra);
+const { makeError } = require('../utils/errors');
 
 const SINGLE_RULE =
   'SINGLE PARAGRAPH TASK: the input is exactly one paragraph from the middle of a chapter. Translate only that paragraph into one line of Thai. ' +

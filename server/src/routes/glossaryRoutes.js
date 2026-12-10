@@ -11,10 +11,7 @@ const { KINDS, MAX_FIELD, parseImport, normalizeAvoid } = require('../services/g
 
 const router = express.Router();
 
-const toId = (value) => {
-  const id = Number(value);
-  return Number.isInteger(id) && id > 0 ? id : null;
-};
+const { toId } = require('../utils/errors');
 const MAX_STYLE = 10_000;
 const MAX_NAME = 200;
 const cleanText = (value) => (typeof value === 'string' ? value.trim() : '');

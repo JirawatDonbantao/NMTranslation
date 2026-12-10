@@ -12,10 +12,7 @@ const { TERMS_VERSION } = require('../services/terms');
 const { requireAdmin } = require('../middleware/requireUser');
 
 const router = express.Router();
-const toId = (value) => {
-  const id = Number(value);
-  return Number.isSafeInteger(id) && id > 0 ? id : null;
-};
+const { toId } = require('../utils/errors');
 const sendError = (res, error) => {
   if (!(error instanceof users.UserError) && !(error instanceof moderation.ModerationError)) throw error;
   return res.status(error.status).json({ error: error.message, code: error.code });

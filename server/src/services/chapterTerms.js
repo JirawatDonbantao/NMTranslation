@@ -9,7 +9,7 @@ const { wantedProfiles, entriesAt } = require('./characterProfile');
 const { collectTerms } = require('./termCollector');
 const { splitParagraphs } = require('../utils/paragraphs');
 
-const makeError = (message, code, extra = {}) => Object.assign(new Error(message), { code }, extra);
+const { makeError } = require('../utils/errors');
 
 const FIND_RULE =
   'TERM FINDING TASK: you receive one chapter of a web novel as numbered paragraphs (SRC), some with the Thai translation written by the user (TH). ' +

@@ -8,10 +8,7 @@ const { findStyleMatches } = require('../utils/styleCheck');
 const { splitParagraphs } = require('../utils/paragraphs');
 
 const router = express.Router();
-const toId = (value) => {
-  const id = Number(value);
-  return Number.isInteger(id) && id > 0 ? id : null;
-};
+const { toId } = require('../utils/errors');
 const MAX_EXAMPLES = 5;
 const AROUND = 18;
 
