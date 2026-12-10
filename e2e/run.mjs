@@ -546,6 +546,16 @@ test('server ขัดข้อง (502 ไม่ใช่ JSON): ข้อค�
   }
 })
 
+// ตรวจก่อน 4.8 ขั้น 2.3: จอมือถือ ชื่อบัตรเชิญต้องอ่านได้ (เคยเหลือ "บัญ...")
+test('มือถือ 375: ชื่อบัตรเชิญไม่ถูกตัดจนอ่านไม่ออก', async (b) => {
+  await api('POST', '/admin/invites', { label: 'บัญชีรองของฉัน' })
+  await b.size(375, 812)
+  await b.load('#/admin')
+  const label = `[...document.querySelectorAll('li span')].find((x) => x.textContent === 'บัญชีรองของฉัน')`
+  await b.until(`!!${label}`)
+  assert.equal(await b.run(`${label}.scrollWidth <= ${label}.clientWidth`), true)
+})
+
 test('ข้อตกลงและบัญชีของฉัน (4.7): เปิดได้ แจ้งเราส่งได้', async (b) => {
   await b.load('#/terms')
   await b.see('ข้อตกลงการใช้')
