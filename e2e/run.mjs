@@ -333,6 +333,20 @@ test('ย่อหน้าหาย: ห้องอ่านแสดงต้
   await b.mode('reader')
 })
 
+test('ห้องอ่าน: บรรทัดหน้าต่างระบบที่ติดกันอยู่ในกรอบเดียว ไม่ใช่กรอบเส้นประแยกทีละบรรทัด', async (b) => {
+  const { series, chapters } = await story(1, { done: true })
+  const id = chapters[0].id
+  for (const [i, text] of [[1, '[เงา: นักบุญหิน]'], [2, '[ระดับเงา: ตื่นรู้]'], [3, '[คลาสเงา: อสูร]']]) {
+    await api('PUT', `/chapters/${id}/paragraphs/${i}`, { text })
+  }
+  await b.load(`#/s/${series.id}/ch/1`)
+  await b.see('[คลาสเงา: อสูร]')
+  const boxes = await b.run(`[1, 2, 3, 4].map((i) => { const el = document.getElementById('read-p-' + i); const r = el.getBoundingClientRect(); const styles = [el, el.querySelector('p')].map((x) => getComputedStyle(x)); return { top: r.top, bottom: r.bottom, dashed: styles.some((s) => [s.borderTopStyle, s.borderBottomStyle, s.borderLeftStyle].includes('dashed')) } })`)
+  assert.ok(boxes.slice(0, 3).every((x) => !x.dashed), 'ไม่มีกรอบเส้นประ')
+  assert.ok(boxes[1].top - boxes[0].bottom <= 1 && boxes[2].top - boxes[1].bottom <= 1, `บรรทัดระบบที่ติดกันต่อเป็นกรอบเดียว (ช่องว่าง ${boxes[1].top - boxes[0].bottom}, ${boxes[2].top - boxes[1].bottom} px)`)
+  assert.ok(boxes[3].top - boxes[2].bottom > 4, 'ย่อหน้าปกติถัดไปเว้นห่างจากกรอบ')
+})
+
 // เลือกคำในย่อหน้าคำแปลแบบลากเมาส์
 const select = (index, word, side = 'target') => `(() => { const box = document.querySelector('[data-pick=${side}][data-para="${index}"]'); const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); let n; while ((n = walk.nextNode())) { const at = n.data.indexOf(${JSON.stringify(word)}); if (at < 0) continue; const r = document.createRange(); r.setStart(n, at); r.setEnd(n, at + ${word.length}); getSelection().removeAllRanges(); getSelection().addRange(r); return true } return false })()`
 
