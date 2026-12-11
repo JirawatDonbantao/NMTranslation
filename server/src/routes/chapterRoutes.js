@@ -96,13 +96,13 @@ router.post('/series/:id/chapters', async (req, res) => {
 
 // จำตำแหน่งที่อ่าน body: { chapterId, percent (0–1) } · อ่านถึง 90% = นับว่าอ่านตอนนี้แล้ว
 // เฟส 3.7 ก้อน C: ดึงเนื้อหาจากลิงก์ → คืนข้อความ (ยังไม่บันทึก) ให้หน้าเว็บส่งต่อเข้า POST /series/:id/chapters เหมือนวางข้อความ
-// ใช้ได้เมื่อเปิด NMT_LINK_IMPORT=1 และเรื่องตั้งสิทธิ์เป็น "ส่วนตัว" เท่านั้น
+// ใช้ได้เมื่อเปิด NMT_LINK_IMPORT=1 และเรื่องตั้งสิทธิ์เป็น "ส่วนตัว" เท่านั้น · บนเว็บเฉพาะแอดมิน
 router.post('/series/:id/links/fetch', async (req, res) => {
   const id = toId(req.params.id);
   const series = id ? await seriesRepo.getSeries(id) : null;
   if (!series) return res.status(404).json({ error: 'ไม่พบเรื่องนี้' });
-  if (!linkImport.linkImportEnabled()) {
-    return res.status(403).json({ error: 'ปิดการดึงจากลิงก์ไว้ (เปิดด้วย NMT_LINK_IMPORT=1 ใน server/.env แล้ว restart server)' });
+  if (!linkImport.linkImportEnabled(req.user)) {
+    return res.status(403).json({ error: 'การดึงตอนจากลิงก์ปิดอยู่ หรือบัญชีนี้ใช้ไม่ได้ (เปิดให้เฉพาะผู้ดูแล) วางข้อความตอนแทนได้' });
   }
   if (series.rights !== 'private') {
     return res.status(403).json({ error: 'ดึงจากลิงก์ได้เฉพาะเรื่องที่ตั้งสิทธิ์เป็น “ส่วนตัว (อ่านเอง)”' });

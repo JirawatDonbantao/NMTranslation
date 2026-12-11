@@ -98,7 +98,7 @@ app.post('/api/translate/stream', async (req, res) => {
 app.get('/api/quota', async (req, res) => res.json(await quotaSnapshot()));
 
 // ฟีเจอร์ที่เปิดด้วย env (หน้าเว็บซ่อนปุ่มที่ปิดไว้)
-app.get('/api/features', (req, res) => res.json({ linkImport: require('./src/services/linkImport').linkImportEnabled() }));
+app.get('/api/features', (req, res) => res.json({ linkImport: require('./src/services/linkImport').linkImportEnabled(req.user) }));
 
 // error ที่ไม่ได้ดักไว้ในแต่ละ route ให้ตอบเป็น JSON แทนหน้า HTML ของ Express
 app.use((error, req, res, next) => {
