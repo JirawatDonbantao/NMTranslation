@@ -201,6 +201,7 @@ function Reader({ chapterId, mode }) {
   // ต้นฉบับที่ AI น่าจะตกหล่น (ไม่มีคำแปลคู่) → แสดงต้นฉบับไว้ตรงที่หาย ผู้อ่านจะได้ไม่ข้ามเนื้อเรื่อง (2 ธ.ค. 2026)
   const gaps = chapter.paragraphs?.gaps ?? []
   const gapsBefore = (i) => gaps.filter((g) => g.before === i)
+  const isSystemAt = (i) => SYSTEM_LINE.test(pairs[i]?.translation ?? '')
   const gapNote = (gap) => (
     <div key={`gap-${gap.sourceIndexes[0]}`} className="mb-[0.9em] rounded-md border border-dashed border-accent bg-accent-soft/50 px-3 py-2 font-ui font-normal" style={{ fontSize: '0.85em', lineHeight: 1.6 }}>
       <p className="text-text-muted">
@@ -378,12 +379,19 @@ function Reader({ chapterId, mode }) {
             const before = gapsBefore(i).map(gapNote)
             const isSelected = selected === i
             const isTitle = i === 0 && /^(?:บทที่|ตอนที่)\s*\d+/.test(pair.translation) && pair.translation.length < 120
-            const isSystem = SYSTEM_LINE.test(pair.translation)
+            const isSystem = isSystemAt(i)
             const sourceShown = pair.source && (settings.showSource || openSource.has(i))
+            // หน้าต่างระบบ [ ... ] หลายบรรทัดติดกัน = กรอบเดียวต่อกัน (เคยเป็นกรอบเส้นประแยกทีละบรรทัด อ่านสะดุด)
+            const systemFirst = isSystem && (before.length > 0 || !isSystemAt(i - 1))
+            const systemLast = isSystem && (gapsBefore(i + 1).length > 0 || !isSystemAt(i + 1))
+            const gapClass = book && !sourceShown ? 'mb-[0.3em]' : 'mb-[0.9em]'
+            const wrapClass = isSystem
+              ? `border-x border-border bg-surface-2 px-3 text-center ${systemFirst ? 'mt-2 rounded-t-md border-t pt-2' : ''} ${systemLast ? `rounded-b-md border-b pb-2 ${gapClass}` : 'pb-1'}`
+              : gapClass
             return [
               ...before,
               // แบบหนังสือ: ย่อหน้าเข้าและชิดกัน (มีต้นฉบับคั่น = เว้นเท่าเดิม จะได้ไม่ปนกัน)
-              <div key={i} id={`read-p-${i}`} className={book && !sourceShown ? 'mb-[0.3em]' : 'mb-[0.9em]'}>
+              <div key={i} id={`read-p-${i}`} className={wrapClass}>
                 <p
                   {...(translator ? { 'data-pick': 'target', 'data-para': i } : {})}
                   onClick={() => {
@@ -392,7 +400,7 @@ function Reader({ chapterId, mode }) {
                     setTool(null)
                     setSelected(isSelected ? null : i)
                   }}
-                  className={`cursor-pointer rounded-sm transition-colors ${book && !isTitle && !isSystem ? 'indent-[2em]' : ''} ${isTitle ? 'pt-2 pb-4 text-[1.35em] leading-snug font-semibold' : ''} ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''} ${isSystem ? 'my-2 rounded-md border border-dashed border-text-muted/60 px-3 py-2 text-center' : ''}`}
+                  className={`cursor-pointer rounded-sm transition-colors ${book && !isTitle && !isSystem ? 'indent-[2em]' : ''} ${isTitle ? 'pt-2 pb-4 text-[1.35em] leading-snug font-semibold' : ''} ${isSelected ? 'bg-accent-soft ring-4 ring-accent-soft' : ''}`}
                 >
                   {isTitle && chapter.titleTh ? chapter.titleTh : <MarkedText text={pair.translation} marks={marksFor(issuesAt(issues, i), i, spot)} />}
                 </p>
