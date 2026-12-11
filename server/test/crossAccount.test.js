@@ -374,18 +374,34 @@ test('พื้นที่เต็ม: สมาชิกเพิ่ม/แ�
   await ok(call('POST', `/chapters/${world.ben.untranslatedId}/restore`, BEN));
 });
 
-test('ดึงตอนจากลิงก์: บนเว็บปิดเสมอ แม้ตั้ง NMT_LINK_IMPORT=1 · ในเครื่องเปิดได้', async () => {
+test('ดึงตอนจากลิงก์: บนเว็บใช้ได้เฉพาะแอดมิน (ต้องตั้ง NMT_LINK_IMPORT=1) · สมาชิกใช้ไม่ได้ · ในเครื่องเปิดได้', async () => {
   const saved = { link: process.env.NMT_LINK_IMPORT, cors: process.env.CORS_ORIGIN, render: process.env.RENDER };
   try {
     process.env.NMT_LINK_IMPORT = '1';
     delete process.env.CORS_ORIGIN;
     delete process.env.RENDER;
-    assert.equal(linkImportEnabled(), true);
+    assert.equal(linkImportEnabled(), true, 'ในเครื่อง');
     process.env.RENDER = 'true';
-    assert.equal(linkImportEnabled(), false);
+    assert.equal(linkImportEnabled(), false, 'บนเว็บ ไม่รู้ว่าใคร = ปิด');
+    assert.equal(linkImportEnabled({ role: 'member' }), false);
+    assert.equal(linkImportEnabled({ role: 'admin' }), true);
+
+    // สมาชิก: ปุ่มซ่อน และยิงตรงก็ไม่ได้
     assert.equal((await ok(call('GET', '/features', BEN))).linkImport, false);
-    const r = await call('POST', `/series/${world.ben.seriesId}/links/fetch`, BEN, { urls: ['https://example.com/ch1'] });
-    assert.ok(r.status >= 400 && r.status < 500, `ได้ ${r.status}`);
+    const benPrivate = await ok(call('POST', '/series', BEN, { name: 'เบนส่วนตัว', rights: 'private' }));
+    const r = await call('POST', `/series/${benPrivate.id}/links/fetch`, BEN, { urls: ['https://example.com/ch1'] });
+    assert.equal(r.status, 403, `ได้ ${r.status}`);
+
+    // แอดมิน: ปุ่มขึ้น และดึงได้ (ลิงก์ ftp ไม่ไปเน็ตจริง ได้ผลรายลิงก์ว่าลิงก์ไม่ถูก)
+    assert.equal((await ok(call('GET', '/features', ADMIN))).linkImport, true);
+    const adminPrivate = await ok(call('POST', '/series', ADMIN, { name: 'แอดมินส่วนตัว', rights: 'private' }));
+    const mine = await ok(call('POST', `/series/${adminPrivate.id}/links/fetch`, ADMIN, { urls: ['ftp://example.com/ch1'] }));
+    assert.equal(mine.results[0].code, 'BAD_URL');
+
+    // ปิดสวิตช์ = แอดมินก็ใช้ไม่ได้
+    process.env.NMT_LINK_IMPORT = '0';
+    assert.equal((await ok(call('GET', '/features', ADMIN))).linkImport, false);
+    assert.equal((await call('POST', `/series/${adminPrivate.id}/links/fetch`, ADMIN, { urls: ['ftp://x'] })).status, 403);
   } finally {
     for (const [key, env] of [['link', 'NMT_LINK_IMPORT'], ['cors', 'CORS_ORIGIN'], ['render', 'RENDER']]) {
       if (saved[key] === undefined) delete process.env[env];
