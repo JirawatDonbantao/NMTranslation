@@ -1,0 +1,41 @@
+# ตั้งค่า server บน Render (Blueprint) · วิธีใช้ทีละขั้นอยู่ใน docs/deploy.md
+# ค่าที่เป็นความลับ (sync: false) ไม่อยู่ในไฟล์นี้ Render จะถามตอนสร้างครั้งแรก
+# ชื่อบริการ/ภูมิภาคเปลี่ยนภายหลังไม่ได้ · Singapore ใกล้ไทยที่สุด และอยู่ภูมิภาคเดียวกับ Supabase
+services:
+  - type: web
+    name: nmt-server
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      # ฐานข้อมูล Supabase (Session pooler พอร์ต 5432) · ใส่รหัสฐานข้อมูลแทน [YOUR-PASSWORD]
+      - key: DATABASE_URL
+        sync: false
+      # ใบรับรองของ Supabase (ใส่เป็น Secret File ชื่อ supabase-ca.crt แล้ว Render วางไว้ที่นี่)
+      - key: NMT_DB_SSL_CA
+        value: /etc/secrets/supabase-ca.crt
+      # ระบบล็อกอิน: Project URL ของ Supabase เช่น https://abcd.supabase.co
+      - key: SUPABASE_URL
+        sync: false
+      # อีเมลที่จะเป็นผู้ดูแล (login ครั้งแรกด้วยอีเมลนี้ = แอดมิน ไม่ต้องใช้บัตรเชิญ)
+      - key: NMT_ADMIN_EMAIL
+        sync: false
+      # ที่อยู่หน้าเว็บบน Cloudflare Pages เช่น https://nmt.pages.dev (ไม่มี / ท้าย)
+      - key: CORS_ORIGIN
+        sync: false
+      # กุญแจเข้ารหัสคีย์ Gemini ของผู้ใช้ · Render สุ่มให้ (32 ไบต์ base64) · ห้ามเปลี่ยนเอง ไม่งั้นคีย์ที่เก็บไว้ถอดไม่ได้
+      # คัดลอกค่าที่ได้ไปเก็บในที่ปลอดภัยด้วย (ใช้ตอนย้าย server หรือเปลี่ยนกุญแจ)
+      - key: NMT_KEY_SECRET
+        generateValue: true
+      # ดึงตอนจากลิงก์: บนเว็บใช้ได้เฉพาะแอดมิน และเฉพาะเรื่องที่ตั้งสิทธิ์ "ส่วนตัว"
+      - key: NMT_LINK_IMPORT
+        value: "1"
