@@ -71,9 +71,9 @@ async function collectTerms({ series, termsRaw, sourceText, translation, allEntr
     rejectedSources,
     requireTarget,
     knownEntries: allEntries,
-  }).map((term) => {
+  }).map(({ form, ...term }) => {
     const suggested = term.kind === 'character' ? usableSuggestion(proposals.get(term.source.toLowerCase()), translation, null, { source: term.source, entries: allEntries, sourceText, chapterNumber }) : null;
-    return { ...term, profile: serializeProfile(normalizeProfile({ suggested })) };
+    return { ...term, profile: serializeProfile(normalizeProfile({ suggested, form })) };
   });
   const newTerms = await glossaryRepo.addAutoEntries(series.id, candidates);
 

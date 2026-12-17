@@ -179,6 +179,27 @@ test('คำเตือน: กดแล้วไปย่อหน้าแล
   await b.see('ไม่มีจุดค้าง')
 })
 
+test('คำเดียวสองความหมาย (Saint = นักบุญ / เซนต์): ป้ายบอกจำนวนแต่ละแบบ · กดสลับเฉพาะจุด · ย้อนได้', async (b) => {
+  n += 1
+  const series = await api('POST', '/series', { name: `เรื่อง ${n}` })
+  const { added } = await api('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: A\n\nThe Saint came.\n\nSaint smiled.' }] })
+  const id = added[0].id
+  await api('GET', '/__mode/ok')
+  await fetch(`${API}/chapters/${id}/translate/stream`, { method: 'POST' }).then((r) => r.text())
+  await api('POST', `/series/${series.id}/glossary`, { source: 'Saint', target: 'นักบุญ', kind: 'term' })
+  const stone = await api('POST', `/series/${series.id}/glossary`, { source: 'Stone Saint', target: 'นักบุญหิน', kind: 'character' })
+  await api('PUT', `/glossary/${stone.id}`, { profile: { aliases: [{ name: 'Saint', type: 'nick', target: 'เซนต์', form: 'transliterate' }] } })
+  await api('PUT', `/chapters/${id}/paragraphs/1`, { text: 'นักบุญมาถึง' })
+  await api('PUT', `/chapters/${id}/paragraphs/2`, { text: 'นักบุญยิ้ม' })
+  await b.load(`#/s/${series.id}/desk?ch=${id}`)
+  await b.click('ย่อหน้า 1: Saint ในบทนี้: นักบุญ 2 จุด · เซนต์ 0 จุด', '#desk-info')
+  await b.click('จุดถัดไป', '#desk-info')
+  await b.click('จุดนี้เปลี่ยนเป็น “เซนต์”', '#desk-info')
+  await b.see('Saint ในบทนี้: นักบุญ 1 จุด · เซนต์ 1 จุด')
+  const chapter = await api('GET', `/chapters/${id}`)
+  assert.deepEqual(chapter.paragraphs.pairs.slice(1).map((p) => p.translation), ['นักบุญมาถึง', 'เซนต์ยิ้ม'])
+})
+
 test('ดาวน์โหลด: ปิดหน้าต่างระหว่างเตรียม = ยกเลิกคำขอ ไม่มีไฟล์ลงมา', async (b) => {
   const { series } = await story(2, { done: true })
   const events = []

@@ -1,5 +1,5 @@
 // Logic ของ Glossary ที่ไม่ต้องแตะฐานข้อมูล (ทดสอบแบบ offline ได้)
-const { profilePromptLine, aliasNames } = require('./characterProfile');
+const { profilePromptLine, aliasNames, NAME_TYPE_PROMPT } = require('./characterProfile');
 const { rulePrompt } = require('./pronounRule');
 
 const KINDS = ['character', 'group', 'term', 'place', 'skill', 'item', 'other'];
@@ -72,7 +72,35 @@ function matchEntries(text, entries) {
   const viaAlias = entries
     .filter((entry) => !direct.has(entry) && entry.kind === 'character' && entry.target && aliasNames(entry).some((a) => sourcePattern(a, true).test(text)))
     .map((entry) => ({ ...entry, viaAlias: true }));
-  return [...found, ...viaAlias];
+  // 17 ธ.ค. 2026: ชื่อเรียกอื่นที่มีคำไทยของตัวเองและอยู่ในบทนี้ → namesHere (ใช้ทำบรรทัดศัพท์/บล็อกคำสะกดเหมือนกัน) · ไม่มี = object เดิม
+  const withNames = (entry) => {
+    if (entry.kind !== 'character') return entry;
+    const namesHere = (entry.profile?.aliases ?? []).filter((a) => a.target && sourcePattern(a.name, true).test(text));
+    return namesHere.length ? { ...entry, namesHere } : entry;
+  };
+  return [...found, ...viaAlias].map(withNames);
+}
+
+// ชื่อเรียกอื่นที่กรอกคำไทยเอง → บรรทัดในรายการศัพท์บังคับ หรือบรรทัด "สะกดเหมือนกัน หลายความหมาย"
+// ไม่มีชื่อแบบนี้ในบท = [] ทั้งคู่ (prompt เหมือนเดิมทุกตัวอักษร)
+function aliasPromptLines(entries) {
+  const lines = [];
+  const senses = [];
+  const terms = entries.filter((e) => !e.viaAlias);
+  for (const entry of entries) {
+    for (const alias of entry.namesHere ?? []) {
+      const meaning = `${alias.type ? NAME_TYPE_PROMPT[alias.type] : 'another name'} of ${entry.target}`;
+      const same = terms.filter((t) => t !== entry && t.source.toLowerCase() === alias.name.toLowerCase());
+      const others = same.filter((t) => t.target !== alias.target);
+      if (others.length) {
+        const all = [...others.map((t) => `${t.target} (${KIND_LABELS[t.kind] || t.kind})`), `${alias.target} (${meaning})`];
+        senses.push(`- ${alias.name}: ${all.join(' / ')}`);
+      } else if (!same.length) {
+        lines.push(`- ${alias.name} → ${alias.target} [ชื่อเรียกอื่นของ ${entry.target}]`);
+      }
+    }
+  }
+  return { lines, senses };
 }
 
 // สร้างบล็อกข้อความต่อท้าย systemInstruction
@@ -89,7 +117,8 @@ function buildGlossaryBlock(entries, styleNote = '', genres = [], pronounRule = 
     parts.push(`SERIES STYLE NOTE (follow it): ${styleNote.trim()}`);
   }
   const terms = entries.filter((e) => !e.viaAlias);
-  if (terms.length) {
+  const aliasParts = aliasPromptLines(entries);
+  if (terms.length || aliasParts.lines.length) {
     const lines = terms.map((entry) => {
       const label = KIND_LABELS[entry.kind] || entry.kind;
       const note = entry.note?.trim() ? ` — ${entry.note.trim()}` : '';
@@ -103,7 +132,14 @@ function buildGlossaryBlock(entries, styleNote = '', genres = [], pronounRule = 
         'translate it exactly as the given Thai, every time, and never invent an alternative. ' +
         'Apply a term only where the source uses it as the in-world term (usually capitalized); ordinary lowercase uses of the same word keep their normal meaning. ' +
         'Notes describe the character (gender, how they speak); use them to choose pronouns and register.\n' +
-        lines.join('\n')
+        [...lines, ...aliasParts.lines].join('\n')
+    );
+  }
+  if (aliasParts.senses.length) {
+    parts.push(
+      'SAME SPELLING, DIFFERENT MEANINGS. Each source word below has more than one Thai rendering. ' +
+        'At every spot, decide from the sentence which meaning the source uses (e.g. a rank or title vs. the name of one character) and write only that Thai:\n' +
+        aliasParts.senses.join('\n')
     );
   }
   if (entries.length) {
@@ -207,8 +243,12 @@ function parseImport(text) {
 
 // หาศัพท์ที่อยู่ในต้นฉบับ แต่คำแปลไทยตาม Glossary ไม่โผล่ในผลลัพธ์ (Gemini อาจไม่ทำตาม)
 function findMissingTerms(translation, usedEntries) {
+  // คำสะกดเหมือนชื่อเรียกอื่นที่มีคำไทยเอง (Saint = นักบุญ / เซนต์): ใช้คำไหนก็ได้ตามบริบท ไม่ถือว่าหาย
+  const otherThai = new Map();
+  for (const e of usedEntries) for (const a of e.namesHere ?? []) otherThai.set(a.name.toLowerCase(), [...(otherThai.get(a.name.toLowerCase()) ?? []), a.target]);
+  const used = (entry) => [entry.target, ...(otherThai.get(entry.source.toLowerCase()) ?? [])].some((t) => translation.includes(t));
   return usedEntries
-    .filter((entry) => !entry.viaAlias && !translation.includes(entry.target))
+    .filter((entry) => !entry.viaAlias && !used(entry))
     .map((entry) => ({ source: entry.source, target: entry.target }));
 }
 

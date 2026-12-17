@@ -12,7 +12,7 @@ import TermDetail from '../components/TermDetail'
 import TermList from '../components/TermList'
 import { Button, EmptyState, LoadError, Notice, Spinner } from '../components/ui'
 import { KIND_LABEL, KIND_OPTIONS, glossaryStatus } from '../glossaryKinds'
-import { GLOSSARY_PAGE_SIZE, countBy, duplicateTargets, filterEntries, glossaryText } from '../lib/glossaryList'
+import { GLOSSARY_PAGE_SIZE, countBy, duplicateTargets, filterEntries, glossaryText, termBody } from '../lib/glossaryList'
 import { safeFileName, saveBlob } from '../lib/bookFiles'
 import { inputClass } from '../lib/styles'
 import { useConfirm } from '../lib/useConfirm'
@@ -140,7 +140,7 @@ function GlossaryPage({ seriesId, route }) {
 
   const save = (entry, form) =>
     run(async () => {
-      await apiRequest(`/glossary/${entry.id}`, { method: 'PUT', body: form })
+      await apiRequest(`/glossary/${entry.id}`, { method: 'PUT', body: termBody(form, entry) })
       drafts.set(entry.id, null)
       showToast('บันทึกแล้ว')
       advanceFrom(entry)
@@ -208,7 +208,7 @@ function GlossaryPage({ seriesId, route }) {
 
   const add = (form) =>
     run(async () => {
-      const created = await apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { ...form, source: form.source.trim(), target: form.target.trim(), onlyNew: true } })
+      const created = await apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { ...termBody(form), source: form.source.trim(), target: form.target.trim(), onlyNew: true } })
       drafts.set('new', null)
       showToast(`เพิ่ม “${created.target}” แล้ว`)
       await reload()

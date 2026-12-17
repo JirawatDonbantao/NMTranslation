@@ -6,6 +6,18 @@ export const WORLD_LABEL = { modern: 'โลกปัจจุบัน/อน�
 export const NAME_TYPE_LABEL = { real: 'ชื่อจริง', nick: 'ชื่อเล่น', true: 'ชื่อจริงจากมนต์', rank: 'ยศ+ชื่อ' }
 export const NAME_TYPES = Object.entries(NAME_TYPE_LABEL)
 export const GENDER_LABEL = { male: 'ชาย', female: 'หญิง' }
+// 17 ธ.ค. 2026: คำไทยเป็นแบบแปลความหมาย หรือทับศัพท์ (ตรงกับ FORMS ใน server)
+export const FORM_LABEL = { translate: 'แปล', transliterate: 'ทับศัพท์' }
+
+// คำไทยของชื่อเรียกอื่น: ที่กรอกเอง > การ์ดตัวละครที่สะกดเหมือนกัน > '' (ตรงกับ aliasThai ใน server)
+export function aliasThai(alias, entries) {
+  if (alias.target) return alias.target
+  const name = alias.name.toLowerCase()
+  return entries.find((e) => e.kind === 'character' && e.source.toLowerCase() === name)?.target ?? ''
+}
+
+// ศัพท์ประเภทอื่นที่สะกดเหมือนชื่อนี้ (Saint = นักบุญ ระดับ) → ชื่อนี้ควรมีคำไทยของตัวเอง
+export const clashingTerm = (name, entries) => entries.find((e) => e.kind !== 'character' && e.source.toLowerCase() === name.trim().toLowerCase())
 
 // สรุปสั้นใต้ชื่อตัวละครในตาราง เช่น "ฉัน → นาย/แก · โลกปัจจุบัน/อนาคต"
 export function profileSummary(profile) {

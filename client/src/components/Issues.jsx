@@ -43,7 +43,8 @@ export function IssueBadges({ issues }) {
 
 // current = { key, at } จุดที่กำลังดู · onGo(issue, at) = ไปจุดที่ at ของเรื่องนั้น
 // style = { mute, edit, busy } ปุ่มของสำนวน (lib/useStyleIssue)
-export function IssueList({ issues, current, onGo, style }) {
+// sense = { swap(issue, at), busy } ปุ่มสลับคำไทยของคำที่มีสองความหมาย (โต๊ะนักแปลเท่านั้น)
+export function IssueList({ issues, current, onGo, style, sense }) {
   return (
     <ul className="space-y-1">
       {issues.map((issue) => {
@@ -57,7 +58,7 @@ export function IssueList({ issues, current, onGo, style }) {
               <AlertTriangle size={16} className={`mt-0.5 shrink-0 ${SERIOUS.has(issue.kind) ? 'text-danger' : ''}`} aria-hidden="true" />
               <span className="min-w-0 break-words">
                 <span className="font-medium">ย่อหน้า {place.index}:</span> {issue.title}
-                {issue.kind === 'typo' && ` “${place.text}”`}
+                {(issue.kind === 'typo' || (here && issue.kind === 'sense')) && ` “${place.text}”`}
                 {many && <span className="text-text-muted"> ({here ? `${at + 1}/` : ''}{issue.places.length} จุด)</span>}
                 {issue.hint && <span className="block text-xs text-text-muted">{issue.hint}</span>}
                 {issue.count > issue.places.length && <span className="block text-xs text-text-muted">แสดง {issue.places.length} จากทั้งหมด {issue.count} จุด</span>}
@@ -67,6 +68,13 @@ export function IssueList({ issues, current, onGo, style }) {
               <span className="flex shrink-0">
                 <IconButton label="จุดก่อนหน้า" icon={ChevronLeft} onClick={() => onGo(issue, stepPlace(issue, at, -1))} />
                 <IconButton label="จุดถัดไป" icon={ChevronRight} onClick={() => onGo(issue, stepPlace(issue, at, 1))} />
+              </span>
+            )}
+            {sense && here && issue.kind === 'sense' && place.swap && (
+              <span className="flex w-full flex-wrap gap-1 pl-4">
+                <Button size="sm" variant="ghost" disabled={sense.busy} onClick={() => sense.swap(issue, at)}>
+                  จุดนี้เปลี่ยนเป็น “{place.swap}”
+                </Button>
               </span>
             )}
             {style && issue.kind === 'style' && (
