@@ -1,7 +1,7 @@
 // แผ่นเพิ่ม/แก้ศัพท์จากคำที่เลือกในบท · มีคำนี้อยู่แล้ว = เปิดแก้คำเดิม ไม่สร้างซ้ำ
 import { useEffect, useState } from 'react'
 import { apiRequest } from '../api'
-import { termFormOf } from '../lib/glossaryList'
+import { termBody, termFormOf } from '../lib/glossaryList'
 import { findTerm, sentenceWords } from '../lib/pickText'
 import { useConfirm } from '../lib/useConfirm'
 import { useReplaceAll } from '../lib/useReplaceAll'
@@ -70,8 +70,8 @@ function QuickTerm({ seriesId, pick, sentence, showToast, onClose, onSaved, onRe
     setError('')
     try {
       const target = form.target.trim()
-      if (editing) await apiRequest(`/glossary/${editing.id}`, { method: 'PUT', body: form })
-      else await apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { ...form, source: form.source.trim(), target, onlyNew: true } })
+      if (editing) await apiRequest(`/glossary/${editing.id}`, { method: 'PUT', body: termBody(form, editing) })
+      else await apiRequest(`/series/${seriesId}/glossary`, { method: 'POST', body: { ...termBody(form), source: form.source.trim(), target, onlyNew: true } })
       setDirty(false)
       showToast(editing ? 'บันทึกแล้ว' : `เพิ่ม “${target}” แล้ว บทที่แปลหลังจากนี้จะใช้คำนี้`)
       // บันทึกสำเร็จแล้ว งานต่อจากนี้ล้มก็ไม่ถือว่าบันทึกไม่ได้

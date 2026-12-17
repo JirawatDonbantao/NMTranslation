@@ -72,4 +72,13 @@ export function glossaryText(name, entries, kindLabel = {}) {
 }
 
 const TERM_FIELDS = ['target', 'kind', 'note', 'avoid']
-export const termFormOf = (entry) => Object.fromEntries(TERM_FIELDS.map((k) => [k, entry[k] ?? '']))
+// form/alt (แปล/ทับศัพท์ + อีกแบบที่เก็บไว้ดู) อยู่ใน profile ของศัพท์ (17 ธ.ค. 2026)
+export const termFormOf = (entry) => ({ ...Object.fromEntries(TERM_FIELDS.map((k) => [k, entry[k] ?? ''])), form: entry.profile?.form ?? '', alt: entry.profile?.alt ?? '' })
+
+// ข้อมูลที่ส่งไป server: form/alt ไม่เปลี่ยน = ไม่ส่ง profile (ไม่แตะข้อมูลตัวละคร) · เปลี่ยน = ส่งเฉพาะสองช่องนี้ (profileBase)
+export function termBody({ form = '', alt = '', ...rest }, entry = null) {
+  const before = { form: entry?.profile?.form ?? '', alt: entry?.profile?.alt ?? '' }
+  const next = { form, alt: alt.trim() }
+  if (next.form === before.form && next.alt === before.alt) return rest
+  return entry ? { ...rest, profile: next, profileBase: before } : { ...rest, profile: next }
+}

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { ChevronDown, Plus, Trash2, X } from 'lucide-react'
 import { useConfirm } from '../lib/useConfirm'
-import { NAME_TYPES, NAME_TYPE_LABEL, WORLD_LABEL, groupLabels } from '../lib/characterProfile'
+import { FORM_LABEL, NAME_TYPES, NAME_TYPE_LABEL, WORLD_LABEL, aliasThai, clashingTerm, groupLabels } from '../lib/characterProfile'
+import { FormChoice } from './FormChoice'
 import { Button } from './ui'
 
 // ข้อมูลตัวละคร (AI ใช้ตอนแปล) · เห็นก่อน = สิ่งที่ใช้ทุกบท (สรรพนาม เพศ โลก) · ที่เหลือพับไว้ บอกสรุปบนหัวแถว กดเปิดทีละเรื่อง
@@ -72,12 +73,14 @@ function CharacterProfileForm({ entry, entries = [], draft, onDraft, onSave, onC
                 special: form.special.filter((s) => s.to.trim() && s.use.trim()),
                 firstChapter: Number.isInteger(firstChapter) ? firstChapter : null,
                 nameType: form.nameType,
-                aliases: form.aliases.filter((a) => a.name.trim()).map((a) => ({ ...a, from: chapterFrom(a.from) })),
+                aliases: form.aliases.filter((a) => a.name.trim()).map((a) => ({ ...a, target: a.target?.trim() ?? '', from: chapterFrom(a.from) })),
                 groups: [...form.groups, form.newGroup].map((g) => g.trim()).filter(Boolean),
                 groupFrom: Object.fromEntries(Object.entries(form.groupFrom).map(([g, n]) => [g, chapterFrom(n)])),
                 suggested: p.suggested, // ข้อเสนอที่ยังไม่ได้ตอบ ต้องไม่หายเพราะแก้ช่องอื่น
                 notSame: p.notSame,
                 noSuggest: p.noSuggest, // ผู้ใช้เคยทิ้งข้อเสนอแล้ว ไม่ต้องเสนออีก
+                form: p.form, // แปล/ทับศัพท์ของชื่อหลัก (แก้ที่การ์ดศัพท์)
+                alt: p.alt,
               },
               profileBase: entry.profile ?? {}, // server แก้เฉพาะช่องที่เปลี่ยน (เปิดฟอร์มค้างไว้แล้ว AI เพิ่มข้อมูล ไม่ถูกทับ)
             }
@@ -181,12 +184,13 @@ function CharacterProfileForm({ entry, entries = [], draft, onDraft, onSave, onC
                 open={openAlias === i}
                 onToggle={() => setOpenAlias(openAlias === i ? null : i)}
                 title={a.name.trim() || 'ชื่อใหม่'}
-                note={[NAME_TYPE_LABEL[a.type], chapterFrom(a.from) && `ตั้งแต่บท ${a.from}`].filter(Boolean).join(', ')}
+                note={[aliasThai(a, entries) && `${aliasThai(a, entries)}${a.target && a.form ? ` (${FORM_LABEL[a.form]})` : ''}`, NAME_TYPE_LABEL[a.type], chapterFrom(a.from) && `ตั้งแต่บท ${a.from}`].filter(Boolean).join(', ')}
               >
                 <label className="block">
                   <span className={label}>ชื่อในต้นฉบับ</span>
                   <input autoFocus={!a.name} className={field} lang="en" list={listId} value={a.name} placeholder="เช่น Sunless" onChange={(e) => setAt('aliases', i, { name: e.target.value })} />
                 </label>
+                <AliasThai alias={a} entries={entries} onChange={(patch) => setAt('aliases', i, patch)} />
                 <div className="flex flex-wrap items-end gap-3">
                   <TypeSelect label="ชนิดของชื่อ" value={a.type ?? ''} onChange={(type) => setAt('aliases', i, { type })} />
                   <FromChapter name={a.name || `ชื่อที่ ${i + 1}`} value={a.from} onChange={(from) => setAt('aliases', i, { from })} />
@@ -363,6 +367,26 @@ function FromChapter({ name, value, onChange }) {
         onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
       />
     </label>
+  )
+}
+
+// คำไทยของชื่อนี้ (ไม่บังคับ) + แปล/ทับศัพท์ · ชื่อสะกดเหมือนศัพท์อื่น (Saint = นักบุญ) → บอกว่าควรกรอก
+function AliasThai({ alias, entries, onChange }) {
+  const clash = alias.name.trim() ? clashingTerm(alias.name, entries) : null
+  const fallback = aliasThai({ name: alias.name }, entries)
+  return (
+    <div className="space-y-2">
+      <label className="block">
+        <span className={label}>คำไทยของชื่อนี้ (ไม่บังคับ)</span>
+        <input className={field} value={alias.target ?? ''} placeholder={fallback ? `เว้นว่าง = ${fallback}` : 'เช่น เซนต์'} onChange={(e) => onChange({ target: e.target.value })} />
+      </label>
+      {clash && !alias.target?.trim() && (
+        <p className="text-sm text-info">
+          “{alias.name.trim()}” มีในคลังศัพท์แล้ว = {clash.target} · ถ้าชื่อนี้ใช้คำไทยอื่น ใส่ไว้ AI จะดูบริบทเลือกให้ และหน้าโต๊ะนักแปลจะบอกว่าบทไหนมีทั้งสองแบบ
+        </p>
+      )}
+      {alias.target?.trim() && <FormChoice value={alias.form ?? ''} onChange={(form) => onChange({ form })} />}
+    </div>
   )
 }
 

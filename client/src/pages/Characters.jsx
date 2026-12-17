@@ -166,7 +166,7 @@ function Characters({ seriesId, route }) {
   const q = query.trim().toLowerCase()
   const matches = (c) =>
     !q ||
-    [c.source, c.target, c.note, c.profile?.role, ...groupLabels(profileAt(c, latest).profile, entries).map((g) => g.label), ...(profileAt(c, latest).profile?.aliases ?? []).flatMap((a) => [a.name, byAlias.get(a.name.toLowerCase())?.target])].some((t) =>
+    [c.source, c.target, c.note, c.profile?.role, ...groupLabels(profileAt(c, latest).profile, entries).map((g) => g.label), ...(profileAt(c, latest).profile?.aliases ?? []).flatMap((a) => [a.name, (a.target || byAlias.get(a.name.toLowerCase())?.target)])].some((t) =>
       t?.toLowerCase().includes(q)
     )
   const inGroup = (c, name) => (profileAt(c, latest).profile?.groups ?? []).some((g) => g.toLowerCase() === name.toLowerCase())
@@ -404,7 +404,7 @@ function Characters({ seriesId, route }) {
 function PersonTile({ c, rule, byAlias, groups, unsaved, onOpen }) {
   const p = c.profile ?? {}
   const words = ruleWords(rule, p.world)
-  const aliases = (p.aliases ?? []).map((a) => byAlias.get(a.name.toLowerCase())?.target ?? a.name)
+  const aliases = (p.aliases ?? []).map((a) => (a.target || byAlias.get(a.name.toLowerCase())?.target) ?? a.name)
   const tag = unsaved ? 'ยังไม่บันทึก' : p.suggested ? 'ระบบเสนอข้อมูล' : glossaryStatus(c).key === 'trial' ? 'ชื่อรอตรวจ' : c.sameThai.length ? 'ชื่อไทยซ้ำ' : ''
   return (
     <button type="button" onClick={onOpen} className="flex h-full w-full cursor-pointer items-start gap-3 rounded-lg border border-control bg-surface p-4 text-left transition-colors hover:bg-surface-2">
@@ -486,7 +486,7 @@ function Card({ c, rule, hidden, onPickImage, onRemoveImage, byAlias, groups, on
           {p.aliases.map((a) => (
             <li key={a.name} className="flex items-center gap-1 pl-3">
               <span className="min-w-0 flex-1 py-1 break-words">
-                {byAlias.get(a.name.toLowerCase())?.target ?? <em className="text-text-muted">ยังไม่มีคำแปล</em>} <span className="text-text-muted">{a.name}</span>
+                {(a.target || byAlias.get(a.name.toLowerCase())?.target) ?? <em className="text-text-muted">ยังไม่มีคำแปล</em>} <span className="text-text-muted">{a.name}</span>
                 {a.type && <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-xs whitespace-nowrap">{NAME_TYPE_LABEL[a.type]}</span>}
               </span>
               <button

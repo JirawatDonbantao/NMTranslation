@@ -215,7 +215,7 @@ function Desk({ seriesId, route }) {
   }
 
   const sameParagraph = (u, chapterId, index) => u.chapterId === chapterId && u.index === index
-  const saveParagraph = (i, body) =>
+  const saveParagraph = (i, body, message) =>
     run(async () => {
       const before = chapter.paragraphs?.pairs?.[i]?.translation
       const keep = { seriesId, chapterId: chapter.id, label: chapterLabel(chapter), index: i, text: body.text }
@@ -234,7 +234,7 @@ function Desk({ seriesId, route }) {
       // เฟส 3.8 B แปลเอง: บันทึกแล้วไปย่อหน้าที่ยังไม่แปลถัดไปเลย (พิมพ์ต่อเนื่องได้)
       const next = saved.manualProgress?.untranslated?.find((n) => n > i)
       setEditing(saved.manual && !body.revert && next !== undefined ? next : null)
-    }, body.revert && 'ย้อนย่อหน้านี้แล้ว')
+    }, message ?? (body.revert && 'ย้อนย่อหน้านี้แล้ว'))
 
   const retryUnsaved = (u) =>
     run(async () => {
@@ -312,6 +312,14 @@ function Desk({ seriesId, route }) {
   const goToIssue = (issue, at) => {
     setIssueSpot({ chapterId: chapter.id, key: issue.key, at })
     jumpTo(issue.places[at].index)
+  }
+  // คำเดียวสองความหมาย (Saint = นักบุญ / เซนต์): สลับคำไทยเฉพาะจุดนี้ แล้วบันทึกเป็นฉบับแก้ (ย้อนได้)
+  const swapSense = (issue, at) => {
+    const place = issue.places[at]
+    const text = chapter.paragraphs?.pairs?.[place.index]?.translation ?? ''
+    if (busy || text.slice(place.start, place.end) !== place.text) return showToast('ย่อหน้านี้เปลี่ยนไปแล้ว ลองกดที่รายการอีกครั้ง')
+    setIssueSpot({ chapterId: chapter.id, key: issue.key, at })
+    saveParagraph(place.index, { text: text.slice(0, place.start) + place.swap + text.slice(place.end) }, `เปลี่ยนเป็น “${place.swap}” แล้ว · ย้อนได้`)
   }
   const spotIndex = spot ? chapter.issues?.find((x) => x.key === spot.key)?.places[spot.at]?.index : undefined
 
@@ -762,7 +770,7 @@ function Desk({ seriesId, route }) {
                     </li>
                   ))}
                 </ul>
-                <IssueList issues={chapter.issues ?? []} current={spot} onGo={goToIssue} style={styleActions} />
+                <IssueList issues={chapter.issues ?? []} current={spot} onGo={goToIssue} style={styleActions} sense={{ swap: swapSense, busy }} />
                 </>
               ) : (
                 <p className="text-text-muted">ไม่มีจุดค้าง</p>
@@ -779,7 +787,7 @@ function Desk({ seriesId, route }) {
                       <Avatar entry={c} size="sm" />
                     </div>
                     <p className="font-medium">
-                      {c.target} <span className="font-normal text-text-muted">{[{ name: c.source, type: c.profile?.nameType }, ...(c.profile?.aliases ?? [])].map((a) => (a.type ? `${a.name} (${NAME_TYPE_LABEL[a.type]})` : a.name)).join(' / ')}</span>
+                      {c.target} <span className="font-normal text-text-muted">{[{ name: c.source, type: c.profile?.nameType }, ...(c.profile?.aliases ?? [])].map((a) => `${a.name}${a.target ? ` = ${a.target}` : ''}${a.type ? ` (${NAME_TYPE_LABEL[a.type]})` : ''}`).join(' / ')}</span>
                     </p>
                     {c.profile?.groups?.length > 0 && <p className="text-xs text-text-muted">ตระกูล/สังกัด {groupLabels(c.profile, entries).map((g) => g.label).join(', ')}</p>}
                     {c.profile?.firstChapter != null && <p className="text-xs text-text-muted">ปรากฏตัวครั้งแรกบทที่ {c.profile.firstChapter}</p>}

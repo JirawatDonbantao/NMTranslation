@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { BookOpen, Check, ChevronRight, Pencil, Trash2, UserRound } from 'lucide-react'
 import { apiRequest } from '../api'
 import { KIND_LABEL, glossaryStatus } from '../glossaryKinds'
-import { profileAt, profileSummary } from '../lib/characterProfile'
+import { FORM_LABEL, profileAt, profileSummary } from '../lib/characterProfile'
 import { termFormOf } from '../lib/glossaryList'
 import { readPath } from '../lib/router'
 import TermFields from './TermFields'
@@ -44,6 +44,10 @@ function TermDetail({ entry, entries, latest, duplicates = [], draft, onDraft, o
     )
   }
 
+  // ชื่อเรียกอื่นของตัวละครที่สะกดเหมือนคำนี้แต่ใช้คำไทยอื่น (Saint = นักบุญ / เซนต์ของนักบุญหิน)
+  const otherSenses = entries.flatMap((e) =>
+    e.id === entry.id ? [] : (e.profile?.aliases ?? []).filter((a) => a.target && a.target !== entry.target && a.name.toLowerCase() === entry.source.toLowerCase()).map((a) => ({ owner: e.target, target: a.target }))
+  )
   const members = entry.kind === 'group' ? entries.filter((e) => profileAt(e, latest).profile?.groups?.some((g) => g.toLowerCase() === entry.source.toLowerCase())) : []
   return (
     <div className="space-y-4">
@@ -53,7 +57,17 @@ function TermDetail({ entry, entries, latest, duplicates = [], draft, onDraft, o
         <p lang="en" className="break-words text-text-muted">
           {entry.source}
         </p>
+        {(entry.profile?.form || entry.profile?.alt) && (
+          <p className="text-sm text-text-muted">
+            {[FORM_LABEL[entry.profile.form], entry.profile.alt && `อีกแบบ: ${entry.profile.alt}`].filter(Boolean).join(' · ')}
+          </p>
+        )}
       </div>
+      {otherSenses.length > 0 && (
+        <p className="rounded-lg bg-info-soft p-3 text-sm">
+          คำ <span lang="en">{entry.source}</span> ยังเป็นชื่อของ {otherSenses.map((o) => `${o.owner} = ${o.target}`).join(', ')} · AI ดูบริบทเลือกคำไทยให้ และโต๊ะนักแปลจะบอกบทที่มีทั้งสองแบบ
+        </p>
+      )}
       {errorBox}
       {status.key === 'trial' && (
         <div className="rounded-lg border border-accent/60 bg-accent-soft p-3">
