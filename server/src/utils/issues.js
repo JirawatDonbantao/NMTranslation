@@ -3,7 +3,7 @@
 const { splitParagraphs } = require('./paragraphs');
 const { STYLE_RULES, TYPO_RULES, findStyleMatches } = require('./styleCheck');
 const { findLeftoverMatches, isThoughtSource } = require('./postprocess');
-const { parseAvoid } = require('../services/glossary');
+const { parseAvoid, sourcePattern } = require('../services/glossary');
 
 const MAX_PLACES = 50; // ต่อเรื่องที่เตือน
 const segmenter = new Intl.Segmenter('th', { granularity: 'word' });
@@ -34,6 +34,33 @@ function occurrences(text, word) {
   const list = [];
   for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) list.push([at, at + word.length]);
   return list;
+}
+
+// 17 ธ.ค. 2026: คำต้นฉบับเดียวที่มีคำไทยสองแบบ (Saint = นักบุญ ระดับ / เซนต์ ชื่อเล่นของนักบุญหิน)
+// เกิดเมื่อผู้ใช้กรอกคำไทยให้ชื่อเรียกอื่นเอง และมีศัพท์อื่นสะกดเหมือนกันแต่คำไทยต่างกัน · ไม่กรอก = ไม่มี
+function senseWords(entries) {
+  const list = [];
+  for (const entry of entries) {
+    if (entry.kind !== 'character') continue;
+    for (const alias of entry.profile?.aliases ?? []) {
+      if (!alias.target) continue;
+      const name = alias.name.toLowerCase();
+      const others = entries.filter((e) => e !== entry && e.source.toLowerCase() === name && e.target && e.target !== alias.target);
+      if (others.length) list.push({ name: alias.name, thai: [...others.map((e) => e.target), alias.target] });
+    }
+  }
+  return list;
+}
+
+// ต้นฉบับมีคำนี้เดี่ยวๆ ไหม (ไม่นับที่เป็นส่วนของชื่อยาวกว่าที่รู้จัก เช่น Stone Saint)
+function sourceHas(source, name, entries) {
+  const lower = name.toLowerCase();
+  const longer = entries
+    .flatMap((e) => [e.source, ...(e.profile?.aliases ?? []).map((a) => a.name)])
+    .filter((n) => n.length > name.length && n.toLowerCase().includes(lower));
+  let rest = source;
+  for (const n of longer) rest = rest.replace(new RegExp(sourcePattern(n).source, 'gi'), ' ');
+  return sourcePattern(name, true).test(rest);
 }
 
 // text = คำแปลเต็ม · skip = เลขย่อหน้าที่ยังไม่แปล (แปลเอง) · entries = ศัพท์ ณ บทนี้ · pronounHits = ผลจากตัวตรวจสรรพนาม
@@ -107,7 +134,31 @@ function findIssues(text, { skip = [], entries = [], pronounHits = [], styleRule
     }
   }
 
-  const ORDER = { typo: 0, avoid: 1, leftover: 2, pronoun: 3, style: 4 };
+  // คำเดียวสองความหมาย: นับแต่ละคำไทยในบทนี้ + ปุ่มสลับทีละจุด (swap) · คำไทยที่เป็นส่วนของคำไทยยาวกว่า (นักบุญหิน) ไม่นับ
+  if (source) {
+    const allThai = entries.flatMap((e) => [e.target, ...(e.profile?.aliases ?? []).map((a) => a.target)]).filter(Boolean);
+    for (const { name, thai } of senseWords(entries)) {
+      if (!sourceHas(source, name, entries)) continue;
+      const counts = thai.map(() => 0);
+      const places = [];
+      for (const p of paragraphs) {
+        thai.forEach((word, k) => {
+          const longer = allThai.filter((t) => t.length > word.length && t.includes(word)).flatMap((t) => occurrences(p.text, t));
+          for (const [start, end] of occurrences(p.text, word)) {
+            if (longer.some(([a, b]) => start >= a && end <= b)) continue;
+            counts[k] += 1;
+            places.push({ index: p.index, start, end, text: word, swap: thai[(k + 1) % thai.length] });
+          }
+        });
+      }
+      places.sort((a, b) => a.index - b.index || a.start - b.start);
+      const title = `${name} ในบทนี้: ${thai.map((w, k) => `${w} ${counts[k]} จุด`).join(' · ')}`;
+      const hint = `คำ ${name} ในต้นฉบับมีได้หลายความหมาย ดูว่าแต่ละจุดหมายถึงอะไร แล้วกดสลับเฉพาะจุดที่ผิด`;
+      if (places.length) issues.set(`sense:${name}`, { key: `sense:${name}`, kind: 'sense', title, hint, count: places.length, places: places.slice(0, MAX_PLACES) });
+    }
+  }
+
+  const ORDER = { typo: 0, avoid: 1, leftover: 2, pronoun: 3, sense: 4, style: 5 };
   return [...issues.values()].sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.places[0].index - b.places[0].index);
 }
 

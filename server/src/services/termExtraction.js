@@ -1,7 +1,7 @@
 // Glossary อัตโนมัติ: Gemini ส่งคำแปลมาก่อน แล้วต่อท้ายด้วยเส้นแบ่ง + รายการศัพท์ใหม่ (JSON) ในคำตอบเดียวกัน
 // ไฟล์นี้ (1) แยกคำแปลออกจากรายการศัพท์ระหว่าง stream (2) ตรวจศัพท์ก่อนบันทึก
 const { KINDS, singularize } = require('./glossary');
-const { aliasNames } = require('./characterProfile');
+const { aliasNames, FORMS } = require('./characterProfile');
 
 const TERMS_MARKER = '<<<NMT_TERMS>>>';
 const MAX_NEW_TERMS = 15;
@@ -13,7 +13,7 @@ const TERMS_INSTRUCTION = [
   'character names, place names, organizations, titles, skills/abilities, ranks, items, and invented concepts of this story.',
   'Never list ordinary dictionary words (e.g. monster, coffee, police) unless the story uses them as a special named term.',
   'Each element: {"source": "exact spelling as in the source text", "target": "the exact Thai you used in your translation",',
-  '"kind": "character" | "group" (clan, family, organization) | "place" | "skill" | "item" | "term", "note": "Thai note; for characters: gender, role, and how they speak"}.',
+  '"kind": "character" | "group" (clan, family, organization) | "place" | "skill" | "item" | "term", "form": "translate" | "transliterate" (whether your Thai translates the meaning or spells out the sound), "note": "Thai note, 1-2 short sentences: what or who this is in the story and why this Thai fits (e.g. a rank vs. a personal name); for characters also gender, role, and how they speak"}.',
   'For characters only, also add "profile": {"gender": "male" | "female", "world": "modern" | "ancient" (the world the character comes from), "role": "short Thai role", "self": "Thai pronoun the character uses for self", "others": "Thai pronouns used for others, separated by /"}. Fill a field only if this chapter clearly shows it, and give only pronouns that this character (not other speakers) actually uses in your translation, at most two per field; omit the rest. Add "group": "source name of the clan/organization" only if this chapter states the membership. Add "present": true only if the character is physically in a scene of this chapter, not merely mentioned or remembered.',
   'If this chapter itself makes it explicit that a name belongs to a character already in the glossary (nickname, real name, or True Name), also put "sameAs": "that character\'s source name" and "nameType": "real" | "nick" | "true" in the profile; never use knowledge from outside this chapter, and do not list a known rank plus a known name (e.g. Master Jet) as a new character.',
   'If there is nothing new, output []. The translation itself must not mention this list.',
@@ -220,9 +220,11 @@ function validateNewTerms(candidates, { sourceText, translation, existingSources
     if (latin && kind !== 'character' && !/\s/.test(source) && source !== source.toLowerCase()) {
       if (new RegExp(`\\b${escapeRegex(source.toLowerCase())}(?:s|es)?\\b`).test(body)) continue;
     }
-    const note = typeof item.note === 'string' ? item.note.trim().slice(0, 200) : '';
+    // 17 ธ.ค. 2026: โน้ตยาวขึ้นให้ AI เขียนเหตุผล (เดิม 200) · form = แปล/ทับศัพท์ ('' = ไม่บอก)
+    const note = typeof item.note === 'string' ? item.note.trim().slice(0, 300) : '';
+    const form = FORMS.includes(item.form) ? item.form : '';
     seen.add(source.toLowerCase());
-    result.push({ source, target, kind, note });
+    result.push({ source, target, kind, note, ...(form ? { form } : {}) });
   }
   return result;
 }

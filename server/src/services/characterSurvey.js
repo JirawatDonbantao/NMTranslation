@@ -4,7 +4,7 @@ const gemini = require('./geminiTranslate');
 const chapterRepo = require('../db/chapterRepo');
 const glossaryRepo = require('../db/glossaryRepo');
 const { listCharacters } = require('./characterIndex');
-const { aliasNames, entriesAt, missingFields, normalizeProfile, normalizeSuggestion } = require('./characterProfile');
+const { aliasNames, aliasThai, clashingNames, entriesAt, missingFields, normalizeProfile, normalizeSuggestion } = require('./characterProfile');
 const { keepUsed } = require('./termCollector');
 const { parseHeading } = require('../utils/chapterTitle');
 const { alignParagraphs, splitParagraphs } = require('../utils/paragraphs');
@@ -52,10 +52,11 @@ async function surveyCandidates(seriesId) {
 async function collectEvidence(seriesId, people) {
   const chapters = (await chapterRepo.listTexts(seriesId)).filter((c) => c.text);
   const numbers = new Map((await chapterRepo.listTranslatedSources(seriesId)).map((c) => [c.id, c.number]));
-  const targetOf = new Map((await glossaryRepo.listEntries(seriesId)).map((e) => [e.source.toLowerCase(), e.target]));
+  const all = await glossaryRepo.listEntries(seriesId);
+  const clash = clashingNames(all); // ชื่อที่สะกดเหมือนศัพท์อื่น (Saint = ระดับ) ไม่ใช้หาหลักฐาน
   let next = 1;
   return people.map((person) => {
-    const names = [person.source, ...aliasNames(person)].sort((a, b) => b.length - a.length);
+    const names = [person.source, ...aliasNames(person).filter((n) => !clash.has(n.toLowerCase()))].sort((a, b) => b.length - a.length);
     const pattern = new RegExp(`(?<![A-Za-z])(?:${names.map(escape).join('|')})(?![A-Za-z])`);
     const found = [];
     for (const chapter of chapters) {
@@ -82,7 +83,7 @@ async function collectEvidence(seriesId, people) {
     return {
       person,
       // ชื่ออื่นและคำแปล: ห้ามโผล่ในบทบาท (บทบาทส่งให้ AI ทุกบท = เผยชื่อลับ)
-      otherNames: aliasNames(person).flatMap((n) => [n, targetOf.get(n.toLowerCase())]).filter(Boolean),
+      otherNames: (person.profile?.aliases ?? []).flatMap((a) => [a.name, aliasThai(a, all)]).filter(Boolean),
       excerpts: chosen.map((item) => ({
         id: next++,
         number: item.number,

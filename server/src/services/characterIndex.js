@@ -4,13 +4,14 @@
 const chapterRepo = require('../db/chapterRepo');
 const glossaryRepo = require('../db/glossaryRepo');
 const { parseHeading } = require('../utils/chapterTitle');
-const { aliasNames, entriesAt } = require('./characterProfile');
+const { aliasNames, clashingNames, entriesAt } = require('./characterProfile');
 
 const statsCache = new Map(); // seriesId → { key, stats }
 const mergeCache = new Map();
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const namesOf = (entry) => [entry.source, ...aliasNames(entry)];
+// clash = ชื่อที่สะกดเหมือนศัพท์ประเภทอื่น (Saint = ระดับ) ไม่นับเป็นชื่อของคนนี้ (17 ธ.ค. 2026: นักบุญหินถูกนับทุกบทที่มีนักบุญคนอื่น)
+const namesOf = (entry, clash = new Set()) => [entry.source, ...aliasNames(entry).filter((n) => !clash.has(n.toLowerCase()))];
 // ชื่อยาวก่อน ("Changing Star" ก่อน "Star") · ตรงตัวพิมพ์ ทั้งคำ
 const namePattern = (names) => `(?<![A-Za-z])(?:${[...names].sort((a, b) => b.length - a.length).map(escape).join('|')})(?![A-Za-z])`;
 
@@ -43,11 +44,11 @@ async function cached(cache, seriesId, key, compute) {
   return value;
 }
 
-async function computeStats(seriesId, characters) {
+async function computeStats(seriesId, characters, clash) {
   const people = characters.map((entry) => {
-    const pattern = namePattern(namesOf(entry));
+    const pattern = namePattern(namesOf(entry, clash));
     return {
-      names: namesOf(entry),
+      names: namesOf(entry, clash),
       mention: new RegExp(pattern),
       action: new RegExp(`${pattern}(?:\\s+(?:\\w+ly|just|then|also|suddenly|simply))?\\s+(?:${ACTIONS})\\b|\\b(?:said|asked|replied|answered|whispered|shouted)\\s+${pattern}`),
       stats: { chapterCount: 0, firstNumber: null, firstChapterId: null, mention: null, appearance: null },
@@ -84,7 +85,7 @@ async function listCharacters(seriesId) {
   // ชื่ออื่นที่ยังไม่ถึงบทที่รู้ = ยังเป็นคนละการ์ด
   const known = entriesAt(entries, await chapterRepo.latestTranslated(seriesId));
   const characters = entries.filter((e) => e.kind === 'character');
-  const stats = await cached(statsCache, seriesId, await keyOf(seriesId, entries), () => computeStats(seriesId, known.filter((e) => e.kind === 'character')));
+  const stats = await cached(statsCache, seriesId, await keyOf(seriesId, entries), () => computeStats(seriesId, known.filter((e) => e.kind === 'character'), clashingNames(entries)));
   const owner = new Map();
   for (const e of known) for (const a of aliasNames(e)) owner.set(a.toLowerCase(), e.id);
   return characters.map((e) => ({ ...e, ...stats.get(e.id), aliasOf: owner.get(e.source.toLowerCase()) ?? null }));
@@ -117,6 +118,7 @@ async function computeMerges(seriesId, entries) {
   const list = await listCharacters(seriesId);
   const people = list.filter((c) => c.aliasOf === null);
   const ranks = new Set(entries.filter((e) => !['character', 'group'].includes(e.kind)).map((e) => e.source.toLowerCase()));
+  const clash = clashingNames(entries);
   const pairs = new Map();
   const add = (a, b, type, reason) => {
     if (a.id === b.id) return;
@@ -141,7 +143,7 @@ async function computeMerges(seriesId, entries) {
     const lower = b.source.toLowerCase();
     for (const a of people) {
       if (a.id === b.id) continue;
-      for (const name of namesOf(a)) {
+      for (const name of namesOf(a, clash)) {
         const n = name.toLowerCase();
         if (lower.endsWith(` ${n}`)) {
           const isRank = ranks.has(lower.slice(0, -n.length - 1).trim());
@@ -155,7 +157,7 @@ async function computeMerges(seriesId, entries) {
   }
 
   // เขียนติดกันในต้นฉบับ: "Changing Star Nephis" · "Hero… Auro of the Nine" · Nephis and her True Name, "Changing Star"
-  const byName = new Map(people.flatMap((e) => namesOf(e).map((n) => [n, e])));
+  const byName = new Map(people.flatMap((e) => namesOf(e, clash).map((n) => [n, e])));
   if (byName.size > 1) {
     const any = namePattern([...byName.keys()]);
     const touch = new RegExp(`(${any})(?:\\s|\\s?(?:…|\\.\\.\\.)\\s?|,?\\s(?:also known as|known as|whose real name was|or rather)\\s["“]?)(${any})`, 'g');

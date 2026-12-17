@@ -14,6 +14,9 @@ const MAX_GROUPS = 5;
 const NAME_TYPES = ['real', 'nick', 'true', 'rank'];
 const NAME_TYPE_PROMPT = { real: 'real name', nick: 'nickname', true: 'True Name', rank: 'rank + name' };
 const nameType = (value) => (NAME_TYPES.includes(value) ? value : '');
+// 17 ธ.ค. 2026: คำไทยเป็นแบบแปลความหมาย หรือทับศัพท์ (ถอดเสียง) ('' = ไม่ระบุ) · ใช้กับศัพท์ทุกประเภทและชื่อเรียกอื่น
+const FORMS = ['translate', 'transliterate'];
+const nameForm = (value) => (FORMS.includes(value) ? value : '');
 
 // เลขบทที่เริ่มมีผล (1 ขึ้นไป) หรือ null = ตั้งแต่ต้น
 const fromChapter = (value) => (Number.isInteger(value) && value > 0 ? value : null);
@@ -56,9 +59,14 @@ function normalizeProfile(input) {
   // ชื่อที่ผู้ใช้ตอบว่า "ไม่ใช่คนเดียวกัน" (ไม่ถามซ้ำ)
   const notSame = (Array.isArray(input.notSame) ? input.notSame : []).map((n) => text(n, 60)).filter(Boolean).slice(0, 50);
   if (notSame.length) profile.notSame = [...new Set(notSame)];
+  // 17 ธ.ค. 2026: คำไทยที่ใช้ (target) เป็นแบบแปลหรือทับศัพท์ + อีกแบบที่เก็บไว้ดู (ไม่เข้า prompt) · ไม่ตั้ง = ไม่มีคีย์
+  const form = nameForm(input.form);
+  if (form) profile.form = form;
+  const alt = text(input.alt, 100);
+  if (alt) profile.alt = alt;
   const empty =
     !profile.gender && !profile.world && !profile.role && !profile.self && !profile.others && !profile.special.length && profile.firstChapter === null &&
-    !aliases.length && !groups.length && !mainType && !suggested && !profile.noSuggest && !profile.notSame;
+    !aliases.length && !groups.length && !mainType && !suggested && !profile.noSuggest && !profile.notSame && !form && !alt;
   return empty ? null : profile;
 }
 
@@ -120,10 +128,20 @@ function normalizeGroups(input) {
 
 const withFrom = (alias, from) => (fromChapter(from) === null ? alias : { ...alias, from });
 
+// คำไทยของชื่อนี้เอง (เช่น Saint = เซนต์ ขณะที่ศัพท์ Saint = นักบุญ) + แปล/ทับศัพท์ · ไม่กรอก = ไม่มีคีย์ (ใช้คำไทยจากการ์ดที่สะกดเหมือนกันแบบเดิม)
+function aliasThaiFields(a) {
+  const out = {};
+  const target = text(a?.target, 100);
+  if (target) out.target = target;
+  const form = nameForm(a?.form);
+  if (form) out.form = form;
+  return out;
+}
+
 function normalizeAliases(input) {
   const seen = new Set();
   return (Array.isArray(input) ? input : [])
-    .map((a) => (typeof a === 'string' ? { name: text(a, 60), type: '' } : withFrom({ name: text(a?.name, 60), type: nameType(a?.type) }, a?.from)))
+    .map((a) => (typeof a === 'string' ? { name: text(a, 60), type: '' } : withFrom({ name: text(a?.name, 60), type: nameType(a?.type), ...aliasThaiFields(a) }, a?.from)))
     .filter((a) => a.name && !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()))
     .slice(0, MAX_ALIASES);
 }
@@ -151,7 +169,7 @@ function profilePromptLine(entry) {
   ].filter(Boolean);
   if (!facts.length && !speech.length) return null;
   const withType = (name, type) => (type ? `${name} [${NAME_TYPE_PROMPT[type]}]` : name);
-  const also = p.aliases?.length ? `, same person as ${p.aliases.map((a) => withType(a.name, a.type)).join(', ')}` : '';
+  const also = p.aliases?.length ? `, same person as ${p.aliases.map((a) => withType(a.name, a.type) + (a.target ? ` = ${a.target}` : '')).join(', ')}` : '';
   return `- ${entry.target} (${withType(entry.source, p.nameType)}${also}): ${[...facts, ...speech].join(' · ')}`;
 }
 
@@ -174,6 +192,16 @@ const entriesAt = (entries, number) => entries.map((e) => profileAt(e, number));
 
 const aliasNames = (entry) => (entry.profile?.aliases ?? []).map((a) => a.name);
 
+// คำไทยของชื่อเรียกอื่น: ที่ผู้ใช้กรอกเอง > การ์ดตัวละครที่สะกดเหมือนกัน > '' (ไม่รู้)
+// ศัพท์ประเภทอื่นที่สะกดเหมือนกัน (Saint = นักบุญ ระดับ) ไม่ใช่ชื่อของคนนี้ (17 ธ.ค. 2026: ตัวตรวจสรรพนามนับ "นักบุญ" เป็นนักบุญหิน)
+function aliasThai(alias, entries) {
+  if (alias.target) return alias.target;
+  const name = alias.name.toLowerCase();
+  return entries.find((e) => e.kind === 'character' && e.source.toLowerCase() === name)?.target ?? '';
+}
+// ชื่อที่สะกดเหมือนศัพท์ประเภทอื่น (ระดับ/สังกัด/คำในโลก) → ดูจากต้นฉบับอย่างเดียวไม่รู้ว่าหมายถึงคนนี้ไหม (ตัวลำดับนับบท/หาคู่ชื่อไม่นับ)
+const clashingNames = (entries) => new Set(entries.filter((e) => e.kind !== 'character').map((e) => e.source.toLowerCase()));
+
 // แก้เฉพาะช่องที่ผู้ใช้เปลี่ยน (risks.md ข้อ 24): base = ข้อมูลตอนเปิดฟอร์ม · mine = ที่ส่งมา · current = ในฐานข้อมูลตอนนี้
 // ช่องที่ไม่ได้แก้ใช้ค่าล่าสุด (เช่น AI เพิ่งเสนอ / ผู้ใช้เพิ่งทิ้งข้อเสนอในอีกหน้า) ไม่เอาค่าเก่าจากฟอร์มไปทับ
 function mergeProfile(base, mine, current) {
@@ -185,4 +213,4 @@ function mergeProfile(base, mine, current) {
   return out;
 }
 
-module.exports = { mergeProfile, MAX_ALIASES, entriesAt, profileAt, aliasNames, GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };
+module.exports = { NAME_TYPE_PROMPT, FORMS, aliasThai, clashingNames, mergeProfile, MAX_ALIASES, entriesAt, profileAt, aliasNames, GENDERS, WORLDS, normalizeSuggestion, missingFields, applySuggestion, wantedProfiles, normalizeProfile, parseProfile, serializeProfile, profilePromptLine };
