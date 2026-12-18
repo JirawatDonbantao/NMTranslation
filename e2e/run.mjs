@@ -607,6 +607,36 @@ test('ข้อตกลงและบัญชีของฉัน (4.7): เ
   assert.ok(open.some((f) => f.message === 'ปุ่มนี้ไม่ทำงาน' && f.kind === 'bug' && f.page === '#/account'))
 })
 
+test('เปลี่ยนหน้าเร็ว (4.9): กลับหน้าเดิม = ขึ้นทันทีจากความจำ แล้วอัปเดตเป็นข้อมูลล่าสุดเอง · บทถัดไปโหลดไว้ก่อน', async (b) => {
+  const { series } = await story(3, { done: true })
+  await b.load('#/')
+  await b.mode('translator')
+  await b.see(series.name)
+  // จำลองเน็ตแบบเว็บจริง (Render + Supabase) ทุกคำขอช้า 300 ms
+  await b.cdp('Network.enable')
+  await b.cdp('Network.emulateNetworkConditions', { offline: false, latency: 300, downloadThroughput: -1, uploadThroughput: -1 })
+  await b.go(`#/s/${series.id}`)
+  await b.until(`${row(2)}.length > 0`)
+  await b.go(`#/s/${series.id}/ch/1`)
+  await b.see('บทที่ 1')
+  await wait(1500) // ระหว่างอ่านบท 1 บทถัดไปโหลดเสร็จเบื้องหลัง
+  // เปิดหน้าเดิมซ้ำ: ภายใน 2 เฟรมต้องเห็นรายการตอนแล้ว (ไม่ต้องรอ server)
+  const instant = (hash, check) =>
+    b.run(`(async () => {
+      location.hash = ${JSON.stringify(hash)}
+      for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r))
+      return ${check}
+    })()`)
+  assert.ok(await instant(`#/s/${series.id}`, `${row(2)}.length > 0`), 'หน้าเรื่องที่เคยเปิดต้องขึ้นทันที')
+  assert.ok(await instant('#/', `document.body.innerText.includes(${JSON.stringify(series.name)})`), 'ห้องสมุดที่เคยเปิดต้องขึ้นทันที')
+  // บทถัดไป (บท 2) ถูกโหลดไว้ตอนเปิดบท 1 → ขึ้นทันที
+  assert.ok(await instant(`#/s/${series.id}/ch/2`, `document.body.innerText.includes('บทที่ 2')`), 'บทถัดไปต้องขึ้นทันที')
+  // ข้อมูลเปลี่ยนจากที่อื่น (อีกเครื่อง) → โชว์ของเดิมก่อน แล้วเปลี่ยนเป็นของใหม่เอง
+  await api('PUT', `/series/${series.id}`, { name: `${series.name} ใหม่` })
+  await b.go(`#/s/${series.id}`)
+  await b.see(`${series.name} ใหม่`)
+})
+
 test('ตั้งค่ารวมหน้าเดียว + แถบล่างบนมือถือ (4.9 แบบ ค+ก)', async (b) => {
   await b.size(375, 812)
   await b.load('#/')

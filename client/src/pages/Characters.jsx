@@ -12,7 +12,7 @@ import ImageCropper from '../components/ImageCropper'
 import PageHead from '../components/PageHead'
 import Sheet from '../components/Sheet'
 import SeriesNav from '../components/SeriesNav'
-import { Button, Chip, EmptyState, LoadError, Notice, Segmented, Spinner } from '../components/ui'
+import { Button, Chip, EmptyState, LoadError, Notice, Segmented, PageSkeleton } from '../components/ui'
 import { glossaryStatus } from '../glossaryKinds'
 import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, groupLabels, hasPronouns, hiddenAt, profileAt, sameThaiName } from '../lib/characterProfile'
 import { paginate } from '../lib/glossaryList'
@@ -97,7 +97,7 @@ function Characters({ seriesId, route }) {
   const byAlias = useMemo(() => new Map((characters ?? []).map((c) => [c.source.toLowerCase(), c])), [characters])
 
   if (error && !series) return <LoadError message={error} />
-  if (!series || !characters) return <Spinner text="กำลังโหลดตัวละคร..." />
+  if (!series || !characters) return <PageSkeleton />
 
   const fail = (err) => setError(err.message)
   const run = async (task, message) => {

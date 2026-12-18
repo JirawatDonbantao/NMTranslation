@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, BookMarked, BookOpen, ChevronRight, CirclePlus, Flag, Languages, Layers, Plus, SpellCheck } from 'lucide-react'
-import { apiRequest } from '../api'
-import { Button, Cover, CoverWash, EmptyState, LoadError, Progress, Spinner } from '../components/ui'
+import { apiRequest, peek } from '../api'
+import { Button, Cover, CoverWash, EmptyState, LoadError, Progress, PageSkeleton } from '../components/ui'
 import { libraryTasks } from '../lib/libraryTasks'
 import { navigate, readPath } from '../lib/router'
 import { useMode } from '../lib/prefs'
@@ -11,7 +11,7 @@ const SHOWN_TASKS = 4
 
 // 01 ห้องสมุด: อ่านต่อจากที่ค้าง + รายชื่อเรื่อง (นักแปล: + เพิ่มเรื่อง + งานค้าง)
 function Library({ mode }) {
-  const [series, setSeries] = useState(null)
+  const [series, setSeries] = useState(() => peek('/series') ?? null) // เคยเปิดแล้ว = โชว์ของเดิมทันที แล้วโหลดใหม่
   const [error, setError] = useState('')
   const [allTasks, setAllTasks] = useState(false)
   const [, setMode] = useMode()
@@ -28,7 +28,7 @@ function Library({ mode }) {
   }, [])
 
   if (error) return <LoadError message={error} />
-  if (!series) return <Spinner />
+  if (!series) return <PageSkeleton />
 
   // นักอ่านเห็นเฉพาะเรื่องที่มีตอนพร้อมอ่าน
   const visible = translator ? series : series.filter((s) => s.doneCount > 0)

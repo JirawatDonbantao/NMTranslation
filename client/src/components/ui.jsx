@@ -145,6 +145,22 @@ export function Spinner({ text = 'กำลังโหลด...' }) {
   )
 }
 
+// โครงหน้าระหว่างโหลดครั้งแรก (4.9 แทน "กำลังโหลด" ทั้งจอ): เห็นรูปร่างหน้าก่อนข้อมูลมา
+// list = หัวเรื่อง + แถวรายการ · reading = หัวบท + ย่อหน้า · ขึ้นช้า 0.25 วิ (โหลดเร็ว = ไม่กะพริบ)
+const BAR = 'rounded bg-border/60 motion-safe:animate-pulse'
+export function PageSkeleton({ variant = 'list' }) {
+  const reading = variant === 'reading'
+  return (
+    <div className={`nmt-late mx-auto w-full space-y-5 py-6 ${reading ? 'max-w-2xl px-4' : 'max-w-5xl'}`} role="status" aria-label="กำลังโหลด">
+      <div className={`${BAR} h-8 w-2/3 max-w-md`} />
+      <div className={`${BAR} h-4 w-1/3 max-w-xs`} />
+      {reading
+        ? [92, 100, 84, 97, 70, 95, 88].map((w, i) => <div key={i} className={`${BAR} h-4`} style={{ width: `${w}%` }} />)
+        : [0, 1, 2, 3, 4, 5].map((i) => <div key={i} className={`${BAR} h-14 w-full`} />)}
+    </div>
+  )
+}
+
 // โหลดหน้าไม่ได้: บอกสาเหตุ + ปุ่มลองใหม่ + ทางกลับ
 export function LoadError({ message }) {
   return (
