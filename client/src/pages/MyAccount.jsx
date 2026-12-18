@@ -86,8 +86,8 @@ function MyAccount() {
     <div className="mx-auto max-w-2xl space-y-8">
       <title>บัญชีของฉัน · NMT</title>
       <div>
-        <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
-          <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
+        <a href="#/settings" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+          <ArrowLeft size={18} aria-hidden="true" /> ตั้งค่า
         </a>
         <h1 className="font-reading text-2xl font-semibold">บัญชีของฉัน</h1>
       </div>

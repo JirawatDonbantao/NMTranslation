@@ -13,7 +13,7 @@ function Toast({ message }) {
       ref={ref}
       popover="manual"
       role="status"
-      className="fixed inset-x-0 top-auto bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-50 mx-auto my-0 w-fit max-w-[calc(100vw-2rem)] rounded-xl border-0 bg-text px-4 py-2.5 text-center font-ui text-sm text-bg shadow-lg"
+      className="fixed inset-x-0 top-auto bottom-[max(1.5rem,calc(var(--nmt-nav-h)+0.75rem),env(safe-area-inset-bottom))] z-50 mx-auto my-0 w-fit max-w-[calc(100vw-2rem)] rounded-xl border-0 bg-text px-4 py-2.5 text-center font-ui text-sm text-bg shadow-lg"
     >
       {message}
     </div>
