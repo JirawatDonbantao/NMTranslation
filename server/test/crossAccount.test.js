@@ -155,6 +155,7 @@ const NO_ID = {
   'GET /quota': 'โควตาของตัวเอง (usageRepo ใช้ currentOwner)',
   'GET /features': 'ค่าตั้งของ server ไม่มีข้อมูลใคร',
   'POST /me/terms': 'ยอมรับข้อตกลงของบัญชีตัวเอง (req.user)',
+  'PUT /me/name': 'ตั้งชื่อเล่นของบัญชีตัวเอง (req.user)',
   'POST /me/delete': 'ขอลบบัญชีตัวเอง (req.user)',
   'POST /me/delete/cancel': 'ยกเลิกการลบบัญชีตัวเอง',
   'POST /feedback': 'ส่งในนามตัวเอง · seriesId ของคนอื่นถูกทิ้ง (ทดสอบใน terms.test.js)',
