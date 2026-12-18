@@ -8,6 +8,7 @@ import Library from './pages/Library'
 import SeriesPage from './pages/SeriesPage'
 import Reader, { ReaderByNumber } from './pages/Reader'
 import WakeBanner from './components/WakeBanner'
+import RefineNotice from './components/RefineNotice'
 import { AccountError, AccountLoading, ChangePassword, NeedsInvite, SetPassword, SignIn, Suspended } from './pages/Account'
 import { TermsGate, TermsPage } from './pages/Terms'
 import MyAccount, { DeletingBanner } from './pages/MyAccount'
@@ -138,6 +139,7 @@ function Root() {
     <AccountContext.Provider value={account}>
       <App account={account} />
       <WakeBanner />
+      <RefineNotice />
     </AccountContext.Provider>
   )
 }
