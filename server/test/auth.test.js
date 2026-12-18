@@ -132,6 +132,14 @@ test('สองคนใช้บัตรใบเดียวพร้อม�
   assert.ok(results.filter((r) => r.status !== 200).every((r) => r.body.code === 'INVITE_USED'));
 });
 
+test('หน้าผู้ดูแลบอก IP ที่ server เห็น + จำนวนชั้นใน X-Forwarded-For (ไว้เช็ก IP หลัง Render · 4.9 ค1)', async () => {
+  const summary = (await call('GET', '/admin/summary', { as: ADMIN })).body;
+  assert.equal(typeof summary.network?.ip, 'string');
+  assert.ok(summary.network.ip.length > 0);
+  assert.equal(summary.network.forwardedHops, 0, 'ในเครื่องไม่มีตัวกลาง');
+  assert.equal(summary.network.trustProxy, false);
+});
+
 test('ที่นั่งเต็ม 10 (ไม่นับแอดมิน) สร้างบัตรไม่ได้ · ยกเลิกบัตร/ระงับ = คืนที่ · เปิดคืนตอนเต็มไม่ได้', async () => {
   const summary = (await call('GET', '/admin/summary', { as: ADMIN })).body;
   assert.equal(summary.max, 10);
