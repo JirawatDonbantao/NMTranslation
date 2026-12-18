@@ -81,6 +81,15 @@ test('ป้ายในบท: Saint ในบทนี้ นักบุญ N
   assert.equal(findIssues(text, { entries: [stone({}), SAINT], source: 'The Saint met.' }).filter((i) => i.kind === 'sense').length, 0);
 });
 
+test('ป้ายในบท: ขึ้นเฉพาะบทที่มีคำไทยทั้งสองแบบ · มีแบบเดียว (เซนต์ 0 จุด) = ไม่มีป้าย (4.9 ค3)', () => {
+  const entries = [stone({ target: 'เซนต์', form: 'transliterate' }), SAINT];
+  const source = 'The Saint met Saint Tyris.';
+  const only = (text) => findIssues(text, { entries, source }).filter((i) => i.kind === 'sense');
+  assert.equal(only('นักบุญพบนักบุญไทริส').length, 0, 'มีแต่ นักบุญ');
+  assert.equal(only('เซนต์พบเซนต์ไทริส').length, 0, 'มีแต่ เซนต์');
+  assert.equal(only('นักบุญพบเซนต์').length, 1, 'มีทั้งสองแบบ = มีป้าย');
+});
+
 test('จดศัพท์อัตโนมัติ: AI บอกว่าแปลหรือทับศัพท์ + โน้ตยาวพอเขียนเหตุผล', () => {
   assert.match(TERMS_INSTRUCTION, /"form": "translate" \| "transliterate"/);
   assert.match(TERMS_INSTRUCTION, /why this Thai/);
