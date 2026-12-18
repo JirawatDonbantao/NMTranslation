@@ -38,6 +38,12 @@ npm run dev
 | `#/s/:id/characters` | ตัวละครและตระกูล | [Characters.jsx](src/pages/Characters.jsx) |
 | `#/s/:id/add` | เพิ่มตอน | [AddChapters.jsx](src/pages/AddChapters.jsx) |
 | `#/translate` | แปลด่วน | [TranslatePage.jsx](src/pages/TranslatePage.jsx) |
+| `#/settings` | ตั้งค่ารวม (โหมด การอ่าน ธีม คีย์ บัญชี) | [Settings.jsx](src/pages/Settings.jsx) |
+| `#/keys` | คีย์ Gemini ของตัวเอง | [KeySettings.jsx](src/pages/KeySettings.jsx) |
+| `#/account` | บัญชี ชื่อเล่น ลบบัญชี | [MyAccount.jsx](src/pages/MyAccount.jsx) |
+| `#/admin` | ผู้ดูแล: บัตรเชิญ สมาชิก ข้อความ เรื่อง | [Admin.jsx](src/pages/Admin.jsx) |
+
+บนเว็บ ถ้าตั้ง `VITE_SUPABASE_URL` หน้าเว็บจะให้ login ก่อน ([auth.js](src/lib/auth.js)) ในเครื่องไม่ตั้ง = ไม่มี login
 
 ## โครงสร้าง
 
@@ -54,10 +60,11 @@ src/
 ## แนวทางที่ใช้
 
 - **ไม่มีไลบรารีจัดการ state** ใช้ React ล้วน ค่าที่จำในเครื่องอยู่ที่ [prefs.js](src/lib/prefs.js)
-- **สีอยู่ที่เดียว** ประกาศเป็นตัวแปรใน [index.css](src/index.css) สามธีม: สว่าง มืด กระดาษ ตัวหนังสือตั้งเป้า contrast 4.5:1 ขึ้นไป
+- **สีอยู่ที่เดียว** ประกาศเป็นตัวแปรใน [index.css](src/index.css) ธีมเว็บสว่าง/มืด และห้องอ่านมีพื้นหลัง 6 แบบ ตัวหนังสือตั้งเป้า contrast 4.5:1 ขึ้นไป
 - **กันงานหาย** ฟอร์มที่กรอกค้างยังอยู่เมื่อไปหน้าอื่นแล้วกลับมา และเตือนก่อนปิดแท็บ
 - **มือถือก่อน** ปุ่มหลักสูงอย่างน้อย 44px และไม่มีหน้าที่ต้องเลื่อนข้าง
-- **โหลดเท่าที่ใช้** ตัวอ่าน PDF โหลดเมื่อเลือกไฟล์ PDF เท่านั้น
+- **โหลดเท่าที่ใช้** ตัวอ่าน PDF โหลดเมื่อเลือกไฟล์ PDF เท่านั้น หน้าที่ใช้น้อยแยกไฟล์ด้วย `React.lazy`
+- **เปิดหน้าเร็ว** จำคำตอบ GET ล่าสุด แสดงทันทีแล้วโหลดใหม่ข้างหลัง ล้างเมื่อเปลี่ยนบัญชี
 
 ## ตัวอ่านไฟล์
 
