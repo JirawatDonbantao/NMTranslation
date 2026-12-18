@@ -141,6 +141,20 @@ async function acceptTerms(id, version) {
   return getUser(id);
 }
 
+// ชื่อเล่น (4.9 feedback #3): ใช้ช่อง name เดิม · ซ้ำกับคนอื่นได้ · ว่าง = ไม่มีชื่อ (หน้าเว็บโชว์ "ยังไม่ตั้งชื่อ" ไม่โชว์อีเมล)
+const MAX_NAME = 40;
+function cleanName(value) {
+  if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/.test(value)) throw new UserError('ชื่อเล่นต้องเป็นข้อความธรรมดา', 'BAD_NAME');
+  const name = value.replace(/\s+/g, ' ').trim();
+  if ([...name].length > MAX_NAME) throw new UserError(`ชื่อเล่นยาวได้ไม่เกิน ${MAX_NAME} ตัวอักษร`, 'NAME_TOO_LONG');
+  return name;
+}
+async function setName(id, value) {
+  const name = cleanName(value);
+  await db.run('UPDATE users SET name = ? WHERE id = ?', [name, id]);
+  return getUser(id);
+}
+
 // ขอลบบัญชี: ลบจริงเมื่อครบ DELETE_DAYS · ผู้ดูแลลบตัวเองไม่ได้ (กันเว็บไม่มีผู้ดูแล) · ขอซ้ำ = วันเดิม
 async function requestDeletion(id, now = Date.now()) {
   return db.tx(async () => {
@@ -182,4 +196,4 @@ function purgeUser(id, now = Date.now()) {
   });
 }
 
-module.exports = { UserError, INVITE_DAYS, MAX_MEMBERS, DELETE_DAYS, acceptTerms, requestDeletion, cancelDeletion, dueDeletions, purgeUser, getUser, ensureAdmin, seats, createInvite, listInvites, revokeInvite, redeemInvite, listUsers, setStatus, hashCode };
+module.exports = { UserError, INVITE_DAYS, MAX_MEMBERS, DELETE_DAYS, acceptTerms, requestDeletion, cancelDeletion, dueDeletions, purgeUser, getUser, ensureAdmin, seats, createInvite, listInvites, revokeInvite, redeemInvite, listUsers, setStatus, hashCode, setName, MAX_NAME };

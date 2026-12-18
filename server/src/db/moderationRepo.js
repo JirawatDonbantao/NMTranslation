@@ -54,7 +54,7 @@ async function listFeedback(state = 'open') {
   const done = state === 'done';
   return db.all(
     `SELECT f.id, f.kind, f.message, f.page, f.created_at AS createdAt, f.resolved_at AS resolvedAt,
-       u.email, f.series_id AS seriesId, s.name AS seriesName, s.suspended_at AS seriesSuspendedAt
+       u.email, u.name, f.series_id AS seriesId, s.name AS seriesName, s.suspended_at AS seriesSuspendedAt
      FROM feedback f LEFT JOIN users u ON u.id = f.user_id LEFT JOIN series s ON s.id = f.series_id AND s.owner_id = f.user_id
      WHERE f.resolved_at IS ${done ? 'NOT NULL' : 'NULL'}
      ORDER BY ${done ? 'f.resolved_at DESC' : 'f.created_at'}, f.id LIMIT 100`
