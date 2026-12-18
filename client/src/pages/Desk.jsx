@@ -172,7 +172,10 @@ function Desk({ seriesId, route }) {
   const [styleNode, styleActions] = useStyleIssue(seriesId, { showToast, onChanged: refreshChapter })
 
   // เกลาบท (เฟส 3 ก้อน B)
-  const refine = useRefine(chapter?.id ?? null, applyChapter, showToast)
+  const refine = useRefine(chapter?.id ?? null, applyChapter, showToast, {
+    label: chapter?.number != null ? `บทที่ ${chapter.number}` : '',
+    href: chapter ? `#/s/${seriesId}/desk?ch=${chapter.id}` : '',
+  })
 
   // เฟส 3.9 A: แปลที่เหลือด้วย AI แล้วรวม (พิมพ์ต่อระหว่างรอได้ ระบบรวมจากที่บันทึกล่าสุด)
   const reloadChapter = async (id) => {
@@ -396,7 +399,7 @@ function Desk({ seriesId, route }) {
   )
   const edited = new Set(chapter?.editedParagraphs ?? [])
   const flagsAt = (i) => (chapter?.flags ?? []).filter((f) => f.paragraphIndex === i)
-  const refineAt = new Map((chapter?.refine?.items ?? []).map((item) => [item.index, item]))
+  const refineAt = new Map(((refine.live ?? chapter?.refine)?.items ?? []).map((item) => [item.index, item]))
   const untranslated = new Set(chapter?.manualProgress?.untranslated ?? []) // เฟส 3.8 B: ย่อหน้าที่ยังไม่ได้แปลเอง
   const progress = chapter?.manualProgress
 

@@ -76,7 +76,10 @@ function Reader({ chapterId, seriesId, mode }) {
   const [styleNode, styleActions] = useStyleIssue(chapter?.seriesId, { showToast, onChanged: refreshChapter })
   const translator = mode === 'translator'
   // เกลาบท (เฟส 3 ก้อน B) เฉพาะโหมดนักแปล
-  const refine = useRefine(translator ? chapter?.id : null, setChapter, showToast)
+  const refine = useRefine(translator ? chapter?.id : null, setChapter, showToast, {
+    label: chapter?.number != null ? `บทที่ ${chapter.number}` : '',
+    href: chapter ? `#${readPath(chapter)}` : '',
+  })
 
   useEffect(() => {
     let cancelled = false
@@ -240,7 +243,7 @@ function Reader({ chapterId, seriesId, mode }) {
   )
   const editedSet = new Set(chapter.editedParagraphs ?? [])
   const flagsAt = (i) => (chapter.flags ?? []).filter((f) => f.paragraphIndex === i)
-  const refineAt = new Map(translator ? (chapter.refine?.items ?? []).map((item) => [item.index, item]) : [])
+  const refineAt = new Map(translator ? ((refine.live ?? chapter.refine)?.items ?? []).map((item) => [item.index, item]) : [])
 
   // แก้ย่อหน้า (นักแปล) → server คืนตอนทั้งตอนกลับมา (ย่อหน้าใหม่ + ป้าย + เรื่องที่แจ้งไว้ที่ปิดแล้ว)
   const saveParagraph = async (i, body) => {

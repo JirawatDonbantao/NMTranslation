@@ -67,19 +67,74 @@ function parseRefineResponse(raw, pairs) {
   const seen = new Set();
   const items = [];
   for (const entry of list) {
-    const index = Number(entry?.index);
-    const pair = Number.isInteger(index) ? pairs[index] : null;
-    if (!pair || seen.has(index) || typeof entry.text !== 'string') continue;
-    const oneLine = entry.text.replace(/\s*\r?\n\s*/g, ' ').trim();
-    if (!oneLine) continue;
-    const text = postprocessTranslation(oneLine, pair.source).text.trim();
-    if (!text || text === pair.thai) continue;
-    seen.add(index);
-    const reason = typeof entry.reason === 'string' ? entry.reason.trim().slice(0, MAX_REASON) : '';
-    items.push({ index, original: pair.thai, text, reason });
+    const item = toItem(entry, pairs, seen);
+    if (item) items.push(item);
     if (items.length >= MAX_ITEMS) break;
   }
   return items.sort((a, b) => a.index - b.index);
+}
+
+// ข้อเสนอหนึ่งข้อจาก AI → ข้อที่ใช้ได้ หรือ null (เลขย่อหน้าผิด/ว่าง/ไม่ต่างจากเดิม/ซ้ำ)
+function toItem(entry, pairs, seen) {
+  const index = Number(entry?.index);
+  const pair = Number.isInteger(index) ? pairs[index] : null;
+  if (!pair || seen.has(index) || typeof entry.text !== 'string') return null;
+  const oneLine = entry.text.replace(/\s*\r?\n\s*/g, ' ').trim();
+  if (!oneLine) return null;
+  const text = postprocessTranslation(oneLine, pair.source).text.trim();
+  if (!text || text === pair.thai) return null;
+  seen.add(index);
+  const reason = typeof entry.reason === 'string' ? entry.reason.trim().slice(0, MAX_REASON) : '';
+  return { index, original: pair.thai, text, reason };
+}
+
+// อ่านคำตอบระหว่างสตรีม (4.9): ทุกครั้งที่วัตถุ {...} ในรายการปิดครบ → แปลงเป็นข้อเสนอแล้วส่ง onItem ทันที
+// ข้ามเครื่องหมายในข้อความ ("..." และ \") · ผลสุดท้ายยังใช้ parseRefineResponse กับคำตอบเต็มตามเดิม
+function createRefineItemStream(pairs, onItem) {
+  const seen = new Set();
+  let started = false; // เจอ [ แล้ว
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let current = '';
+  let count = 0;
+  return {
+    push(chunk) {
+      for (const ch of String(chunk ?? '')) {
+        if (!started) {
+          if (ch === '[') started = true;
+          continue;
+        }
+        if (depth > 0) current += ch;
+        if (inString) {
+          if (escaped) escaped = false;
+          else if (ch === '\\') escaped = true;
+          else if (ch === '"') inString = false;
+          continue;
+        }
+        if (ch === '"') inString = depth > 0;
+        else if (ch === '{') {
+          if (depth === 0) current = '{';
+          depth += 1;
+        } else if (ch === '}' && depth > 0) {
+          depth -= 1;
+          if (depth === 0) {
+            let entry = null;
+            try {
+              entry = JSON.parse(current);
+            } catch {
+              entry = null;
+            }
+            const item = entry && count < MAX_ITEMS ? toItem(entry, pairs, seen) : null;
+            if (item) {
+              count += 1;
+              onItem(item);
+            }
+          }
+        }
+      }
+    },
+  };
 }
 
 // เกลาหนึ่งตอน · chapter = getChapter() · คืน { createdAt, model, items }
@@ -95,11 +150,17 @@ async function refineChapter({ chapter, series, previousSummary = '', chapterNum
   const { systemInstruction, text, glossaryCount } = await buildRefineRequest({ pairs, series, previousSummary, chapterNumber });
   console.log(`🪄 เกลาตอน ${chapter.id} (${pairs.length} ย่อหน้า, Glossary ${glossaryCount} คำ)`);
   let usedModel = null;
+  const emit = (item) => onEvent?.({ type: 'item', item });
+  let live = createRefineItemStream(pairs, emit);
   const raw = await gemini.translateText(text, 'novel', {
     systemInstruction,
     signal,
-    // stream แต่ไม่แสดงบนจอ (กัน Node ตัดที่ 300 วิ และสลับโมเดลกลางทางได้)
-    onChunk: () => {},
+    // stream: ข้อเสนอที่ครบแล้วส่งขึ้นจอทันที (4.9) · โมเดลก่อนหน้าขาดกลางทาง → เริ่มใหม่ ล้างข้อเสนอที่ส่งไปแล้ว
+    onChunk: (chunk) => live.push(chunk),
+    onRestart: () => {
+      live = createRefineItemStream(pairs, emit);
+      onEvent?.({ type: 'restart' });
+    },
     hiddenStream: true,
     thinking: 'MEDIUM', // งานตรวจทาน ต้องเทียบความหมายทีละย่อหน้า คิดมากกว่าตอนแปล (โทเคนเพิ่ม แต่ยังเป็น 1 คำขอ)
     // คิดก่อนตอบนาน (ทดสอบจริงบท 9: 3.6 Flash คิด ~5,000 โทเคน รวม 84 วิ) → รอข้อความแรกได้ถึง 3 นาที
@@ -115,4 +176,4 @@ async function refineChapter({ chapter, series, previousSummary = '', chapterNum
   return { createdAt: Date.now(), model: usedModel, items };
 }
 
-module.exports = { refineChapter, parseRefineResponse, pairParagraphs, buildRefineRequest, REFINE_RULES };
+module.exports = { refineChapter, parseRefineResponse, createRefineItemStream, pairParagraphs, buildRefineRequest, REFINE_RULES };

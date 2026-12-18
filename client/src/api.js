@@ -98,7 +98,7 @@ export async function streamRequest(path, body, onChunk, signal, onEvent) {
       const event = JSON.parse(line)
       if (event.type === 'chunk') onChunk?.(event.text)
       else if (event.type === 'restart') onChunk?.(null)
-      else if (event.type === 'attempt' || event.type === 'part' || event.type === 'resume') onEvent?.(event)
+      else if (event.type === 'attempt' || event.type === 'part' || event.type === 'resume' || event.type === 'item') onEvent?.(event)
       else if (event.type === 'done') return event
       // partial = { count, total } มีคำแปลค้างเก็บไว้ · modelUnavailable = โมเดลที่เลือกไว้ใช้ไม่ได้ตอนนี้
       else if (event.type === 'error')

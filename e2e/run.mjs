@@ -607,6 +607,27 @@ test('ข้อตกลงและบัญชีของฉัน (4.7): เ
   assert.ok(open.some((f) => f.message === 'ปุ่มนี้ไม่ทำงาน' && f.kind === 'bug' && f.page === '#/account'))
 })
 
+test('เกลาเบื้องหลัง (4.9): ข้อเสนอขึ้นทีละข้อระหว่างรอ · ออกจากหน้าแล้ว AI ยังตรวจต่อ · เสร็จแล้วแจ้งพร้อมลิงก์กลับไปดู', async (b) => {
+  const { series, chapters } = await story(1, { done: true })
+  await b.load('#/')
+  await b.mode('translator')
+  await b.go(`#/s/${series.id}/desk?ch=${chapters[0].id}`)
+  await b.click('เกลาบทนี้')
+  // ข้อแรกขึ้นก่อน AI ตอบจบ (ข้อสองยังไม่มา) และยังกดรับไม่ได้
+  await b.see('คำแปลย่อหน้า 1 ฉบับเกลา')
+  await b.see('รอ AI ตรวจจบทั้งบทก่อน')
+  if (await b.run(`document.body.innerText.includes('คำแปลย่อหน้า 2 ฉบับเกลา')`)) throw new Error('ข้อสองต้องยังไม่มา')
+  if (!(await b.run(`Boolean(document.querySelector('[role=progressbar][aria-label="เวลารอเกลา"]'))`))) throw new Error('ต้องมีแถบรอ')
+  // ออกไปหน้าเรื่องระหว่างรอ → เสร็จแล้วแจ้งที่หน้านั้น
+  await b.go(`#/s/${series.id}`)
+  await b.see('เกลาบทที่ 1 เสร็จ: AI เสนอแก้ 2 ย่อหน้า')
+  await b.click('ไปดู')
+  await b.see('AI เสนอแก้ 2 ย่อหน้า')
+  await b.see('คำแปลย่อหน้า 2 ฉบับเกลา')
+  await b.click('รับทั้งหมด')
+  await b.see('รับข้อเสนอ 2 ย่อหน้าแล้ว')
+})
+
 test('เปลี่ยนหน้าเร็ว (4.9): กลับหน้าเดิม = ขึ้นทันทีจากความจำ แล้วอัปเดตเป็นข้อมูลล่าสุดเอง · บทถัดไปโหลดไว้ก่อน', async (b) => {
   const { series } = await story(3, { done: true })
   await b.load('#/')
