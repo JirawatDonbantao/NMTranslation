@@ -20,7 +20,18 @@ const thai = (text) =>
     .map((l, i) => (/^Chapter (\d+)/.test(l) ? `บทที่ ${/\d+/.exec(l)[0]}: ทดสอบ` : `คำแปลย่อหน้า ${i}`))
     .join('\n\n');
 
+// เกลาบท (คำขอมีคู่ SRC/TH): ส่งข้อเสนอข้อแรกทันที อีกข้อตามมาใน 2.5 วิ (ดูว่าข้อเสนอขึ้นทีละข้อ + ออกจากหน้าแล้วยังทำต่อ)
+const refineReply = async (onChunk) => {
+  const first = '[{"index": 1, "text": "คำแปลย่อหน้า 1 ฉบับเกลา", "reason": "ชัดขึ้น"},';
+  const second = ' {"index": 2, "text": "คำแปลย่อหน้า 2 ฉบับเกลา", "reason": "ลื่นขึ้น"}]';
+  onChunk?.(first);
+  await wait(2500);
+  onChunk?.(second);
+  return { text: first + second, finishReason: 'STOP', usage: {}, chunksEmitted: 2 };
+};
+
 modelClient.callModel = async ({ text, onChunk, signal }) => {
+  if (/\nSRC: /.test(text)) return refineReply(onChunk);
   const full = thai(text);
   if (mode === 'slowstop') {
     const partialText = `${full.split('\n\n').slice(0, 3).join('\n\n')}\n\nครึ่ง`;
