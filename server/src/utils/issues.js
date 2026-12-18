@@ -154,7 +154,8 @@ function findIssues(text, { skip = [], entries = [], pronounHits = [], styleRule
       places.sort((a, b) => a.index - b.index || a.start - b.start);
       const title = `${name} ในบทนี้: ${thai.map((w, k) => `${w} ${counts[k]} จุด`).join(' · ')}`;
       const hint = `คำ ${name} ในต้นฉบับมีได้หลายความหมาย ดูว่าแต่ละจุดหมายถึงอะไร แล้วกดสลับเฉพาะจุดที่ผิด`;
-      if (places.length) issues.set(`sense:${name}`, { key: `sense:${name}`, kind: 'sense', title, hint, count: places.length, places: places.slice(0, MAX_PLACES) });
+      // 4.9 ค3: มีแค่แบบเดียวในบทนี้ = ไม่ต้องเตือน (เดิมขึ้นทุกบทที่มี Saint แม้เซนต์ 0 จุด)
+      if (counts.filter((c) => c > 0).length >= 2) issues.set(`sense:${name}`, { key: `sense:${name}`, kind: 'sense', title, hint, count: places.length, places: places.slice(0, MAX_PLACES) });
     }
   }
 
