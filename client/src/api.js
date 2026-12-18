@@ -37,7 +37,20 @@ function watchSlow() {
   return () => clearTimeout(timer)
 }
 
+// ความจำคำตอบ GET ล่าสุด (4.9 เปลี่ยนหน้าเร็ว): หน้าเปิดซ้ำโชว์ของเดิมทันทีแล้วโหลดใหม่เบื้องหลัง
+// อยู่ในหน่วยความจำของแท็บนี้เท่านั้น (รีเฟรช/ออกจากระบบ = หาย) · มีคำขอแก้ข้อมูล (ไม่ใช่ GET) = ล้างทั้งหมด กันของเก่าค้าง
+const MAX_CACHED = 80
+const cache = new Map()
+export const peek = (path) => cache.get(path)
+const remember = (path, data) => {
+  cache.delete(path)
+  cache.set(path, data)
+  if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value)
+}
+export const forgetCache = () => cache.clear()
+
 async function send(path, init = {}) {
+  if (init.method && init.method !== 'GET') cache.clear()
   const token = await accessToken()
   const headers = token ? { ...init.headers, Authorization: `Bearer ${token}` } : init.headers
   const done = watchSlow()
@@ -52,6 +65,7 @@ async function send(path, init = {}) {
     done()
   }
   // หมดอายุ/ถูกระงับ/ยังไม่เป็นสมาชิก → ให้หน้าเว็บตรวจบัญชีใหม่
+  if (response.status === 401 || response.status === 403) cache.clear()
   if ((response.status === 401 || response.status === 403) && path !== '/me') window.dispatchEvent(new CustomEvent('nmt:account'))
   return response
 }
@@ -123,5 +137,13 @@ export async function apiRequest(path, { method = 'GET', body } = {}) {
   })
   if (!response.ok) throw await readError(response)
   const text = await response.text()
-  return text ? JSON.parse(text) : null
+  const data = text ? JSON.parse(text) : null
+  if (method === 'GET') remember(path, data)
+  return data
+}
+
+// โหลดล่วงหน้าเก็บไว้ในความจำ (เช่น ตอนถัดไปของห้องอ่าน) · พลาดก็ไม่เป็นไร
+export function prefetch(path) {
+  if (cache.has(path)) return
+  apiRequest(path).catch(() => {})
 }

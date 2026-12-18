@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, Check, Download, Loader2, MessageSquare, PanelsTopLeft, Plus, ShieldAlert, Sparkles, Square, Trash2 } from 'lucide-react'
-import { apiRequest } from '../api'
+import { apiRequest, peek } from '../api'
 import DownloadSheet from '../components/DownloadSheet'
 import { useConfirm } from '../lib/useConfirm'
 import QueuePanel from '../components/QueuePanel'
 import SeriesForm from '../components/SeriesForm'
-import { Button, Cover, CoverWash, LoadError, Notice, Progress, Spinner } from '../components/ui'
+import { Button, Cover, CoverWash, LoadError, Notice, Progress, PageSkeleton } from '../components/ui'
 import { navigate, readPath } from '../lib/router'
 import { timeTH } from '../lib/quota'
 import { useQueue } from '../lib/useQueue'
@@ -24,8 +24,9 @@ import FeedbackSheet from '../components/FeedbackSheet'
 
 // 02 หน้าเรื่อง: นักอ่าน = ปุ่มอ่านต่อ + ตอนที่พร้อมอ่าน · นักแปล = ทุกตอน + สั่งแปล + จัดการเรื่อง
 function SeriesPage({ seriesId, mode, route }) {
-  const [series, setSeries] = useState(null)
-  const [chapters, setChapters] = useState(null)
+  // เคยเปิดแล้ว = โชว์ของเดิมทันที แล้วโหลดใหม่เบื้องหลัง (4.9)
+  const [series, setSeries] = useState(() => peek(`/series/${seriesId}`) ?? null)
+  const [chapters, setChapters] = useState(() => peek(`/series/${seriesId}/chapters`) ?? null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -149,7 +150,7 @@ function SeriesPage({ seriesId, mode, route }) {
   }, [autoTranslate, chapters, translator, seriesId, pending]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error && !series) return <LoadError message={error} />
-  if (!series || !chapters) return <Spinner />
+  if (!series || !chapters) return <PageSkeleton />
 
   const ready = chapters.filter((c) => c.hasTranslation)
   const visible = translator ? chapters : ready

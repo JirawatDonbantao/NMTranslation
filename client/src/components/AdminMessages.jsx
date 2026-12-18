@@ -79,7 +79,7 @@ function AdminMessages({ onChange }) {
               <p className="flex flex-wrap items-center gap-x-2 text-sm">
                 <span className={`font-semibold ${item.kind === 'abuse' || item.kind === 'account_deleted' ? 'text-danger' : ''}`}>{KIND[item.kind] || item.kind}</span>
                 <span className="text-text-muted">
-                  {item.email || 'บัญชีที่ลบแล้ว'} · {timeOf(item.createdAt)}
+                  {item.name || item.email || 'บัญชีที่ลบแล้ว'} · {timeOf(item.createdAt)}
                 </span>
               </p>
               {item.seriesName && (

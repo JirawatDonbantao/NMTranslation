@@ -40,6 +40,7 @@ function MyAccount() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null) // { type, text }
   const user = account.user
+  const [nick, setNick] = useState(user?.name ?? '')
   const deleting = Boolean(user?.deleteAfter)
   const isAdmin = user?.role === 'admin'
 
@@ -67,6 +68,12 @@ function MyAccount() {
       setBusy(false)
     }
   }
+  // server ตัดช่องว่างเกินให้ → ใส่ชื่อที่เก็บจริงกลับในช่อง
+  const saveName = () =>
+    run(
+      async () => setNick((await apiRequest('/me/name', { method: 'PUT', body: { name: nick } })).user.name),
+      nick.trim() ? 'บันทึกชื่อเล่นแล้ว' : 'ลบชื่อเล่นแล้ว'
+    )
   const requestDelete = () =>
     run(
       () => apiRequest('/me/delete', { method: 'POST', body: { confirm: typed.trim() } }),
@@ -79,12 +86,40 @@ function MyAccount() {
     <div className="mx-auto max-w-2xl space-y-8">
       <title>บัญชีของฉัน · NMT</title>
       <div>
-        <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
-          <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
+        <a href="#/settings" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+          <ArrowLeft size={18} aria-hidden="true" /> ตั้งค่า
         </a>
         <h1 className="font-reading text-2xl font-semibold">บัญชีของฉัน</h1>
-        {user?.email && <p className="text-text-muted">{user.email}</p>}
       </div>
+      {account.auth && (
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">ชื่อเล่น</h2>
+          <p className="text-sm text-text-muted">ชื่อที่โชว์ในเว็บแทนอีเมล ซ้ำกับคนอื่นได้ ยาวไม่เกิน 40 ตัวอักษร</p>
+          <form
+            className="flex flex-wrap gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              saveName()
+            }}
+          >
+            <label htmlFor="nickname" className="sr-only">
+              ชื่อเล่น
+            </label>
+            <input
+              id="nickname"
+              className={`${inputClass} min-w-0 flex-1 basis-48`}
+              value={nick}
+              maxLength={40}
+              placeholder="เช่น วัฒน์"
+              onChange={(event) => setNick(event.target.value)}
+            />
+            <Button type="submit" disabled={busy || nick.trim() === (user?.name ?? '')}>
+              บันทึก
+            </Button>
+          </form>
+          {user?.email && <p className="text-sm text-text-muted">อีเมลเข้าสู่ระบบ (เห็นคนเดียว): {user.email}</p>}
+        </section>
+      )}
       {notice && (
         <Notice type={notice.type} onClose={() => setNotice(null)}>
           {notice.text}

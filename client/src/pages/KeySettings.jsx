@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, CheckCircle2, ExternalLink, KeyRound, ShieldAlert, Trash2 } from 'lucide-react'
 import { apiRequest } from '../api'
-import { Button, LoadError, Notice, Spinner } from '../components/ui'
+import { Button, LoadError, Notice, PageSkeleton } from '../components/ui'
 import { inputClass } from '../lib/styles'
 import { useConfirm } from '../lib/useConfirm'
 
@@ -61,15 +61,15 @@ function KeySettings() {
   }
 
   if (error) return <LoadError message={error} />
-  if (!info) return <Spinner />
+  if (!info) return <PageSkeleton />
 
   return (
     <div className="mx-auto max-w-xl space-y-6">
       <title>คีย์ Gemini · NMT</title>
       {dialog}
       <div>
-        <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
-          <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
+        <a href="#/settings" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+          <ArrowLeft size={18} aria-hidden="true" /> ตั้งค่า
         </a>
         <h1 className="font-reading text-2xl font-semibold">คีย์ Gemini</h1>
         <p className="text-text-muted">AI ที่ใช้แปลคือ Gemini ของ Google แต่ละบัญชีใช้คีย์และโควตาฟรีของตัวเอง</p>

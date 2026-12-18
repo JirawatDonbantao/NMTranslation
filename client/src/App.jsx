@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { Languages } from 'lucide-react'
-import TopBar from './components/TopBar'
+import TopBar, { BottomNav } from './components/TopBar'
 import { Button, Spinner } from './components/ui'
 import { useRoute } from './lib/router'
 import { useAppTheme, useMode, useReaderSettings } from './lib/prefs'
@@ -27,6 +27,7 @@ const Desk = lazy(() => import('./pages/Desk'))
 const Characters = lazy(() => import('./pages/Characters'))
 const Admin = lazy(() => import('./pages/Admin'))
 const KeySettings = lazy(() => import('./pages/KeySettings'))
+const Settings = lazy(() => import('./pages/Settings'))
 
 // หน้าที่มีเฉพาะในโหมดนักแปล
 const TRANSLATOR_ONLY = new Set(['newSeries', 'addChapters', 'glossary', 'characters', 'translate', 'desk'])
@@ -100,6 +101,7 @@ function App({ account }) {
   else if (route.name === 'password' && account.auth) page = <ChangePassword />
   else if (route.name === 'keys') page = <KeySettings />
   else if (route.name === 'account') page = <MyAccount />
+  else if (route.name === 'settings') page = <Settings />
   else if (route.name === 'desk') {
     // โต๊ะนักแปลใช้เต็มความกว้างจอ (3 คอลัมน์) ไม่จำกัด max-w เหมือนหน้าอื่น
     return (
@@ -125,9 +127,10 @@ function App({ account }) {
     <>
       <TopBar />
       <DeletingBanner />
-      <main className="mx-auto max-w-6xl px-4 pt-4 pb-20">
+      <main className="mx-auto max-w-6xl px-4 pt-4 pb-28 sm:pb-20">
         <Suspense fallback={<Spinner />}>{page}</Suspense>
       </main>
+      <BottomNav />
     </>
   )
 }

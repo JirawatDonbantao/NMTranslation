@@ -52,7 +52,7 @@ test('ทุกหน้าเปิดได้ สองโหมด สอง
   const { series, chapters } = await story(3, { done: true })
   await api('POST', `/series/${series.id}/glossary`, { source: 'Arin', target: 'อาริน', kind: 'character' })
   const s = series.id
-  const hashes = ['#/', '#/new', `#/s/${s}`, `#/s/${s}?tab=settings`, `#/s/${s}/add`, `#/s/${s}/glossary`, `#/s/${s}/glossary?view=style`, `#/s/${s}/characters`, `#/s/${s}/characters?view=groups`, `#/s/${s}/characters?q=Arin`, `#/s/${s}/desk`, `#/s/${s}/desk?ch=${chapters[1].id}`, `#/s/${s}/ch/2`, `#/read/${chapters[0].id}`, '#/translate', '#/terms', '#/account', '#/admin', '#/admin?tab=messages', '#/admin?tab=series', '#/nowhere']
+  const hashes = ['#/', '#/new', `#/s/${s}`, `#/s/${s}?tab=settings`, `#/s/${s}/add`, `#/s/${s}/glossary`, `#/s/${s}/glossary?view=style`, `#/s/${s}/characters`, `#/s/${s}/characters?view=groups`, `#/s/${s}/characters?q=Arin`, `#/s/${s}/desk`, `#/s/${s}/desk?ch=${chapters[1].id}`, `#/s/${s}/ch/2`, `#/read/${chapters[0].id}`, '#/translate', '#/terms', '#/account', '#/settings', '#/admin', '#/admin?tab=messages', '#/admin?tab=series', '#/nowhere']
   for (const [width, height] of [[1400, 900], [375, 812]]) {
     await b.size(width, height)
     for (const mode of ['translator', 'reader']) {
@@ -626,6 +626,75 @@ test('เกลาเบื้องหลัง (4.9): ข้อเสนอข
   await b.see('คำแปลย่อหน้า 2 ฉบับเกลา')
   await b.click('รับทั้งหมด')
   await b.see('รับข้อเสนอ 2 ย่อหน้าแล้ว')
+})
+
+test('เปลี่ยนหน้าเร็ว (4.9): กลับหน้าเดิม = ขึ้นทันทีจากความจำ แล้วอัปเดตเป็นข้อมูลล่าสุดเอง · บทถัดไปโหลดไว้ก่อน', async (b) => {
+  const { series } = await story(3, { done: true })
+  await b.load('#/')
+  await b.mode('translator')
+  await b.see(series.name)
+  // จำลองเน็ตแบบเว็บจริง (Render + Supabase) ทุกคำขอช้า 300 ms
+  await b.cdp('Network.enable')
+  await b.cdp('Network.emulateNetworkConditions', { offline: false, latency: 300, downloadThroughput: -1, uploadThroughput: -1 })
+  await b.go(`#/s/${series.id}`)
+  await b.until(`${row(2)}.length > 0`)
+  await b.go(`#/s/${series.id}/ch/1`)
+  await b.see('บทที่ 1')
+  await wait(1500) // ระหว่างอ่านบท 1 บทถัดไปโหลดเสร็จเบื้องหลัง
+  // เปิดหน้าเดิมซ้ำ: ภายใน 2 เฟรมต้องเห็นรายการตอนแล้ว (ไม่ต้องรอ server)
+  const instant = (hash, check) =>
+    b.run(`(async () => {
+      location.hash = ${JSON.stringify(hash)}
+      for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r))
+      return ${check}
+    })()`)
+  assert.ok(await instant(`#/s/${series.id}`, `${row(2)}.length > 0`), 'หน้าเรื่องที่เคยเปิดต้องขึ้นทันที')
+  assert.ok(await instant('#/', `document.body.innerText.includes(${JSON.stringify(series.name)})`), 'ห้องสมุดที่เคยเปิดต้องขึ้นทันที')
+  // บทถัดไป (บท 2) ถูกโหลดไว้ตอนเปิดบท 1 → ขึ้นทันที
+  assert.ok(await instant(`#/s/${series.id}/ch/2`, `document.body.innerText.includes('บทที่ 2')`), 'บทถัดไปต้องขึ้นทันที')
+  // ข้อมูลเปลี่ยนจากที่อื่น (อีกเครื่อง) → โชว์ของเดิมก่อน แล้วเปลี่ยนเป็นของใหม่เอง
+  await api('PUT', `/series/${series.id}`, { name: `${series.name} ใหม่` })
+  await b.go(`#/s/${series.id}`)
+  await b.see(`${series.name} ใหม่`)
+})
+
+test('ตั้งค่ารวมหน้าเดียว + แถบล่างบนมือถือ (4.9 แบบ ค+ก)', async (b) => {
+  await b.size(375, 812)
+  await b.load('#/')
+  const nav = `document.querySelector('nav[aria-label="เมนูหลัก"]')`
+  await b.until(`!!${nav} && getComputedStyle(${nav}).display !== 'none'`)
+  await b.run(`[...${nav}.querySelectorAll('a')].find((a) => a.innerText.includes('ตั้งค่า')).click()`)
+  await b.until(`location.hash === '#/settings'`)
+  for (const text of ['การอ่าน', 'พื้นหลัง', 'ตัวอักษร', 'งานแปล', 'โหมด']) await b.see(text)
+  // พื้นหลังแตะเดียว จำไว้ใช้ในห้องอ่าน
+  await b.run(`document.querySelector('[aria-label="พื้นหลัง ซีเปีย"]').click()`)
+  await b.until(`JSON.parse(localStorage.getItem('nmt.reader') ?? '{}').theme === 'sepia'`)
+  // โหมดสลับได้จากหน้าตั้งค่า
+  await b.run(`document.querySelector('[aria-label="โหมดการใช้งาน"] button[aria-pressed="false"]').click()`)
+  await b.until(`localStorage.getItem('nmt.mode') === '"reader"'`)
+  const [scroll] = await b.run(`[document.documentElement.scrollWidth]`)
+  assert.ok(scroll <= 375, `ล้นจอ ${scroll}`)
+  // คอม: แถบล่างซ่อน ลิงก์ตั้งค่าอยู่แถบบน
+  await b.size(1400, 900)
+  await b.until(`getComputedStyle(${nav}).display === 'none'`)
+  await b.until(`[...document.querySelectorAll('header a')].some((a) => a.innerText.includes('ตั้งค่า'))`)
+})
+
+test('ห้องอ่าน: เปลี่ยนพื้นหลังและตัวอักษรได้ในแตะเดียว แผงยังเปิดอยู่', async (b) => {
+  const { series } = await story(1, { done: true })
+  await b.load(`#/s/${series.id}/ch/1`)
+  await b.until(`!!document.querySelector('article p')`)
+  await b.run(`document.querySelector('header [aria-label="ตั้งค่าการอ่าน"]').click()`)
+  await b.run(`document.querySelector('[aria-label="พื้นหลัง กลางคืน"]').click()`)
+  await b.until(`document.documentElement.dataset.theme === 'dark'`)
+  await b.run(`document.querySelector('[aria-label="พื้นหลัง ดำ"]').click()`)
+  await b.until(`document.documentElement.dataset.theme === 'black' && getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)'`)
+  await b.run(`document.querySelector('[aria-label="ตัวอักษร Trirong"]').click()`)
+  await b.until(`getComputedStyle(document.querySelector('article')).fontFamily.includes('Trirong')`)
+  assert.equal(await b.run(`!!document.querySelector('[role=dialog][aria-label="ตั้งค่าการอ่าน"]')`), true, 'แผงยังเปิด เปลี่ยนต่อได้')
+  // ออกจากห้องอ่าน → หน้าอื่นกลับไปใช้ธีมแอป
+  await b.go(`#/s/${series.id}`)
+  await b.until(`document.documentElement.dataset.theme === 'light'`)
 })
 
 let bad = 0
