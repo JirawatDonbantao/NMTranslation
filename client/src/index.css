@@ -107,6 +107,86 @@
   --nmt-shadow: 0 1px 2px rgb(43 33 24 / 0.06), 0 4px 16px rgb(43 33 24 / 0.08);
 }
 
+/* พื้นอ่านเพิ่ม (4.9 แบบ ค+ก): ใช้เฉพาะในห้องอ่าน เลือกได้ในแตะเดียวจากปุ่ม Aa หรือหน้าตั้งค่า
+   ตัวหนังสือ ≥ 4.5:1 ขอบปุ่ม ≥ 3:1 เหมือนธีมอื่น */
+[data-theme="sepia"] {
+  color-scheme: light;
+  --nmt-bg: #F1E4CC;
+  --nmt-surface: #E9DABD;
+  --nmt-surface-2: #DFCDAC;
+  --nmt-border: #CDB894;
+  --nmt-control: #84704F;
+  --nmt-text: #3A2A17;
+  --nmt-text-muted: #5D4931;
+  --nmt-primary: #1D578A;
+  --nmt-primary-soft: #DCE1DF;
+  --nmt-success: #245C36;
+  --nmt-success-soft: #DCE4C9;
+  --nmt-yellow: #E5B217;
+  --nmt-yellow-soft: #F2DEA2;
+  --nmt-red: #9C2B21;
+  --nmt-red-soft: #EFD2C2;
+  --nmt-logo: #31526D;
+  --nmt-logo-2: #5F8496;
+  --nmt-shadow: 0 1px 2px rgb(58 42 23 / 0.07), 0 4px 16px rgb(58 42 23 / 0.09);
+}
+
+/* เขียวอ่อน: พื้นเขียวจาง สบายตาเวลาอ่านนาน */
+[data-theme="mint"] {
+  color-scheme: light;
+  --nmt-bg: #E4EEE0;
+  --nmt-surface: #D9E7D4;
+  --nmt-surface-2: #CADDC4;
+  --nmt-border: #B8CEB1;
+  --nmt-control: #687F62;
+  --nmt-text: #1D2A1B;
+  --nmt-text-muted: #44553E;
+  --nmt-primary: #1A5D94;
+  --nmt-primary-soft: #D4E3EC;
+  --nmt-success: #18603A;
+  --nmt-success-soft: #CDE5D1;
+  --nmt-yellow: #E5B217;
+  --nmt-yellow-soft: #F1E8B4;
+  --nmt-red: #A32E24;
+  --nmt-red-soft: #F0D6CD;
+  --nmt-logo: #31526D;
+  --nmt-logo-2: #5F8496;
+  --nmt-shadow: 0 1px 2px rgb(29 42 27 / 0.06), 0 4px 16px rgb(29 42 27 / 0.08);
+}
+
+/* ดำ: ดำสนิทสำหรับจอ OLED ตัวหนังสือเทาอ่อน ไม่จ้าตอนกลางคืน */
+[data-theme="black"] {
+  color-scheme: dark;
+  --nmt-bg: #000000;
+  --nmt-surface: #111111;
+  --nmt-surface-2: #1C1C1C;
+  --nmt-border: #2B2B2B;
+  --nmt-control: #6E6E6E;
+  --nmt-text: #D6D6D6;
+  --nmt-text-muted: #9C9C9C;
+  --nmt-primary: #6BB5F5;
+  --nmt-primary-soft: #10263A;
+  --nmt-success: #55C593;
+  --nmt-success-soft: #0F2A20;
+  --nmt-yellow: #ECC846;
+  --nmt-yellow-soft: #2E2810;
+  --nmt-red: #EC948B;
+  --nmt-red-soft: #331816;
+  --nmt-logo: #FFFFFF;
+  --nmt-logo-2: #9BB9CC;
+  --nmt-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.6);
+}
+
+/* แถบล่าง (มือถือ): ข้อความลอย/แถบปลุก server ยกขึ้นพ้นแถบ */
+:root {
+  --nmt-nav-h: 0px;
+}
+@media (max-width: 639px) {
+  :root:has(.nmt-bottom-nav) {
+    --nmt-nav-h: calc(4rem + env(safe-area-inset-bottom));
+  }
+}
+
 html {
   -webkit-text-size-adjust: 100%;
 }

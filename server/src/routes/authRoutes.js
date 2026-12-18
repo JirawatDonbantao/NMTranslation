@@ -52,6 +52,16 @@ router.post('/me/terms', async (req, res) => {
   return res.json({ user: publicUser(await users.acceptTerms(req.user.id, TERMS_VERSION)) });
 });
 
+// ชื่อเล่นที่โชว์แทนอีเมล (4.9) · ในเครื่องไม่มีบัญชีให้ตั้ง
+router.put('/me/name', async (req, res) => {
+  if (!req.identity) return res.status(400).json({ error: 'ในเครื่องไม่ต้องตั้งชื่อเล่น' });
+  try {
+    return res.json({ user: publicUser(await users.setName(req.user.id, req.body?.name)) });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
 // ขอลบบัญชี: คีย์ลบทันที + หยุดงานแปลทั้งหมด · ข้อมูลอื่นลบจริงเมื่อครบ 7 วัน (ยกเลิกได้)
 router.post('/me/delete', async (req, res) => {
   if (!req.identity) return res.status(400).json({ error: 'ในเครื่องลบบัญชีไม่ได้' });

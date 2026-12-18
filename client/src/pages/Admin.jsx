@@ -85,7 +85,7 @@ function Admin() {
   const setStatus = async (user, status) => {
     const suspend = status === 'suspended'
     const ok = await confirm({
-      title: suspend ? `ระงับ ${user.email}?` : `เปิดใช้ ${user.email} อีกครั้ง?`,
+      title: suspend ? `ระงับ ${user.name || user.email}?` : `เปิดใช้ ${user.name || user.email} อีกครั้ง?`,
       lines: suspend ? ['เข้าใช้ไม่ได้จนกว่าจะเปิดคืน ข้อมูลยังอยู่ครบ', 'คืนที่ว่าง 1 ที่'] : ['ใช้ที่ว่าง 1 ที่'],
       confirmLabel: suspend ? 'ระงับ' : 'เปิดใช้',
       tone: suspend ? 'danger' : 'brand',
@@ -103,8 +103,8 @@ function Admin() {
       <title>ผู้ดูแล · NMT</title>
       {dialog}
       <div>
-        <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
-          <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
+        <a href="#/settings" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+          <ArrowLeft size={18} aria-hidden="true" /> ตั้งค่า
         </a>
         <h1 className="font-reading text-2xl font-semibold">ผู้ดูแล</h1>
         <p className="text-text-muted">
@@ -186,7 +186,8 @@ function Admin() {
                   <li key={user.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                     <div className="min-w-0 flex-1 basis-48">
                       <p className="truncate font-medium">
-                        {user.email || user.name || user.id}
+                        {user.name || 'ยังไม่ตั้งชื่อ'}
+                        {user.email && <span className="ml-2 text-sm font-normal text-text-muted">{user.email}</span>}
                         {user.role === 'admin' && <span className="ml-2 text-sm font-normal text-brand">ผู้ดูแล</span>}
                         {user.status === 'suspended' && <span className="ml-2 text-sm font-normal text-danger">ระงับอยู่</span>}
                         {user.deleteAfter && <span className="ml-2 text-sm font-normal text-danger">รอลบ {dateOf(user.deleteAfter)}</span>}
