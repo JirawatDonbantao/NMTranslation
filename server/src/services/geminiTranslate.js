@@ -108,6 +108,7 @@ function legacyContextHashFor(systemInstruction) {
 
 // โมเดลรับงานแล้วเงียบนานเท่านี้ (ยังไม่มีข้อความแรก) → ตัดแล้วไปโมเดลถัดไป · ปรับได้ด้วย env NMT_FIRST_CHUNK_MS
 // แปลทีละตอนรอ 45 วิ (ตอนเดียวข้อความแรกมักมาใน 5–20 วิ) · รวดหลายตอน (hiddenStream) ของ Hydrogen ข้อความแรกมาราว 20–40 วิ จึงเผื่อไว้ 90 วิ
+const seconds = (ms) => (ms / 1000).toFixed(1);
 const FIRST_CHUNK_MS = 45_000;
 const FIRST_CHUNK_BATCH_MS = 90_000;
 
@@ -232,6 +233,7 @@ async function translateText(text, profile = 'novel', options = {}) {
     const forwardAbort = () => attempt.abort();
     options.signal?.addEventListener('abort', forwardAbort, { once: true });
     let timedOut = false;
+    let firstChunkAt = null; // วัดเวลาจนข้อความแรก (4.9: ข้อมูลสำหรับตัดสินว่ารอโมเดลเงียบนานไปไหม)
     let timer = options.onChunk
       ? setTimeout(() => {
           timedOut = true;
@@ -240,6 +242,7 @@ async function translateText(text, profile = 'novel', options = {}) {
       : null;
     const onChunk = options.onChunk
       ? (piece) => {
+          firstChunkAt ??= Date.now();
           if (timer) {
             clearTimeout(timer);
             timer = null;
@@ -317,7 +320,8 @@ async function translateText(text, profile = 'novel', options = {}) {
       durationMs: Date.now() - startedAt,
     });
     console.log(
-      `🧠 ${model.id} thinking=${(model.thinking && options.thinking) || model.thinking || 'ค่าเริ่มต้น'} โทเคนคิด=${usage?.thoughtsTokenCount ?? 0} โทเคนคำแปล=${usage?.candidatesTokenCount ?? '?'}`
+      `🧠 ${model.id} thinking=${(model.thinking && options.thinking) || model.thinking || 'ค่าเริ่มต้น'} โทเคนคิด=${usage?.thoughtsTokenCount ?? 0} โทเคนคำแปล=${usage?.candidatesTokenCount ?? '?'}` +
+        `${firstChunkAt ? ` · ข้อความแรก ${seconds(firstChunkAt - startedAt)} วิ` : ''} · รวม ${seconds(Date.now() - startedAt)} วิ`
     );
 
     // Gemini อาจตอบกลับโดยไม่มีข้อความ (เช่น ถูกบล็อก) หรือถูกตัดกลางคัน
