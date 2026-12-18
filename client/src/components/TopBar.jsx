@@ -80,10 +80,10 @@ function TopBar() {
         {account.auth && (
           <span className="relative">
           <Menu
-            label={`บัญชี ${account.user?.email ?? ''}${inbox ? ` · ข้อความใหม่ ${inbox}` : ''}`}
+            label={`บัญชี ${account.user?.name || ''}${inbox ? ` · ข้อความใหม่ ${inbox}` : ''}`}
             icon={UserCircle}
             items={[
-              { label: account.user?.email ? `บัญชีของฉัน (${account.user.email})` : 'บัญชีของฉัน', icon: UserCircle, onSelect: () => navigate('/account') },
+              { label: account.user?.name ? `บัญชีของฉัน (${account.user.name})` : 'บัญชีของฉัน · ตั้งชื่อเล่น', icon: UserCircle, onSelect: () => navigate('/account') },
               { label: theme === 'dark' ? 'ธีมสว่าง' : 'ธีมกลางคืน', icon: theme === 'dark' ? Sun : Moon, onSelect: toggleTheme },
               { label: 'คีย์ Gemini', icon: Sparkles, onSelect: () => navigate('/keys') },
               { label: 'เปลี่ยนรหัสผ่าน', icon: KeyRound, onSelect: () => navigate('/password') },
