@@ -11,6 +11,7 @@ const { authEnabled } = require('../services/auth');
 const { TERMS_VERSION } = require('../services/terms');
 const { requireAdmin } = require('../middleware/requireUser');
 
+const { isPrivateAddress } = require('../services/linkImport');
 const router = express.Router();
 const { toId } = require('../utils/errors');
 const sendError = (res, error) => {
@@ -92,7 +93,13 @@ router.post('/feedback', async (req, res) => {
 
 router.use('/admin', requireAdmin);
 
-router.get('/admin/summary', async (req, res) => res.json({ ...(await users.seats()), openFeedback: await moderation.openFeedbackCount() }));
+// 4.9 ค1: IP ที่ server เห็น (ใช้นับบัตรไม่ผ่านต่อ IP) · แอดมินเทียบกับ IP จริงของตัวเอง ถ้าไม่ตรง = ตั้ง NMT_TRUST_PROXY ผิด
+function networkInfo(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const ip = String(req.ip ?? '').replace(/^::ffff:/, '');
+  return { ip, internal: isPrivateAddress(ip), forwardedHops: forwarded.length, trustProxy: req.app.get('trust proxy') };
+}
+router.get('/admin/summary', async (req, res) => res.json({ ...(await users.seats()), openFeedback: await moderation.openFeedbackCount(), network: networkInfo(req) }));
 router.get('/admin/invites', async (req, res) => res.json(await users.listInvites()));
 router.post('/admin/invites', async (req, res) => {
   try {
