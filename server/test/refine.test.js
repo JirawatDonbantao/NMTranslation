@@ -224,3 +224,21 @@ test('ขอ AI ช่วยย่อหน้า: ส่งเฉพาะย�
   assert.equal(after.data.editedTranslation ?? null, null, 'ไม่บันทึกเอง');
   assert.equal((await stream(`/chapters/${chapter.id}/paragraphs/99/suggest`)).last.type, 'error');
 });
+
+// 4.9: ข้อเสนอเกลาขึ้นทีละข้อระหว่าง AI ยังตอบไม่จบ (ไม่ต้องรอทั้งรายการ)
+test('เกลาแบบทยอย: ข้อเสนอที่ครบแล้วส่งออกทันทีระหว่างสตรีม · ผลรวมตรงกับตัวอ่านทั้งก้อน · ข้อความมี { } " ไม่สับสน', () => {
+  const { createRefineItemStream } = require('../src/services/refine');
+  const pairs = pairParagraphs('A.\n\nB "x".\n\nC.', 'ก\n\nข\n\nค');
+  const reply = '```json\n[{"index": 1, "text": "ข “เอ็กซ์” {วงเล็บ} \\"ยก\\"", "reason": "แก้ {คำ}"},\n {"index": 9, "text": "ไม่มีย่อหน้านี้"}, {"index": 0, "text": "ก ใหม่", "reason": "ชัดขึ้น"}]\n```';
+  const seen = [];
+  let pushedAt = [];
+  const stream = createRefineItemStream(pairs, (item) => seen.push({ item, after: pushedAt.length }));
+  for (let i = 0; i < reply.length; i += 5) {
+    pushedAt.push(i);
+    stream.push(reply.slice(i, i + 5));
+  }
+  const whole = parseRefineResponse(reply, pairs);
+  assert.deepEqual(seen.map((s) => s.item.index), [1, 0]);
+  assert.deepEqual([...seen.map((s) => s.item)].sort((a, b) => a.index - b.index), whole);
+  assert.ok(seen[0].after < pushedAt.length, 'ข้อแรกต้องออกก่อนสตรีมจบ');
+});
