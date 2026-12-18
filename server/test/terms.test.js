@@ -462,3 +462,19 @@ test('คิวไม่หยิบงานของบัญชีที่�
   await sql.run('UPDATE users SET delete_after = NULL WHERE id = ?', [EVE.id]);
   await chapterRepo.dequeueAll(s.seriesId);
 });
+
+test('ชื่อเล่น (feedback #3): ตั้ง/แก้/ล้างได้ · ตัดช่องว่าง · ยาวไม่เกิน 40 · ชื่อซ้ำกับคนอื่นได้ · แอดมินเห็นชื่อ', async () => {
+  await join(BEN);
+  await ok(call('POST', '/me/terms', BEN, ACCEPT));
+  await ok(call('POST', '/me/terms', ADMIN, ACCEPT));
+  await expect(call('PUT', '/me/name', BEN, { name: 'ก'.repeat(41) }), 400, 'NAME_TOO_LONG');
+  await expect(call('PUT', '/me/name', BEN, { name: 42 }), 400, 'BAD_NAME');
+  await expect(call('PUT', '/me/name', BEN, { name: 'วัฒน์\u0000' }), 400, 'BAD_NAME');
+  const set = await ok(call('PUT', '/me/name', BEN, { name: '  นัก   อ่าน  ' }));
+  assert.equal(set.user.name, 'นัก อ่าน');
+  assert.equal((await ok(call('GET', '/me', BEN))).user.name, 'นัก อ่าน');
+  await ok(call('PUT', '/me/name', ADMIN, { name: 'นัก อ่าน' })); // ซ้ำกันได้
+  const list = await ok(call('GET', '/admin/users', ADMIN));
+  assert.ok(JSON.stringify(list).includes('นัก อ่าน'));
+  assert.equal((await ok(call('PUT', '/me/name', BEN, { name: '' }))).user.name, '');
+});
