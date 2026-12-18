@@ -68,8 +68,8 @@ function KeySettings() {
       <title>คีย์ Gemini · NMT</title>
       {dialog}
       <div>
-        <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
-          <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
+        <a href="#/settings" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+          <ArrowLeft size={18} aria-hidden="true" /> ตั้งค่า
         </a>
         <h1 className="font-reading text-2xl font-semibold">คีย์ Gemini</h1>
         <p className="text-text-muted">AI ที่ใช้แปลคือ Gemini ของ Google แต่ละบัญชีใช้คีย์และโควตาฟรีของตัวเอง</p>

@@ -192,8 +192,8 @@ export function ChangePassword() {
   return (
     <div className="mx-auto max-w-sm space-y-4">
       <title>เปลี่ยนรหัสผ่าน · NMT</title>
-      <a href="#/" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
-        <ArrowLeft size={18} aria-hidden="true" /> ห้องสมุด
+      <a href="#/settings" className="inline-flex min-h-11 items-center gap-1 text-text-muted hover:text-text">
+        <ArrowLeft size={18} aria-hidden="true" /> ตั้งค่า
       </a>
       <h1 className="font-reading text-2xl font-semibold">เปลี่ยนรหัสผ่าน</h1>
       {done ? <Notice type="ok">เปลี่ยนรหัสผ่านแล้ว ครั้งหน้าเข้าสู่ระบบด้วยรหัสใหม่</Notice> : <PasswordForm onDone={() => setDone(true)} />}
