@@ -9,6 +9,7 @@ import { CHAPTERS_PER_REQUEST, formatNumber, inputClass, requestsFor } from '../
 import { timeTH } from '../lib/quota'
 import { useTermDrafts } from '../lib/useTermDrafts'
 import { navigate } from '../lib/router'
+import { MAX_PASTE, fetchInBatches, parseLinks } from '../lib/linkBatches'
 
 const toItems = (files) => files.map(({ name, text }) => ({ name, text }))
 
@@ -31,6 +32,7 @@ function AddChapters({ seriesId }) {
   const [linkImport, setLinkImport] = useState(false) // เฟส 3.7 C: เปิดด้วย NMT_LINK_IMPORT=1 ที่ server
   const [links, setLinks] = useState(kept.links ?? '')
   const [linkResults, setLinkResults] = useState(null) // [{ url, text } | { url, error }]
+  const [linkProgress, setLinkProgress] = useState(null) // { done, total } ระหว่างดึง
   const inputRef = useRef(null)
   const previewRun = useRef(0) // กันคำตอบเก่าที่มาช้าทับรายการไฟล์ล่าสุด
 
@@ -56,26 +58,28 @@ function AddChapters({ seriesId }) {
   const items = tab === 'files' ? toItems(files) : tab === 'links' ? fetchedItems : pasted.trim() ? [{ text: pasted }] : []
 
   const fetchLinks = async () => {
-    const urls = links
-      .split(/\s+/)
-      .map((u) => u.trim())
-      .filter(Boolean)
+    const { urls, tooMany } = parseLinks(links)
     if (!urls.length) return setError('ใส่ลิงก์อย่างน้อยหนึ่งลิงก์ (บรรทัดละลิงก์)')
+    if (tooMany) return setError(`วางได้ครั้งละไม่เกิน ${MAX_PASTE} ลิงก์ (ตอนนี้ ${urls.length})`)
     setBusy(true)
     setError('')
     setPreview(null)
-    setLinkResults(null)
-    try {
-      const data = await apiRequest(`/series/${seriesId}/links/fetch`, { method: 'POST', body: { urls } })
-      const results = Array.isArray(data?.results) ? data.results : []
-      setLinkResults(results)
-      const ok = results.filter((r) => r.text).map((r) => ({ text: r.text }))
-      setBusy(false)
-      if (ok.length) runPreview(ok)
-    } catch (err) {
-      setError(err.message || 'ดึงจากลิงก์ไม่สำเร็จ')
-      setBusy(false)
-    }
+    setLinkProgress({ done: 0, total: urls.length })
+    const before = (linkResults ?? []).filter((r) => r.text).length
+    const { results, error: failed } = await fetchInBatches(urls, {
+      previous: linkResults ?? [],
+      fetchBatch: async (list) => {
+        const data = await apiRequest(`/series/${seriesId}/links/fetch`, { method: 'POST', body: { urls: list } })
+        return Array.isArray(data?.results) ? data.results : []
+      },
+      onProgress: (done) => setLinkProgress({ done: before + done, total: urls.length }),
+    })
+    setLinkProgress(null)
+    setLinkResults(results)
+    setBusy(false)
+    if (failed) setError(`${failed} · ดึงได้ ${results.filter((r) => r.text).length}/${urls.length} ลิงก์ กด “ดึงเนื้อหา” อีกครั้งเพื่อดึงที่เหลือ`)
+    const ok = results.filter((r) => r.text).map((r) => ({ text: r.text }))
+    if (ok.length) runPreview(ok)
   }
 
   const runPreview = async (list) => {
@@ -310,14 +314,19 @@ function AddChapters({ seriesId }) {
                   setLinkResults(null)
                   setPreview(null)
                 }}
-                placeholder={'วางลิงก์ตอน บรรทัดละลิงก์ (ไม่เกิน 20)\nhttps://…/chapters/11/\nhttps://…/chapters/12/'}
+                placeholder={'วางลิงก์ตอน บรรทัดละลิงก์ (ไม่เกิน 40)\nhttps://…/chapters/11/\nhttps://…/chapters/12/'}
               />
               <p className="text-sm text-text-muted">
-                ใช้กับเรื่องที่แปลไว้อ่านเองเท่านั้น · ระบบดึงทีละลิงก์ เว้นช่วง 1 วินาที · เว็บที่กันบอทดึงไม่ได้ ให้เปิดหน้าเว็บแล้วก๊อปมาวางแทน
+                ใช้กับเรื่องที่แปลไว้อ่านเองเท่านั้น · ระบบดึงทีละลิงก์ เว้นช่วง 1 วินาที (40 ลิงก์ราว 1 นาที มีตัวนับ) · เว็บที่กันบอทดึงไม่ได้ ให้เปิดหน้าเว็บแล้วก๊อปมาวางแทน
               </p>
               <Button icon={Link2} onClick={fetchLinks} disabled={!links.trim() || busy}>
                 ดึงเนื้อหา
               </Button>
+              {linkProgress && (
+                <p role="status" className="text-sm">
+                  กำลังดึง {linkProgress.done}/{linkProgress.total} ลิงก์…
+                </p>
+              )}
               {linkResults && (
                 <ul className="space-y-1 text-sm">
                   {linkResults.map((r) => (
@@ -352,7 +361,7 @@ function AddChapters({ seriesId }) {
         </div>
       )}
 
-      {busy && !preview && <Spinner text="กำลังแบ่งตอน..." />}
+      {busy && !preview && !linkProgress && <Spinner text="กำลังแบ่งตอน..." />}
       {error && <Notice type="error">{error}</Notice>}
       {items.length > 0 && !preview && !busy && error && (
         <Button onClick={() => runPreview(items)}>แบ่งตอนอีกครั้ง</Button>
