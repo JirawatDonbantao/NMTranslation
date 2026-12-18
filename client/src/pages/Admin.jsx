@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Ban, Check, Copy, Plus, RotateCcw, Ticket, XCircle } from 'lucide-react'
 import { apiRequest } from '../api'
-import { Button, LoadError, Notice, Spinner } from '../components/ui'
+import { Button, LoadError, Notice, PageSkeleton } from '../components/ui'
 import { inputClass } from '../lib/styles'
 import { useConfirm } from '../lib/useConfirm'
 import { siteUrl } from '../lib/auth'
@@ -94,7 +94,7 @@ function Admin() {
   }
 
   if (error) return <LoadError message={error} />
-  if (!data) return <Spinner />
+  if (!data) return <PageSkeleton />
   const { summary, invites, users } = data
   const full = summary.used >= summary.max
 

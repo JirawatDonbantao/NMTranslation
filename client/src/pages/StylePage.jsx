@@ -7,7 +7,7 @@ import PageHead from '../components/PageHead'
 import SeriesNav from '../components/SeriesNav'
 import Sheet from '../components/Sheet'
 import StyleRuleForm from '../components/StyleRuleForm'
-import { Button, LoadError, Spinner } from '../components/ui'
+import { Button, LoadError, PageSkeleton } from '../components/ui'
 import { useConfirm } from '../lib/useConfirm'
 import { useToast } from '../lib/useToast'
 
@@ -37,7 +37,7 @@ function StylePage({ seriesId }) {
   }, [seriesId])
 
   if (loadError) return <LoadError message={loadError} />
-  if (!series || !data) return <Spinner text="กำลังโหลดสำนวน..." />
+  if (!series || !data) return <PageSkeleton />
 
   const open = (next) => {
     setDirty(false)

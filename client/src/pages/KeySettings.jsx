@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, CheckCircle2, ExternalLink, KeyRound, ShieldAlert, Trash2 } from 'lucide-react'
 import { apiRequest } from '../api'
-import { Button, LoadError, Notice, Spinner } from '../components/ui'
+import { Button, LoadError, Notice, PageSkeleton } from '../components/ui'
 import { inputClass } from '../lib/styles'
 import { useConfirm } from '../lib/useConfirm'
 
@@ -61,7 +61,7 @@ function KeySettings() {
   }
 
   if (error) return <LoadError message={error} />
-  if (!info) return <Spinner />
+  if (!info) return <PageSkeleton />
 
   return (
     <div className="mx-auto max-w-xl space-y-6">

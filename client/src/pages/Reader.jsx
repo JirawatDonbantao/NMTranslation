@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Flag, Languages, List, Pencil, PanelsTopLeft } from 'lucide-react'
-import { API_BASE, apiRequest } from '../api'
+import { API_BASE, apiRequest, peek, prefetch } from '../api'
 import { currentToken } from '../lib/auth'
 import DownloadSheet from '../components/DownloadSheet'
 import { IssueBadges, IssueList, MarkedText } from '../components/Issues'
@@ -8,7 +8,7 @@ import ReaderChapters from '../components/ReaderChapters'
 import TermPicker from '../components/TermPicker'
 import ReaderSettings from '../components/ReaderSettings'
 import { FlagForm, ParagraphBadges, ParagraphEditor } from '../components/ParagraphTools'
-import { Notice, Spinner } from '../components/ui'
+import { Notice, Spinner, PageSkeleton } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useRefine } from '../lib/useRefine'
 import { issuesAt, marksFor } from '../lib/issues'
@@ -37,17 +37,33 @@ const scrollPercent = () => {
   return max > 0 ? Math.min(1, window.scrollY / max) : 1
 }
 
-// 03 ห้องอ่าน
-function Reader({ chapterId, mode }) {
-  const [chapter, setChapter] = useState(null)
-  const [series, setSeries] = useState(null)
-  const [neighbours, setNeighbours] = useState({ prev: null, next: null })
+// ก่อน/ถัดไป = ตอนที่แปลแล้วเท่านั้น
+function placeIn(list, chapter) {
+  const ready = list.filter((c) => c.hasTranslation)
+  const index = ready.findIndex((c) => c.id === chapter.id)
+  return { ready, neighbours: { prev: ready[index - 1] ?? null, next: ready[index + 1] ?? null } }
+}
+
+// เคยโหลดตอน + เรื่อง + รายการตอนไว้แล้ว (เช่น กดบทถัดไปที่โหลดล่วงหน้า) → ขึ้นจอทันที (4.9)
+function cachedView(chapterId) {
+  const chapter = peek(`/chapters/${chapterId}`)
+  const series = chapter && peek(`/series/${chapter.seriesId}`)
+  const list = chapter && peek(`/series/${chapter.seriesId}/chapters`)
+  return series && list ? { chapter, series, ...placeIn(list, chapter) } : null
+}
+
+// 03 ห้องอ่าน · seriesId (ถ้ารู้) = โหลดตอนกับเรื่องพร้อมกัน ไม่ต้องรอกันเป็นทอด
+function Reader({ chapterId, seriesId, mode }) {
+  const [cached] = useState(() => cachedView(chapterId))
+  const [chapter, setChapter] = useState(cached?.chapter ?? null)
+  const [series, setSeries] = useState(cached?.series ?? null)
+  const [neighbours, setNeighbours] = useState(cached?.neighbours ?? { prev: null, next: null })
   const [error, setError] = useState('')
   const [settings, setSettings] = useReaderSettings()
   const [downloading, setDownloading] = useState(false)
   const [spot, setSpot] = useState(null) // จุดที่ต้องตรวจที่กดมา { key, at }
   const [showSettings, setShowSettings] = useState(false)
-  const [readyChapters, setReadyChapters] = useState([]) // ตอนที่อ่านได้ (รายการตอน)
+  const [readyChapters, setReadyChapters] = useState(cached?.ready ?? []) // ตอนที่อ่านได้ (รายการตอน)
   const [showChapters, setShowChapters] = useState(false)
   const [barHidden, setBarHidden] = useState(false) // แถบบนซ่อนเพราะเลื่อนลง
   const [selected, setSelected] = useState(null) // ย่อหน้าที่แตะ
@@ -66,19 +82,19 @@ function Reader({ chapterId, mode }) {
     let cancelled = false
     ;(async () => {
       try {
+        const parts = (id) => Promise.all([apiRequest(`/series/${id}`), apiRequest(`/series/${id}/chapters`)])
+        const both = seriesId ? parts(seriesId) : null
+        both?.catch(() => {}) // พลาดก่อนตอนโหลดเสร็จ = ไปจับที่ await ด้านล่าง
         const data = await apiRequest(`/chapters/${chapterId}`)
-        const [s, list] = await Promise.all([
-          apiRequest(`/series/${data.seriesId}`),
-          apiRequest(`/series/${data.seriesId}/chapters`),
-        ])
+        const [s, list] = await (both ?? parts(data.seriesId))
         if (cancelled) return
-        // ก่อน/ถัดไป = ตอนที่แปลแล้วเท่านั้น
-        const ready = list.filter((c) => c.hasTranslation)
-        setReadyChapters(ready)
-        const index = ready.findIndex((c) => c.id === data.id)
-        setNeighbours({ prev: ready[index - 1] ?? null, next: ready[index + 1] ?? null })
+        const place = placeIn(list, data)
+        setReadyChapters(place.ready)
+        setNeighbours(place.neighbours)
         setSeries(s)
         setChapter(data)
+        // บทถัดไปโหลดเก็บไว้ก่อน (คำขออ่านอย่างเดียว ไม่ใช้ AI) → กดถัดไปแล้วขึ้นทันที
+        if (place.neighbours.next) prefetch(`/chapters/${place.neighbours.next.id}`)
       } catch (err) {
         if (!cancelled) setError(err.message)
       }
@@ -86,7 +102,7 @@ function Reader({ chapterId, mode }) {
     return () => {
       cancelled = true
     }
-  }, [chapterId])
+  }, [chapterId, seriesId])
 
   // กลับมาตอนเดิม → เลื่อนไปตำแหน่งที่อ่านค้าง (ครั้งเดียว หลังเนื้อหาขึ้นจอ)
   const restored = useRef(false)
@@ -194,7 +210,7 @@ function Reader({ chapterId, mode }) {
       </div>
     )
   }
-  if (!chapter || !series) return <div className="p-4"><Spinner /></div>
+  if (!chapter || !series) return <PageSkeleton variant="reading" />
 
   const pairs = chapter.paragraphs?.pairs ?? []
   const aligned = chapter.paragraphs?.aligned
@@ -522,9 +538,11 @@ export default Reader
 
 // เปิดห้องอ่านจากเลขบท (#/s/2/ch/19) → หา id ของบทนั้นในเรื่อง แล้วแสดงห้องอ่านตามปกติ
 export function ReaderByNumber({ seriesId, number, mode }) {
-  const [chapterId, setChapterId] = useState(null)
+  // รายการตอนอยู่ในความจำแล้ว (มาจากหน้าเรื่อง/บทก่อน) → รู้เลขตอนทันที ไม่ต้องรอถาม server
+  const [chapterId, setChapterId] = useState(() => peek(`/series/${seriesId}/chapters`)?.find((c) => c.number === number)?.id ?? null)
   const [error, setError] = useState('')
   useEffect(() => {
+    if (chapterId) return
     let cancelled = false
     apiRequest(`/series/${seriesId}/chapters`)
       .then(async (list) => {
@@ -541,9 +559,9 @@ export function ReaderByNumber({ seriesId, number, mode }) {
     return () => {
       cancelled = true
     }
-  }, [seriesId, number])
+  }, [seriesId, number, chapterId])
 
-  if (chapterId) return <Reader key={chapterId} chapterId={chapterId} mode={mode} />
+  if (chapterId) return <Reader key={chapterId} chapterId={chapterId} seriesId={seriesId} mode={mode} />
   return (
     <div className="mx-auto max-w-md py-16 text-center">
       {error ? (

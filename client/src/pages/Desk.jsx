@@ -16,7 +16,7 @@ import { IssueBadges, IssueList, MarkedText } from '../components/Issues'
 import HighlightedSource from '../components/HighlightedSource'
 import ProfileSuggestion from '../components/ProfileSuggestion'
 import SummaryEditor from '../components/SummaryEditor'
-import { Button, IconButton, Notice, Spinner } from '../components/ui'
+import { Button, IconButton, Notice, Spinner, PageSkeleton } from '../components/ui'
 import { RefineBar, RefineSuggestion } from '../components/RefineTools'
 import { useUnsaved } from '../lib/useUnsaved'
 import { useConfirm } from '../lib/useConfirm'
@@ -376,7 +376,7 @@ function Desk({ seriesId, route }) {
   }
 
   if (error && !series) return <div className="p-4"><Notice type="error">{error}</Notice></div>
-  if (!series || !chapters) return <div className="p-4"><Spinner /></div>
+  if (!series || !chapters) return <PageSkeleton variant="reading" />
 
   const trials = trialCount(entries)
   const labelOf = (id) => chapterLabel(chapters.find((c) => c.id === id) ?? { title: 'ตอนอื่น' })

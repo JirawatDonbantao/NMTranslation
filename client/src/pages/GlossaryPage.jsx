@@ -10,7 +10,7 @@ import SeriesNav from '../components/SeriesNav'
 import Sheet from '../components/Sheet'
 import TermDetail from '../components/TermDetail'
 import TermList from '../components/TermList'
-import { Button, EmptyState, LoadError, Notice, Spinner } from '../components/ui'
+import { Button, EmptyState, LoadError, Notice, PageSkeleton } from '../components/ui'
 import { KIND_LABEL, KIND_OPTIONS, glossaryStatus } from '../glossaryKinds'
 import { GLOSSARY_PAGE_SIZE, countBy, duplicateTargets, filterEntries, glossaryText, termBody } from '../lib/glossaryList'
 import { safeFileName, saveBlob } from '../lib/bookFiles'
@@ -91,7 +91,7 @@ function GlossaryPage({ seriesId, route }) {
   }, [entries, query, filter, sort, dups])
 
   if (loadError) return <LoadError message={loadError} />
-  if (!series || !entries) return <Spinner text="กำลังโหลดศัพท์..." />
+  if (!series || !entries) return <PageSkeleton />
 
   const kinds = countBy(entries, (e) => e.kind)
   const trials = entries.filter((e) => glossaryStatus(e).key === 'trial').length
