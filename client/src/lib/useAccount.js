@@ -3,7 +3,7 @@
 //         / suspended (ถูกระงับ) / terms (ยังไม่ยอมรับข้อตกลงรุ่นล่าสุด · 4.7) / error (server ไม่ตอบ) / ready (ใช้งานได้)
 // ในเครื่อง (ไม่มีระบบล็อกอิน) = ready ทันที ผู้ใช้ local แอดมิน
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { apiRequest } from '../api'
+import { apiRequest, forgetCache } from '../api'
 import { authEnabled, authMessage, rememberToken, supabase, takeUrlError } from './auth'
 
 const LOCAL = { status: 'ready', user: { id: 'local', role: 'admin', email: null, name: 'ในเครื่อง' }, auth: false }
@@ -51,10 +51,15 @@ export function useAccount() {
     if (!authEnabled) return undefined
     let unsubscribe = () => {}
     let alive = true
+    let userId // บัญชีที่เห็นล่าสุด (undefined = ยังไม่รู้)
     supabase().then((client) => {
       if (!alive) return
       const { data } = client.auth.onAuthStateChange((event, session) => {
         rememberToken(session?.access_token)
+        // 4.9: เปลี่ยนบัญชี (เช่น เข้าบัญชีอื่นจากอีกแท็บ) → ล้างหน้าที่จำไว้ ไม่ให้เห็นข้อมูลของบัญชีเดิมแวบหนึ่ง
+        const now = session?.user?.id ?? null
+        if (userId !== undefined && now !== userId) forgetCache()
+        userId = now
         if (event === 'PASSWORD_RECOVERY') recovering.current = true
         // ห้ามเรียก Supabase ใน callback นี้ตรงๆ (ค้าง) → เลื่อนไปทำทีหลัง
         if (['PASSWORD_RECOVERY', 'SIGNED_IN', 'SIGNED_OUT', 'USER_UPDATED'].includes(event)) setTimeout(check, 0)
