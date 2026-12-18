@@ -231,3 +231,5 @@ cd server; node scripts/copy-to-postgres.js --apply --owner <UID> --email <อ�
 | server ไม่ยอมเปิด บอกขาดค่า | อ่านข้อความใน Logs แล้วเติมค่าตามนั้น |
 | ใส่คีย์ Gemini ไม่ได้ | `NMT_KEY_SECRET` หายหรือถูกแก้ |
 | Supabase ขึ้นว่าโปรเจคถูกพัก | ไม่มีคนใช้ราว 1 สัปดาห์ กด Restore ในหน้า Supabase |
+
+สำรองข้อมูล ลองกู้ และย้อนกลับ ดู [สำรองข้อมูลและทางย้อนกลับ](backup-and-rollback.md)
