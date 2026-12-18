@@ -110,6 +110,12 @@ function Admin() {
         <p className="text-text-muted">
           ที่นั่งสมาชิก {summary.used}/{summary.max} (ใช้งาน {summary.members} · บัตรที่ยังไม่ใช้ {summary.openInvites}) · ไม่นับผู้ดูแล
         </p>
+        {summary.network && (
+          <p className="text-sm text-text-muted">
+            IP ของคุณที่ server เห็น: <span className="font-mono">{summary.network.ip || '?'}</span>
+            {summary.network.internal && ' (เป็นที่อยู่วงใน = เห็นตัวกลาง ไม่ใช่ IP จริง)'} · ผ่านตัวกลาง {summary.network.forwardedHops} ชั้น
+          </p>
+        )}
       </div>
       <nav aria-label="เมนูผู้ดูแล" className="flex items-center overflow-x-auto border-b border-border">
         {TABS.map(([key, text]) => (
