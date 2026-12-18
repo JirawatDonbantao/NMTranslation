@@ -322,3 +322,26 @@ test('ส่งค่าปิดตัวกรอง 4 หมวดที่�
   assert.equal(SAFETY_SETTINGS.length, 4);
   assert.ok(SAFETY_SETTINGS.every((s) => s.threshold === 'BLOCK_NONE'));
 });
+
+// 4.9: วัดก่อนปรับ — log บอกเวลาจนข้อความแรกขึ้น และเวลารวม (ใช้ตัดสินว่ารอโมเดลเงียบ 45 วิ นานไปไหม)
+test('log คำขอที่สำเร็จบอกวินาทีจนข้อความแรก และวินาทีรวม', async () => {
+  fakeModels({
+    'gemini-3.6-flash': async ({ onChunk }) => {
+      await new Promise((r) => setTimeout(r, 120));
+      onChunk?.('คำ');
+      await new Promise((r) => setTimeout(r, 30));
+      return ok('คำแปล');
+    },
+  });
+  const lines = [];
+  const log = console.log;
+  console.log = (...args) => lines.push(args.join(' '));
+  try {
+    await gemini.translateText('Hello.', 'novel', { onChunk: () => {} });
+  } finally {
+    console.log = log;
+  }
+  const line = lines.find((l) => l.startsWith('🧠'));
+  assert.match(line, /ข้อความแรก 0\.1 วิ/);
+  assert.match(line, /รวม 0\.[12] วิ/);
+});
