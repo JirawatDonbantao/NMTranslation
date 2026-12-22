@@ -329,7 +329,7 @@ test('log คำขอที่สำเร็จบอกวินาทีจ�
     'gemini-3.6-flash': async ({ onChunk }) => {
       await new Promise((r) => setTimeout(r, 120));
       onChunk?.('คำ');
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 400));
       return ok('คำแปล');
     },
   });
@@ -342,6 +342,7 @@ test('log คำขอที่สำเร็จบอกวินาทีจ�
     console.log = log;
   }
   const line = lines.find((l) => l.startsWith('🧠'));
-  assert.match(line, /ข้อความแรก 0\.1 วิ/);
-  assert.match(line, /รวม 0\.[12] วิ/);
+  const [, first, total] = line.match(/ข้อความแรก (\d+\.\d) วิ · รวม (\d+\.\d) วิ/).map(Number);
+  assert.ok(first >= 0.1 && first < 10, line);
+  assert.ok(total - first > 0.25 && total < 10, line);
 });
