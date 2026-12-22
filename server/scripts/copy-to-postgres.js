@@ -20,7 +20,7 @@ const apply = process.argv.includes('--apply');
   const url = arg('target') ?? process.env.SUPABASE_DATABASE_URL;
   if (!url) throw new Error('ไม่พบ SUPABASE_DATABASE_URL ใน server/.env');
   const owner = arg('owner') ?? 'local';
-  if (apply && owner === 'local') throw new Error('ย้ายจริงต้องระบุ --owner <id ผู้ใช้ของวัฒน์ใน Supabase> (ดูได้หลังสมัครใน 4.4)');
+  if (apply && owner === 'local') throw new Error('ย้ายจริงต้องระบุ --owner <id ผู้ใช้ของเจ้าของข้อมูลใน Supabase> (ดูได้หลังสมัครใน 4.4)');
   const sourcePath = arg('source') ?? path.join(__dirname, '../translation_memory.db');
   const source = new Database(sourcePath, { readonly: true, fileMustExist: true });
   const client = new Client(pgConfig(url));

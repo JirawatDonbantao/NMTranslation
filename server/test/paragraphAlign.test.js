@@ -1,5 +1,4 @@
 // ตัวจับคู่ย่อหน้า (2 ธ.ค. 2026): AI ตกหล่น/รวม/แตก/เติม → ชี้ตำแหน่ง · ต้นฉบับแสดงได้เสมอ · ซ่อมเฉพาะจุด · แปลรวดไม่รับตอนที่ไม่ตรง
-// อาการที่วัฒน์เจอจริง: "Who are you?" ไม่มีคำแปล บรรทัดล่างเลื่อนขึ้นมาแทน · ขึ้นคำเตือนแล้วต้นฉบับหายทั้งหน้า
 process.env.NMT_DB_PATH = ':memory:';
 process.env.GEMINI_API_KEY = 'offline-test-key';
 process.env.NMT_DISABLE_GEMINI = '1';
@@ -39,7 +38,7 @@ test('คำแปลครบและตรง = ไม่มีปัญห�
   assert.deepEqual([result.aligned, result.problems], [true, []]);
 });
 
-test('"Who are you?" หาย (แบบที่วัฒน์เจอ) → ชี้ว่า AI ตกหล่นต้นฉบับย่อหน้าที่ 3 · บรรทัดหลังจากนั้นยังคู่กับต้นฉบับที่ถูก', () => {
+test('"Who are you?" หาย (แบบที่ผู้ใช้เจอ) → ชี้ว่า AI ตกหล่นต้นฉบับย่อหน้าที่ 3 · บรรทัดหลังจากนั้นยังคู่กับต้นฉบับที่ถูก', () => {
   const view = alignForView(join(SOURCE), join(without(THAI, 3)));
   assert.equal(view.aligned, false);
   assert.deepEqual(view.problems.map((p) => [p.kind, p.sourceIndexes]), [['missing', [3]]]);
