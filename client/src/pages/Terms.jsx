@@ -1,6 +1,6 @@
 // ข้อตกลงการใช้ (เฟส 4.7) · เปิดได้โดยไม่ต้องล็อกอิน (#/terms) + หน้าติ๊กยืนยันตอนเข้าใช้ครั้งแรก/ข้อตกลงเปลี่ยน
 // แก้ข้อความแล้วต้องเปลี่ยน TERMS_VERSION ที่นี่ และใน server/src/services/terms.js ให้ตรงกัน (test ตรวจ) → ทุกคนต้องกดยอมรับใหม่
-// ร่างที่วัฒน์อนุมัติ: docs/terms-draft.md · ไม่ใช่คำแนะนำทางกฎหมาย
+// ร่างที่อนุมัติแล้ว: docs/terms-draft.md · ไม่ใช่คำแนะนำทางกฎหมาย
 import { useState } from 'react'
 import { ArrowLeft, Check, LogOut, MessageSquare } from 'lucide-react'
 import Logo from '../components/Logo'

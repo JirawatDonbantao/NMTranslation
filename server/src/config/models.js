@@ -14,7 +14,7 @@ const MODELS = {
   'gemini-3.1-flash-lite': { label: 'Gemini 3.1 Flash Lite', rpm: 15, rpd: 500, thinking: null, tier: 'lite' },
 };
 
-// ลำดับเริ่มต้น (วัฒน์เลือก 14 พ.ย. 2026 หลังอ่านเทียบ Shadow Slave บทที่ 1):
+// ลำดับเริ่มต้น (เลือก 14 พ.ย. 2026 หลังอ่านเทียบ Shadow Slave บทที่ 1):
 //   4 Hydrogen แปลดีสุดในกลุ่มสำรองแต่ช้า (~110 วิ), 3.1 Flash Lite เร็ว (~14 วิ) แต่ตีความเกินบางจุด → ไว้ท้ายสุด
 //   3.5 Flash Lite ไม่อยู่ในลำดับ เพราะบล็อกบทนิยายที่ตีพิมพ์แล้ว (PROHIBITED_CONTENT) ตอนทดสอบ
 const DEFAULT_CHAIN = [

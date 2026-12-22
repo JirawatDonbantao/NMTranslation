@@ -397,7 +397,7 @@ function Reader({ chapterId, seriesId, mode }) {
             const before = gapsBefore(i).map(gapNote)
             const isSelected = selected === i
             const isTitle = i === 0 && /^(?:บทที่|ตอนที่)\s*\d+/.test(pair.translation) && pair.translation.length < 120
-            // หน้าต่างระบบ [ ... ] = ข้อความธรรมดาแบบโต๊ะนักแปล แค่ไม่ย่อหน้าเข้า (เคยมีกรอบ/พื้นสี อ่านสะดุด, วัฒน์ขอ 11 ธ.ค. 2026)
+            // หน้าต่างระบบ [ ... ] = ข้อความธรรมดาแบบโต๊ะนักแปล แค่ไม่ย่อหน้าเข้า (เคยมีกรอบ/พื้นสี อ่านสะดุด)
             const isSystem = SYSTEM_LINE.test(pair.translation ?? '')
             const sourceShown = pair.source && (settings.showSource || openSource.has(i))
             const wrapClass = book && !sourceShown ? 'mb-[0.3em]' : 'mb-[0.9em]'
