@@ -1,0 +1,24 @@
+Copyright (c) 2026 Jirawat Donbantao. All rights reserved.
+
+This source code is published for viewing and evaluation only.
+
+You may download and run an unmodified copy on your own computer only to
+evaluate this work or to test its security as described in SECURITY.md.
+
+No other permission is granted. You may not otherwise use, copy, modify, merge,
+publish, distribute, sublicense, sell, or host this software or any part of it,
+in original or modified form, without prior written permission from the
+copyright holder.
+
+If this repository is hosted publicly on GitHub, the rights that GitHub's
+Terms of Service give to other GitHub users (such as viewing and forking the
+repository within GitHub) still apply. No other rights are granted.
+
+Third-party components are not covered by this notice and remain under their
+own licenses. This includes the fonts in client/public/fonts and
+server/assets/fonts (SIL Open Font License 1.1, see the LICENSE-*.txt files in
+those folders) and the packages installed through npm.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
