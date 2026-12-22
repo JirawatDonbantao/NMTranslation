@@ -522,3 +522,32 @@ test('IP หลังตัวกลาง: ไม่เชื่อตัวก
     resetRateLimit();
   }
 });
+
+// บน Render หัวมาถึงเป็น "<ที่คนส่งใส่เอง>, <คนส่ง>, <Cloudflare>, <Render วงใน>" (ตรวจบนเว็บจริง 22 ธ.ค. 2026)
+test('ค่าเริ่มบน Render: นับตาม IP คนส่ง ไม่ใช่ตัวกลาง · ใส่ IP ปลอมนำหน้าหลบไม่ได้', async () => {
+  const original = app.get('trust proxy');
+  const savedRender = process.env.RENDER;
+  const savedProxy = process.env.NMT_TRUST_PROXY;
+  process.env.RENDER = 'true';
+  delete process.env.NMT_TRUST_PROXY;
+  const onRender = require('../src/middleware/limits').trustProxy();
+  if (savedRender === undefined) delete process.env.RENDER;
+  else process.env.RENDER = savedRender;
+  if (savedProxy !== undefined) process.env.NMT_TRUST_PROXY = savedProxy;
+  process.env.NMT_AUTH_FAIL_LIMIT = '2';
+  resetRateLimit();
+  const bad = (chain) => raw('GET', '/series', { bearer: 'bad.token.here', headers: { 'X-Forwarded-For': chain } });
+  try {
+    app.set('trust proxy', onRender);
+    // คนเดียวกัน ผ่านตัวกลางคนละตัว และใส่ IP ปลอมไม่ซ้ำกัน
+    assert.equal((await bad('1.2.3.1, 203.0.113.7, 172.70.0.1, 10.28.0.1')).status, 401);
+    assert.equal((await bad('1.2.3.2, 203.0.113.7, 172.70.0.2, 10.28.0.2')).status, 401);
+    assert.equal((await bad('1.2.3.3, 203.0.113.7, 172.70.0.3, 10.28.0.3')).status, 429, 'คนเดิมต้องโดนบล็อก');
+    // อีกคนผ่านตัวกลางตัวเดียวกัน ต้องไม่โดนไปด้วย
+    assert.equal((await bad('198.51.100.9, 172.70.0.1, 10.28.0.1')).status, 401, 'คนอื่นต้องไม่โดนบล็อกตาม');
+  } finally {
+    app.set('trust proxy', original);
+    delete process.env.NMT_AUTH_FAIL_LIMIT;
+    resetRateLimit();
+  }
+});

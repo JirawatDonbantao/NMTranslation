@@ -180,7 +180,7 @@ test('authFailLimit / trustProxy: ค่าเริ่มและค่าท�
   withEnv({ NMT_AUTH_FAIL_LIMIT: undefined, SUPABASE_URL: 'https://x.supabase.co' }, () => assert.equal(limits.authFailLimit(), 60));
   withEnv({ NMT_AUTH_FAIL_LIMIT: '0', SUPABASE_URL: 'https://x.supabase.co' }, () => assert.equal(limits.authFailLimit(), null));
   withEnv({ NMT_TRUST_PROXY: undefined, RENDER: undefined }, () => assert.equal(limits.trustProxy(), false));
-  withEnv({ NMT_TRUST_PROXY: undefined, RENDER: 'true' }, () => assert.equal(limits.trustProxy(), 1));
+  withEnv({ NMT_TRUST_PROXY: undefined, RENDER: 'true' }, () => assert.equal(limits.trustProxy(), 3));
   withEnv({ NMT_TRUST_PROXY: '2', RENDER: 'true' }, () => assert.equal(limits.trustProxy(), 2));
   withEnv({ NMT_TRUST_PROXY: '0', RENDER: 'true' }, () => assert.equal(limits.trustProxy(), 0));
   withEnv({ NMT_TRUST_PROXY: 'yes' }, () => assert.equal(limits.trustProxy(), false), 'ค่าผิด = ไม่เชื่อ');
