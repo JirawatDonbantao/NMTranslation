@@ -185,3 +185,25 @@ test('authFailLimit / trustProxy: ค่าเริ่มและค่าท�
   withEnv({ NMT_TRUST_PROXY: '0', RENDER: 'true' }, () => assert.equal(limits.trustProxy(), 0));
   withEnv({ NMT_TRUST_PROXY: 'yes' }, () => assert.equal(limits.trustProxy(), false), 'ค่าผิด = ไม่เชื่อ');
 });
+
+test('securityHeaders: ข้อมูลบัญชี คีย์ และผู้ดูแล = no-store · ที่เหลือยังถามซ้ำด้วย ETag ได้', () => {
+  const cacheFor = (path) => {
+    let headers = {};
+    const res = { set: (a, b) => { headers = typeof a === 'string' ? { ...headers, [a]: b } : { ...headers, ...a }; }, removeHeader: () => {} };
+    securityHeaders({ path }, res, () => {});
+    return headers['Cache-Control'];
+  };
+  for (const path of ['/api/me', '/api/me/name', '/api/auth/redeem', '/api/keys/gemini', '/api/admin/summary', '/API/Admin/users']) {
+    assert.equal(cacheFor(path), 'no-store', path);
+  }
+  for (const path of ['/api/series', '/api/chapters/1', '/api/series/1/cover', '/api/menu']) {
+    assert.equal(cacheFor(path), 'private, no-cache', path);
+  }
+});
+
+test('หัวของหน้าเว็บ (Cloudflare Pages): มี HSTS และเอา CORS * ค่าเริ่มต้นออก', () => {
+  const text = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../client/public/_headers'), 'utf8');
+  const all = text.slice(text.search(/^\/\*\s*$/m));
+  assert.match(all, /^\s+Strict-Transport-Security:\s*max-age=31536000; includeSubDomains\s*$/m);
+  assert.match(all, /^\s+!\s*Access-Control-Allow-Origin\s*$/m);
+});
