@@ -3,8 +3,11 @@
 // - CSP default-src 'none' + frame-ancestors 'none': ถ้าเปิดคำตอบตรงๆ ในเบราว์เซอร์ ก็รันอะไรไม่ได้ และฝังในเว็บอื่นไม่ได้
 // - Cache-Control private, no-cache: ข้อมูลส่วนตัว ไม่ให้ตัวกลาง (CDN/proxy) เก็บไว้ และถามเจ้าของทุกครั้ง
 //   (เดิมรูปเป็น public 1 ปี → อาจค้างใน cache ร่วม และเครื่องเดียวกันเปลี่ยนบัญชีแล้วยังเห็น) · ETag ของ Express ทำให้ถามซ้ำเร็ว
+// - บัญชี คีย์ ผู้ดูแล = no-store: เบราว์เซอร์ไม่เก็บลงเครื่องเลย (เครื่องที่ใช้ร่วมกัน) · เรื่อง/ตอน/รูปยังถามซ้ำเร็วด้วย ETag
 // - HSTS เฉพาะบนเว็บ (https) · หัวของหน้าเว็บ (CSP ของ React) อยู่ที่ client/public/_headers (Cloudflare Pages)
 const { onWeb } = require('../services/auth');
+
+const PERSONAL = /^\/api\/(me|auth|keys|admin)(\/|$)/i; // Express ไม่สนตัวพิมพ์ จึงไม่สนด้วย
 
 function securityHeaders(req, res, next) {
   res.set({
@@ -13,7 +16,7 @@ function securityHeaders(req, res, next) {
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Opener-Policy': 'same-origin',
-    'Cache-Control': 'private, no-cache',
+    'Cache-Control': PERSONAL.test(req.path) ? 'no-store' : 'private, no-cache',
   });
   if (onWeb()) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.removeHeader('X-Powered-By');
