@@ -85,15 +85,17 @@ function authFailureLimiter(req, res, next) {
   return next();
 }
 
-// IP จริงหลังตัวกลาง: NMT_TRUST_PROXY = จำนวนตัวกลาง (บน Render ค่าเริ่ม 1) · ไม่ตั้งในเครื่อง = ไม่เชื่อ X-Forwarded-For (ปลอมได้)
-// ตั้งมากเกินจริง = คนปลอม X-Forwarded-For เพื่อหลบตัวนับได้ · ตั้งน้อยเกิน = ทุกคนนับเป็น IP ของตัวกลาง (บล็อกรวมกัน) → ตรวจตอน 4.8
+// IP จริงหลังตัวกลาง: NMT_TRUST_PROXY = จำนวนตัวกลาง (บน Render ค่าเริ่ม 3) · ไม่ตั้งในเครื่อง = ไม่เชื่อ X-Forwarded-For (ปลอมได้)
+// ตั้งมากเกินจริง = คนปลอม X-Forwarded-For เพื่อหลบตัวนับได้ · ตั้งน้อยเกิน = ทุกคนนับเป็น IP ของตัวกลาง (บล็อกรวมกัน)
+// Render ส่งหัวมาเป็น "<ที่คนส่งใส่เอง>, <คนส่ง>, <Cloudflare>, <Render วงใน>" → 3 ชั้นจากขวา = คนส่ง (ค่าเดิม 1 ได้ IP วงใน)
+// ตรวจบนเว็บจริง 22 ธ.ค. 2026: ใส่ IP ปลอมไม่ซ้ำกัน 65 ครั้ง = 401 ครบ 60 แล้ว 429
 function trustProxy() {
   const raw = process.env.NMT_TRUST_PROXY;
   if (raw !== undefined && raw !== '') {
     const n = Number(raw);
     return Number.isInteger(n) && n >= 0 ? n : false;
   }
-  return process.env.RENDER ? 1 : false;
+  return process.env.RENDER ? 3 : false;
 }
 
 // เส้นทางที่ไม่เพิ่มข้อมูลเรื่อง/ตอน (บัญชี คีย์ แอดมิน) ไม่ตรวจพื้นที่
