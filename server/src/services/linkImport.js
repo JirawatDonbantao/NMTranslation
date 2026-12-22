@@ -1,5 +1,4 @@
 // เฟส 3.7 ก้อน C: ดึงเนื้อหาตอนจากลิงก์ (เฉพาะเรื่อง "ส่วนตัว" และต้องเปิด NMT_LINK_IMPORT=1 · บนเว็บเฉพาะแอดมิน)
-// หลัก (ตกลง 19 พ.ย. 2026): ทีละลิงก์ที่ผู้ใช้วางเอง ไม่ไล่ตอนถัดไปเอง · เว็บที่กันบอท = บอกให้ก๊อปวางแทน
 // ไม่ลง package: fetch ของ Node + ตัวแยก HTML แบบเบา (หาก้อนเนื้อเรื่อง → ข้อความ → cleanWebText)
 const dns = require('dns').promises;
 const net = require('net');
@@ -11,7 +10,6 @@ const MAX_BYTES = 3 * 1024 * 1024;
 const DELAY_MS = 1_000; // เว้นระหว่างลิงก์ ไม่ยิงเว็บต้นทางรัว
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 
-// เปิดด้วย NMT_LINK_IMPORT=1 · ในเครื่องใช้ได้เลย · บนเว็บใช้ได้เฉพาะแอดมิน (ตัดสิน 11 ธ.ค.: ไว้ดึงตอนอ่านเอง)
 // สมาชิกบนเว็บใช้ไม่ได้ (4.6: server บนเน็ตไม่ไปดึงเว็บอื่นตามคำสั่งคนทั่วไป · กันใช้เป็นตัวยิงเว็บอื่น/ลิขสิทธิ์)
 const linkImportEnabled = (user = null) =>
   process.env.NMT_LINK_IMPORT === '1' && (!require('./auth').onWeb() || user?.role === 'admin');
