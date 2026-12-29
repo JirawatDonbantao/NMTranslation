@@ -506,7 +506,7 @@ function SeriesPage({ seriesId, mode, route }) {
           <section aria-label="ตั้งค่าเรื่อง" className="space-y-4 rounded-lg border border-border bg-surface p-4">
             <SeriesForm value={form} onChange={setEditing} series={series} />
             <p className="text-sm text-text-muted">เปลี่ยนแนวเรื่อง/สไตล์การเขียน มีผลกับตอนที่แปลหลังจากนี้</p>
-            <div className={`flex flex-wrap items-center gap-2 ${editing ? 'sticky bottom-3 z-10 rounded-lg border border-control bg-surface p-3 shadow-lg' : ''}`}>
+            <div className={`flex flex-wrap items-center gap-2 ${editing ? 'sticky bottom-[calc(var(--nmt-nav-h)+0.75rem)] z-10 rounded-lg border border-control bg-surface p-3 shadow-lg' : ''}`}>
               <Button variant="translator" onClick={saveSeries} disabled={!editing || !form.name.trim() || saving}>
                 {saving ? 'กำลังบันทึก…' : 'บันทึก'}
               </Button>
