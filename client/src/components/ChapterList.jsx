@@ -172,7 +172,7 @@ function ChapterList({ initialFilter = 'all', chapters, mode, currentId, running
       )}
 
       {selecting && (
-        <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-control bg-surface p-3 shadow-lg">
+        <div className="sticky bottom-[calc(var(--nmt-nav-h)+0.75rem)] z-20 flex flex-wrap items-center gap-2 rounded-lg border border-control bg-surface p-3 shadow-lg">
           <span className="min-w-0 flex-1 text-sm" aria-live="polite">
             เลือก <strong>{chosen.length}</strong> ตอน
             {chosen.length > 0 && ` · ประมาณ ${requestsFor(chosen.length)} คำขอ`}

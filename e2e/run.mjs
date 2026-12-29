@@ -694,6 +694,32 @@ test('ตั้งค่ารวมหน้าเดียว + แถบล�
   await b.until(`[...document.querySelectorAll('header a')].some((a) => a.innerText.includes('ตั้งค่า'))`)
 })
 
+test('มือถือ: แถบเลือกตอนและแถบบันทึกอยู่เหนือเมนูล่าง กดปุ่มได้', async (b) => {
+  const { series } = await story(30)
+  await b.size(375, 812)
+  await b.mode('translator')
+  // ปุ่มต้องเป็นชิ้นบนสุดตรงขอบบน กลาง และขอบล่าง (ไม่มีแถบอื่นทับ)
+  const tappable = (label) => `(() => {
+    const el = [...document.querySelectorAll('main button')].find((x) => x.innerText.trim() === '${label}')
+    if (!el) return false
+    const r = el.getBoundingClientRect()
+    return [r.top + 4, r.top + r.height / 2, r.bottom - 4].every((y) => el.contains(document.elementFromPoint(r.left + r.width / 2, y)))
+  })()`
+  await b.load(`#/s/${series.id}`)
+  await b.click('เลือกหลายตอน')
+  await b.see('เข้าคิวแปล')
+  await b.run('window.scrollTo(0, 300)')
+  await wait(300)
+  assert.equal(await b.run(tappable('เข้าคิวแปล')), true, 'ปุ่มเข้าคิวแปลถูกบัง')
+  await b.load(`#/s/${series.id}?tab=settings`)
+  await b.see('ลบเรื่องนี้')
+  await b.fill('main section[aria-label="ตั้งค่าเรื่อง"] input:not([type="file"])', 'ชื่อใหม่')
+  await b.see('มีการแก้ที่ยังไม่บันทึก')
+  await b.run('window.scrollTo(0, 0)')
+  await wait(300)
+  assert.equal(await b.run(tappable('บันทึก')), true, 'ปุ่มบันทึกถูกบัง')
+})
+
 test('ห้องอ่าน: เปลี่ยนพื้นหลังและตัวอักษรได้ในแตะเดียว แผงยังเปิดอยู่', async (b) => {
   const { series } = await story(1, { done: true })
   await b.load(`#/s/${series.id}/ch/1`)
