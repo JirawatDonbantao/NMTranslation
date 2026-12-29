@@ -179,7 +179,7 @@ test('คำเตือน: กดแล้วไปย่อหน้าแล
   await b.see('ไม่มีจุดค้าง')
 })
 
-test('คำเดียวสองความหมาย (Saint = นักบุญ / เซนต์): ป้ายขึ้นเฉพาะบทที่มีทั้งสองแบบ · บอกจำนวนแต่ละแบบ · กดสลับเฉพาะจุด', async (b) => {
+test('คำเดียวสองความหมาย (Saint = นักบุญ / เซนต์): แบบเดียวทั้งบท = รายการเบา เปลี่ยนทั้งบทและย้อนได้ · สองแบบ = เตือน กดสลับเฉพาะจุด', async (b) => {
   n += 1
   const series = await api('POST', '/series', { name: `เรื่อง ${n}` })
   const { added } = await api('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: A\n\nThe Saint came.\n\nSaint smiled.' }] })
@@ -193,7 +193,18 @@ test('คำเดียวสองความหมาย (Saint = นัก�
   await api('PUT', `/chapters/${id}/paragraphs/2`, { text: 'นักบุญยิ้ม' })
   await b.load(`#/s/${series.id}/desk?ch=${id}`)
   await b.see('นักบุญยิ้ม')
-  assert.equal(await b.has('Saint ในบทนี้'), false, 'มีแต่ นักบุญ = ไม่มีป้าย')
+  const thai = async () => (await api('GET', `/chapters/${id}`)).paragraphs.pairs.slice(1).map((p) => p.translation)
+  // มีแต่ นักบุญ = ไม่นับเป็นจุดค้าง ไม่มีป้ายในย่อหน้า แต่มีรายการให้กดเปลี่ยน
+  await b.see('ไม่มีจุดค้าง')
+  assert.equal(await b.run(`document.querySelector('#desk-p-1').innerText.includes('Saint ในบทนี้')`), false)
+  await b.click('ย่อหน้า 1: Saint ในบทนี้: นักบุญ 2 จุด · เซนต์ 0 จุด', '#desk-info')
+  await b.until(`document.querySelector('#desk-p-1 mark[data-active]')?.innerText === 'นักบุญ'`)
+  await b.click('เปลี่ยน “นักบุญ” ทั้งบท (2 จุด) เป็น “เซนต์”', '#desk-info')
+  await b.see('นักบุญ 0 จุด · เซนต์ 2 จุด')
+  assert.deepEqual(await thai(), ['เซนต์มาถึง', 'เซนต์ยิ้ม'])
+  await b.run(`document.querySelector('button[title^="ย้อนการบันทึกล่าสุด"]').click()`)
+  await b.see('นักบุญ 2 จุด · เซนต์ 0 จุด')
+  assert.deepEqual(await thai(), ['นักบุญมาถึง', 'นักบุญยิ้ม'], 'ย้อนครั้งเดียวกลับทั้งบท')
   await api('PUT', `/chapters/${id}/paragraphs/2`, { text: 'เซนต์ยิ้ม' })
   await b.cdp('Page.reload')
   await b.click('ย่อหน้า 1: Saint ในบทนี้: นักบุญ 1 จุด · เซนต์ 1 จุด', '#desk-info')

@@ -81,13 +81,20 @@ test('ป้ายในบท: Saint ในบทนี้ นักบุญ N
   assert.equal(findIssues(text, { entries: [stone({}), SAINT], source: 'The Saint met.' }).filter((i) => i.kind === 'sense').length, 0);
 });
 
-test('ป้ายในบท: ขึ้นเฉพาะบทที่มีคำไทยทั้งสองแบบ · มีแบบเดียว (เซนต์ 0 จุด) = ไม่มีป้าย (4.9 ค3)', () => {
+test('ป้ายในบท: มีคำไทยแบบเดียว = ยังสลับได้แต่ไม่เตือน (quiet) อยู่ท้ายสุด · มีทั้งสองแบบ = เตือน', () => {
   const entries = [stone({ target: 'เซนต์', form: 'transliterate' }), SAINT];
   const source = 'The Saint met Saint Tyris.';
   const only = (text) => findIssues(text, { entries, source }).filter((i) => i.kind === 'sense');
-  assert.equal(only('นักบุญพบนักบุญไทริส').length, 0, 'มีแต่ นักบุญ');
-  assert.equal(only('เซนต์พบเซนต์ไทริส').length, 0, 'มีแต่ เซนต์');
-  assert.equal(only('นักบุญพบเซนต์').length, 1, 'มีทั้งสองแบบ = มีป้าย');
+  const [one] = only('นักบุญพบนักบุญไทริส');
+  assert.equal(one?.quiet, true, 'มีแต่ นักบุญ');
+  assert.equal(one.title, 'Saint ในบทนี้: นักบุญ 2 จุด · เซนต์ 0 จุด');
+  assert.deepEqual(one.places.map((p) => p.swap), ['เซนต์', 'เซนต์']);
+  assert.equal(only('เซนต์พบเซนต์ไทริส')[0]?.quiet, true, 'มีแต่ เซนต์');
+  assert.equal(only('นักบุญพบเซนต์')[0]?.quiet, undefined, 'มีทั้งสองแบบ = เตือน');
+  assert.equal(only('เขามาถึง').length, 0, 'ไม่มีคำไทยสักแบบ = ไม่มีอะไรให้สลับ');
+  const mixed = findIssues('นักบุญพบทั้้ง', { entries, source });
+  assert.deepEqual(mixed.map((i) => i.kind), ['typo', 'sense'], 'รายการเบาอยู่ท้ายสุด');
+  assert.equal(only(Array(60).fill('นักบุญมา').join('\n'))[0].places.length, 60, 'ส่งครบทุกจุด ไม่ตัดที่ 50 (ใช้เปลี่ยนทั้งบท)');
 });
 
 test('จดศัพท์อัตโนมัติ: AI บอกว่าแปลหรือทับศัพท์ + โน้ตยาวพอเขียนเหตุผล', () => {
@@ -136,4 +143,26 @@ test('API: บันทึกคำไทยของชื่อเรียก
   const list = (await call('GET', `/series/${series.id}/characters`)).data;
   const s = list.find((c) => c.source === 'Stone Saint');
   assert.deepEqual([s.chapterCount, s.firstNumber], [1, 2], 'Saint ในบท 1 เป็นระดับ/นักบุญคนอื่น ไม่ใช่นักบุญหิน');
+});
+
+test('API: แก้หลายย่อหน้าในครั้งเดียว · ย่อหน้าใดเปลี่ยนไปแล้ว = ไม่แก้เลยสักย่อหน้า · ไม่ปิดเรื่องที่แจ้งไว้', async () => {
+  const { data: series } = await call('POST', '/series', { name: 'Bulk' });
+  const { data } = await call('POST', `/series/${series.id}/chapters`, { items: [{ text: 'Chapter 1: A\n\nSaint came.\n\nSaint left.' }] });
+  const id = data.added[0].id;
+  const put = (items) => call('PUT', `/chapters/${id}/paragraphs`, { items });
+  assert.equal((await put([{ index: 1, before: 'x', text: 'y' }])).status, 409, 'ยังไม่มีคำแปล');
+  await require('../src/db/chapterRepo').saveTranslation(id, 'บทที่ 1: ก\n\nนักบุญมา\n\nนักบุญไป', 'm');
+  await call('POST', `/chapters/${id}/flags`, { paragraphIndex: 1, reason: 'name' });
+  const texts = async () => (await call('GET', `/chapters/${id}`)).data.paragraphs.pairs.map((p) => p.translation);
+  const both = [{ index: 1, before: 'นักบุญมา', text: 'เซนต์มา' }, { index: 2, before: 'นักบุญไป', text: 'เซนต์ไป' }];
+  assert.equal((await put([both[0], { ...both[1], before: 'ของเก่า' }])).status, 409);
+  assert.deepEqual((await texts()).slice(1), ['นักบุญมา', 'นักบุญไป'], 'ไม่แก้ครึ่งๆ');
+  const ok = await put(both);
+  assert.equal(ok.status, 200);
+  assert.deepEqual((await texts()).slice(1), ['เซนต์มา', 'เซนต์ไป']);
+  assert.equal(ok.data.flags.length, 1, 'เรื่องที่แจ้งไว้ยังอยู่');
+  for (const items of [undefined, [], 'x', [null], [{ index: 9, before: 'a', text: 'b' }], [{ index: 1, before: 'เซนต์มา', text: ' ' }], [{ index: 1, before: 'เซนต์มา', text: 'ก\nข' }], [{ index: 1, before: 'เซนต์มา' }], [both[0], both[0]]]) {
+    assert.equal((await put(items)).status, 400, JSON.stringify(items));
+  }
+  assert.equal((await call('PUT', '/chapters/99999/paragraphs', { items: both })).status, 404);
 });
