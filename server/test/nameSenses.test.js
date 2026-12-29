@@ -151,7 +151,8 @@ test('API: แก้หลายย่อหน้าในครั้งเด
   const id = data.added[0].id;
   const put = (items) => call('PUT', `/chapters/${id}/paragraphs`, { items });
   assert.equal((await put([{ index: 1, before: 'x', text: 'y' }])).status, 409, 'ยังไม่มีคำแปล');
-  await require('../src/db/chapterRepo').saveTranslation(id, 'บทที่ 1: ก\n\nนักบุญมา\n\nนักบุญไป', 'm');
+  const chapterRepo = require('../src/db/chapterRepo');
+  await chapterRepo.saveTranslation(id, 'บทที่ 1: ก\n\nนักบุญมา\n\nนักบุญไป', 'm');
   await call('POST', `/chapters/${id}/flags`, { paragraphIndex: 1, reason: 'name' });
   const texts = async () => (await call('GET', `/chapters/${id}`)).data.paragraphs.pairs.map((p) => p.translation);
   const both = [{ index: 1, before: 'นักบุญมา', text: 'เซนต์มา' }, { index: 2, before: 'นักบุญไป', text: 'เซนต์ไป' }];

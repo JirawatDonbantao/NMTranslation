@@ -280,6 +280,30 @@ async function editParagraph(req, res) {
   return res.json(await chapterView(saved));
 }
 
+// แก้หลายย่อหน้าในครั้งเดียว (เปลี่ยนคำทั้งบท / ย้อนกลับ) body: { items: [{ index, before, text }] }
+// before = ข้อความที่หน้าเว็บเห็นอยู่ · ย่อหน้าใดไม่ตรงแล้ว = ไม่แก้เลยสักย่อหน้า · เรื่องที่แจ้งไว้ไม่ถูกปิด (ผู้ใช้ไม่ได้ดูทีละย่อหน้า)
+router.put('/chapters/:id/paragraphs', txRoute((req, res) => editParagraphs(req, res)));
+async function editParagraphs(req, res) {
+  const id = toId(req.params.id);
+  const chapter = id ? await chapterRepo.getChapter(id) : null;
+  if (!chapter) return res.status(404).json({ error: 'ไม่พบตอนนี้' });
+  const items = req.body?.items;
+  const valid = (x) => Number.isInteger(x?.index) && typeof x.before === 'string' && typeof x.text === 'string' && x.text.trim() && !/[\r\n]/.test(x.text.trim());
+  if (!Array.isArray(items) || !items.length || !items.every(valid) || new Set(items.map((x) => x.index)).size !== items.length) {
+    return res.status(400).json({ error: 'รายการย่อหน้าไม่ถูกต้อง' });
+  }
+  const current = chapter.editedTranslation ?? chapter.aiTranslation;
+  if (!current) return res.status(409).json({ error: 'ตอนนี้ยังไม่มีคำแปล' });
+  const paragraphs = splitParagraphs(current);
+  if (items.some((x) => !paragraphs[x.index])) return res.status(400).json({ error: 'ไม่พบย่อหน้านี้' });
+  if (items.some((x) => paragraphs[x.index].text.trim() !== x.before.trim())) {
+    return res.status(409).json({ error: 'คำแปลเปลี่ยนไปแล้ว ยังไม่ได้แก้อะไร โหลดหน้านี้ใหม่แล้วลองอีกครั้ง' });
+  }
+  const lines = current.split(/\r?\n/);
+  for (const x of items) lines[paragraphs[x.index].index] = x.text.trim();
+  return res.json(await chapterView(await chapterRepo.saveEdited(id, lines.join('\n'))));
+}
+
 // ---------- ซ่อมย่อหน้าที่ไม่ตรงต้นฉบับ เฉพาะจุด (2 ธ.ค. 2026) ----------
 // แทรกคำแปลของย่อหน้าที่ AI ตกหล่น: body { before (ใส่ก่อนบรรทัดคำแปลที่ before · = จำนวนบรรทัด คือต่อท้าย), text }
 // ลบบรรทัดที่ AI เติมเอง: DELETE /chapters/:id/paragraphs/:index · ทั้งสองแบบเก็บเป็นฉบับแก้ ฉบับ AI เดิมไม่แตะ
