@@ -64,7 +64,7 @@ function sourceHas(source, name, entries) {
 }
 
 // text = คำแปลเต็ม · skip = เลขย่อหน้าที่ยังไม่แปล (แปลเอง) · entries = ศัพท์ ณ บทนี้ · pronounHits = ผลจากตัวตรวจสรรพนาม
-// คืน [{ key, kind, title, hint, count, places: [{ index, start, end, text }] }] · start/end นับในข้อความย่อหน้าที่ตัดช่องว่างหัวท้ายแล้ว
+// คืน [{ key, kind, title, hint, count, places: [{ index, start, end, text }], quiet? }] · start/end นับในข้อความย่อหน้าที่ตัดช่องว่างหัวท้ายแล้ว
 // styleRules = สำนวนที่ใช้ของเรื่อง (ไม่ส่ง = ชุดของระบบ) · source = ต้นฉบับ (เทียบเครื่องหมายความคิด)
 function findIssues(text, { skip = [], entries = [], pronounHits = [], styleRules = STYLE_RULES, source = '' } = {}) {
   if (!text) return [];
@@ -154,13 +154,15 @@ function findIssues(text, { skip = [], entries = [], pronounHits = [], styleRule
       places.sort((a, b) => a.index - b.index || a.start - b.start);
       const title = `${name} ในบทนี้: ${thai.map((w, k) => `${w} ${counts[k]} จุด`).join(' · ')}`;
       const hint = `คำ ${name} ในต้นฉบับมีได้หลายความหมาย ดูว่าแต่ละจุดหมายถึงอะไร แล้วกดสลับเฉพาะจุดที่ผิด`;
-      // 4.9 ค3: มีแค่แบบเดียวในบทนี้ = ไม่ต้องเตือน (เดิมขึ้นทุกบทที่มี Saint แม้เซนต์ 0 จุด)
-      if (counts.filter((c) => c > 0).length >= 2) issues.set(`sense:${name}`, { key: `sense:${name}`, kind: 'sense', title, hint, count: places.length, places: places.slice(0, MAX_PLACES) });
+      if (!places.length) continue;
+      // มีแค่แบบเดียวในบทนี้ = quiet: ไม่ใช่คำเตือน แค่มีปุ่มให้สลับ · ส่งครบทุกจุด (ปุ่มเปลี่ยนทั้งบทใช้)
+      const quiet = counts.filter((c) => c > 0).length < 2;
+      issues.set(`sense:${name}`, { key: `sense:${name}`, kind: 'sense', title, hint, count: places.length, places, ...(quiet && { quiet }) });
     }
   }
 
   const ORDER = { typo: 0, avoid: 1, leftover: 2, pronoun: 3, sense: 4, style: 5 };
-  return [...issues.values()].sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.places[0].index - b.places[0].index);
+  return [...issues.values()].sort((a, b) => Number(a.quiet ?? false) - Number(b.quiet ?? false) || ORDER[a.kind] - ORDER[b.kind] || a.places[0].index - b.places[0].index);
 }
 
 module.exports = { findIssues };

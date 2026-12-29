@@ -29,7 +29,7 @@ import { glossaryStatus, termInSource } from '../glossaryKinds'
 import { GENDER_LABEL, NAME_TYPE_LABEL, WORLD_LABEL, chapterCharacters, groupLabels, hasPronouns, numberAt, profileAt } from '../lib/characterProfile'
 import { ruleWords } from '../lib/pronounRule'
 import { trialCount } from '../lib/glossaryList'
-import { issuesAt, marksFor } from '../lib/issues'
+import { issuesAt, marksFor, swapAll } from '../lib/issues'
 import { flagLabel } from '../lib/flags'
 import { navigate, readPath } from '../lib/router'
 import { useDeskPanels } from '../lib/prefs'
@@ -324,12 +324,32 @@ function Desk({ seriesId, route }) {
     setIssueSpot({ chapterId: chapter.id, key: issue.key, at })
     saveParagraph(place.index, { text: text.slice(0, place.start) + place.swap + text.slice(place.end) }, `เปลี่ยนเป็น “${place.swap}” แล้ว · ย้อนได้`)
   }
+  // เปลี่ยนคำนี้ทุกจุดในบท บันทึกครั้งเดียว ย้อนครั้งเดียว
+  const swapSenseAll = (issue, at) => {
+    const items = swapAll(issue, at, (i) => chapter.paragraphs?.pairs?.[i]?.translation ?? '')
+    if (busy || !items) return showToast('คำแปลเปลี่ยนไปแล้ว ลองกดที่รายการอีกครั้ง')
+    run(async () => {
+      const saved = await apiRequest(`/chapters/${chapter.id}/paragraphs`, { method: 'PUT', body: { items } })
+      applyChapter(saved)
+      if (openId.current !== saved.id) return
+      setIssueSpot(null)
+      setEditing(null)
+      setUndoStack((stack) => [...stack.slice(-29), { items: items.map((x) => ({ index: x.index, before: x.text, text: x.before })) }])
+    }, `เปลี่ยนเป็น “${issue.places[at].swap}” ทั้งบทแล้ว · ย้อนได้`)
+  }
   const spotIndex = spot ? chapter.issues?.find((x) => x.key === spot.key)?.places[spot.at]?.index : undefined
 
   // ย้อนการบันทึกล่าสุด: ส่งข้อความก่อนหน้าของย่อหน้านั้นกลับไป (ย่อหน้าที่ยังไม่แปล = ข้อความต้นฉบับ → กลับเป็นยังไม่แปล)
   const undo = () => {
     const last = undoStack.at(-1)
     if (!last || busy) return
+    if (last.items) {
+      return run(async () => {
+        applyChapter(await apiRequest(`/chapters/${chapter.id}/paragraphs`, { method: 'PUT', body: { items: last.items } }))
+        setUndoStack((stack) => stack.slice(0, -1))
+        setEditing(null)
+      }, 'ย้อนการเปลี่ยนทั้งบทแล้ว')
+    }
     run(async () => {
       applyChapter(await apiRequest(`/chapters/${chapter.id}/paragraphs/${last.index}`, { method: 'PUT', body: { text: last.before } }))
       setUndoStack((stack) => stack.slice(0, -1))
@@ -479,7 +499,7 @@ function Desk({ seriesId, route }) {
                   icon={Undo2}
                   disabled={busy}
                   onClick={undo}
-                  title={`ย้อนการบันทึกล่าสุด (ย่อหน้า ${undoStack.at(-1).index}) · Ctrl+Z`}
+                  title={`ย้อนการบันทึกล่าสุด (${undoStack.at(-1).items ? 'เปลี่ยนคำทั้งบท' : `ย่อหน้า ${undoStack.at(-1).index}`}) · Ctrl+Z`}
                 >
                   <span>ย้อน<span className="hidden sm:inline">การบันทึก</span> ({undoStack.length})</span>
                 </Button>
@@ -750,7 +770,7 @@ function Desk({ seriesId, route }) {
           <div className="space-y-5">
             <section>
               <h2 className="mb-2 font-semibold">จุดที่ต้องตรวจ</h2>
-              {chapter.flags?.length || chapter.issues?.length || chapter.error ? (
+              {chapter.flags?.length || chapter.issues?.some((x) => !x.quiet) || chapter.error ? (
                 <>
                 <ul className="space-y-2">
                   {chapter.error && (
@@ -773,11 +793,11 @@ function Desk({ seriesId, route }) {
                     </li>
                   ))}
                 </ul>
-                <IssueList issues={chapter.issues ?? []} current={spot} onGo={goToIssue} style={styleActions} sense={{ swap: swapSense, busy }} />
                 </>
               ) : (
-                <p className="text-text-muted">ไม่มีจุดค้าง</p>
+                <p className="mb-2 text-text-muted">ไม่มีจุดค้าง</p>
               )}
+              <IssueList issues={chapter.issues ?? []} current={spot} onGo={goToIssue} style={styleActions} sense={{ swap: swapSense, swapAll: swapSenseAll, busy }} />
             </section>
 
             <section>

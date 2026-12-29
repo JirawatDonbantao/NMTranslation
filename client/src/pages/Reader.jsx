@@ -278,7 +278,7 @@ function Reader({ chapterId, seriesId, mode }) {
   const fontFamily = familyOf(readingFont)
   const fontWeight = WEIGHTS[settings.weight] ?? 400
   const book = settings.paragraph === 'book'
-  const issues = translator ? (chapter.issues ?? []) : [] // นักอ่านไม่เห็น
+  const issues = translator ? (chapter.issues ?? []).filter((x) => !x.quiet) : [] // นักอ่านไม่เห็น · quiet = ปุ่มสลับคำ มีเฉพาะโต๊ะนักแปล
   const goToIssue = (issue, at) => {
     setSpot({ key: issue.key, at })
     document.getElementById(`read-p-${issue.places[at].index}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
