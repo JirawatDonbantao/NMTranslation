@@ -702,7 +702,7 @@ test('มือถือ: แถบเลือกตอนและแถบบ
   assert.equal(await b.run(tappable('เข้าคิวแปล')), true, 'ปุ่มเข้าคิวแปลถูกบัง')
   await b.load(`#/s/${series.id}?tab=settings`)
   await b.see('ลบเรื่องนี้')
-  await b.fill('main input', 'ชื่อใหม่')
+  await b.fill('main section[aria-label="ตั้งค่าเรื่อง"] input:not([type="file"])', 'ชื่อใหม่')
   await b.see('มีการแก้ที่ยังไม่บันทึก')
   await b.run('window.scrollTo(0, 0)')
   await wait(300)
