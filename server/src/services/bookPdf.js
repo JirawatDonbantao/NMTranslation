@@ -39,6 +39,12 @@ class Typesetter {
     this.latin = fontOf('latin');
   }
 
+  // pdfkit จำผลวางอักษรของทุกข้อความไว้จนจบเล่ม ไทยไม่เว้นวรรค = ทุกบรรทัดไม่ซ้ำ เรื่อง 801 ตอนใช้ 1.7 GB
+  // ล้างทุกตอน: หน่วยความจำคงที่ (ปิดความจำไปเลยได้ผลเหมือนกันแต่ช้ากว่า 4 เท่า)
+  forgetLayouts() {
+    for (const font of Object.values(this.doc._fontFamilies)) font.layoutCache = Object.create(null);
+  }
+
   clean(text) {
     let out = '';
     for (const char of text.normalize('NFC')) {
@@ -187,6 +193,7 @@ async function writeBookPdf(book, { single = false, stream, isCancelled = () => 
     doc.outline.addItem(chapter.heading);
     block(chapter.heading, HEADING);
     for (const p of chapter.paragraphs) block(p, BODY, SYSTEM_LINE.test(p) ? 'center' : 'left');
+    type.forgetLayouts();
     await new Promise((resolve) => setImmediate(resolve));
     // ปลายทางรับไม่ทัน → รอ (ไม่กองทั้งเล่มไว้ในหน่วยความจำ)
     if (stream.writableNeedDrain && !isCancelled()) {
