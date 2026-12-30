@@ -79,7 +79,7 @@ function SeriesPage({ seriesId, mode, route }) {
   const elsewhere = !runner.running && !queue.active && Boolean(chapters?.some((c) => c.status === 'translating'))
   useEffect(() => {
     if (!elsewhere) return
-    const timer = setInterval(load, 3000)
+    const timer = setInterval(() => document.hidden || load(), 10_000) // โหลดทั้งรายการตอน จึงไม่ถามถี่
     return () => clearInterval(timer)
   }, [elsewhere, load])
   const [dismissedRun, setDismissedRun] = useState('')
