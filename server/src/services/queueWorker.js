@@ -57,12 +57,12 @@ function pickBatch(queued) {
   const single = (c) => state.singleOnly.has(c.id) || c.hasPartial;
   if (BATCH_SIZE === 1 || single(first)) return [first];
   const picked = [first];
-  let chars = first.sourceText.length;
+  let chars = first.sourceLength;
   for (const chapter of queued.slice(1)) {
     if (picked.length >= BATCH_SIZE || single(chapter)) break;
-    if (chars + chapter.sourceText.length > BATCH_MAX_CHARS) break;
+    if (chars + chapter.sourceLength > BATCH_MAX_CHARS) break;
     picked.push(chapter);
-    chars += chapter.sourceText.length;
+    chars += chapter.sourceLength;
   }
   return picked;
 }
@@ -116,6 +116,8 @@ async function runOnceAsOwner(w, seriesId) {
     picked.push(c);
   }
   if (!picked.length) return 'continue';
+  const sources = await chapterRepo.sourcesOf(picked.map((c) => c.id));
+  for (const c of picked) c.sourceText = sources.get(c.id) ?? '';
   const run = runOf(seriesId);
   w.current = { seriesId, chapterIds: picked.map((c) => c.id), startedAt: Date.now(), mode: picked.length > 1 ? 'batch' : 'single' };
   const controller = new AbortController();
@@ -360,7 +362,7 @@ async function status(seriesId) {
   if (mine(w.current)) phase = 'translating';
   else if (mine(w.waiting)) phase = w.waiting.reason === 'quota' ? 'waiting_quota' : ['disabled', 'key'].includes(w.waiting.reason) ? 'stopped' : 'waiting_retry';
   else if (queued) phase = w.current || w.waiting || state.slotQueue.includes(owner) ? 'waiting_other' : 'queued';
-  const queuedLengths = (await chapterRepo.listQueued(seriesId)).map((c) => c.sourceText.length);
+  const queuedLengths = (await chapterRepo.listQueued(seriesId)).map((c) => c.sourceLength);
   return {
     phase,
     queued,

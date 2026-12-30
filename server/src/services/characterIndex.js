@@ -32,8 +32,7 @@ function bodyLines(text) {
 }
 
 async function keyOf(seriesId, entries) {
-  const hashes = await chapterRepo.listHashes(seriesId);
-  return JSON.stringify([hashes, await chapterRepo.listNumbers(seriesId), await chapterRepo.listTranslatedIds(seriesId), entries.map((e) => [e.id, e.source, e.kind, e.kind === 'character' ? [e.note, e.profile?.aliases, e.profile?.notSame] : 0])]);
+  return JSON.stringify([await chapterRepo.translatedStamp(seriesId), entries.map((e) => [e.id, e.source, e.kind, e.kind === 'character' ? [e.note, e.profile?.aliases, e.profile?.notSame] : 0])]);
 }
 
 async function cached(cache, seriesId, key, compute) {
