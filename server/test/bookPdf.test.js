@@ -70,7 +70,10 @@ test('เรื่องยาว: หน่วยความจำไม่โ
     const word = () => words[(seed = (seed * 48271) % 2147483647) % words.length];
     const chapter = (n) => ({ id: n, heading: 'บทที่ ' + n, paragraphs: Array.from({ length: 60 }, () => Array.from({ length: 50 }, word).join('')) });
     const book = { series: { name: 'เรื่อง' }, chapters: Array.from({ length: 150 }, (_, i) => chapter(i + 1)) };
-    writeBookPdf(book, { stream: new Writable({ write: (c, e, done) => done() }) }).then((r) => console.log('pages ' + r.pages));
+    (async () => {
+      const result = await writeBookPdf(book, { stream: new Writable({ write: (c, e, done) => done() }) });
+      console.log('pages ' + result.pages);
+    })();
   `;
   const run = spawnSync(process.execPath, ['--max-old-space-size=160', '-e', script], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr.split('\n').find((l) => l.includes('FATAL')) ?? run.stderr.slice(0, 500));
