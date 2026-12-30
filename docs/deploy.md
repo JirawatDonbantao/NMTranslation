@@ -23,13 +23,24 @@ flowchart LR
 
 | บริการ | ข้อจำกัด | ผลกับเรา |
 |---|---|---|
-| Render | ไม่มีคำขอ 15 นาที = หลับ ตื่นใช้ราว 1 นาที · 750 ชั่วโมงต่อเดือนต่อบัญชี · อาจถูก restart ได้ทุกเมื่อ | เปิดเว็บครั้งแรกจะช้า (หน้าเว็บมีป้าย "กำลังปลุก server") · คิวแปลเก็บในฐานข้อมูล ตื่นแล้วทำต่อ · มี server ได้ตัวเดียวถ้าอยากให้ตื่นทั้งเดือน |
-| Supabase | ฐานข้อมูล 500 MB ต่อโปรเจค · ไม่มีคนใช้ราว 1 สัปดาห์ = พักโปรเจค · มีได้ 2 โปรเจค | จำกัดพื้นที่ 40 MB ต่อสมาชิก · ต้องเข้าใช้สม่ำเสมอ และสำรองรายสัปดาห์ |
+| Render | ไม่มีคำขอ 15 นาที = หลับ ตื่นใช้ราว 1 นาที · 750 ชั่วโมงต่อเดือนต่อบัญชี · อาจถูก restart ได้ทุกเมื่อ · **ส่งข้อมูลออกได้ 5 GB ต่อเดือน** · หน่วยความจำ 512 MB | เปิดเว็บครั้งแรกจะช้า (หน้าเว็บมีป้าย "กำลังปลุก server") · คิวแปลเก็บในฐานข้อมูล ตื่นแล้วทำต่อ · มี server ได้ตัวเดียวถ้าอยากให้ตื่นทั้งเดือน · เกิน 5 GB แล้วไม่ได้ผูกบัตร = ปิดบริการถึงต้นเดือนหน้า ถ้าผูกบัตร = คิดเงินส่วนเกิน |
+| Supabase | ฐานข้อมูล 500 MB ต่อโปรเจค · ไม่มีคนใช้ราว 1 สัปดาห์ = พักโปรเจค · มีได้ 2 โปรเจค · **ส่งข้อมูลออก (egress) ได้ 5 GB ต่อรอบบิล** | นับทุกไบต์ที่ server อ่านจากฐานข้อมูล · เกินแล้วมีช่วงผ่อนผัน จากนั้นอาจถูกจำกัดการใช้งาน · จำกัดพื้นที่ 40 MB ต่อสมาชิก · ต้องเข้าใช้สม่ำเสมอ และสำรองรายสัปดาห์ |
 | Cloudflare Pages | แผนฟรีพอสำหรับเว็บนี้ | – |
 
 ถ้าอยากให้ server ไม่หลับ Render แบบเสียเงินเริ่มราว 7 ดอลลาร์ต่อเดือน (ตัดสินหลังใช้จริง)
 
-ที่มา: [Render FAQ](https://render.com/docs/faq) · [Render free tier](https://render.com/articles/do-render-apps-sleep-or-have-cold-starts) · [Supabase pricing](https://supabase.com/pricing) · [Supabase project pausing](https://supabase.com/kb/faqs/platform/free-project-pausing)
+ที่มา: [Render FAQ](https://render.com/docs/faq) · [Render free tier](https://render.com/articles/do-render-apps-sleep-or-have-cold-starts) · [Render outbound bandwidth](https://render.com/docs/outbound-bandwidth) · [Supabase pricing](https://supabase.com/pricing) · [Supabase project pausing](https://supabase.com/kb/faqs/platform/free-project-pausing)
+
+### เช็กประจำสัปดาห์ (ทำพร้อมสำรองข้อมูล)
+
+| ดูอะไร | ที่ไหน | เริ่มระวังเมื่อ |
+|---|---|---|
+| Egress ของฐานข้อมูล และวันเริ่มรอบใหม่ | Supabase → Organization → Usage | เกิน 60% ก่อนครึ่งรอบ |
+| Outbound bandwidth และชั่วโมงที่ใช้ | Render → Billing | เกิน 60% ก่อนกลางเดือน |
+| หน่วยความจำ และ server ล้ม/restart เอง | Render → nmt-server → Metrics และ Events | ใกล้ 512 MB หรือมี restart ที่ไม่ได้สั่ง |
+| ขนาดฐานข้อมูล | Supabase → Organization → Usage | เกิน 300 MB |
+
+ก่อนเพิ่มหน้าหรือฟีเจอร์ใหม่ ให้วัดว่าเปิด 1 ครั้งดึงข้อมูลจากฐานข้อมูลกี่ KB โดยลองกับเรื่องยาวและตอนที่มีคิวค้างอยู่จริง
 
 ## ลำดับทั้งหมด
 
