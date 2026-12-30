@@ -138,7 +138,7 @@ test('รายการตอนและคลังศัพท์: ไม่
     assert.deepEqual(again.data, first.data);
     assert.ok(again.bytes < first.bytes / 2, `${path} ${first.bytes} → ${again.bytes} ไบต์`);
   }
-  await call('PUT', `/chapters/${s.ids[1]}`, { title: 'ชื่อใหม่' });
+  await call('PUT', `/chapters/${s.ids[1]}`, { nameTh: 'ชื่อใหม่' });
   await call('POST', `/chapters/${s.ids[1]}/flags`, { paragraphIndex: 1, reason: 'name' });
   const list = (await call('GET', `${s.url}/chapters`)).data;
   assert.equal(list[1].flagCount, 1);
@@ -172,4 +172,12 @@ test('รูปปกและรูปตัวละคร: ดูซ้ำไ
     await call('DELETE', path);
     assert.equal((await call('GET', path)).status, 404);
   }
+});
+
+test('เปิดพร้อมกันหลายหน้า: ดึงเนื้อเรื่องรอบเดียว ได้คำตอบเหมือนกัน', async () => {
+  const s = await story();
+  bytes = 0;
+  const all = await Promise.all(Array.from({ length: 5 }, () => call('GET', `/glossary/${s.entry.id}/usage`)));
+  assert.ok(all.every((r) => r.data.count === COUNT));
+  assert.ok(bytes < ONE * COUNT * 1.5, `ดึง ${bytes} ไบต์`);
 });

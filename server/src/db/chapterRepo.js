@@ -1,5 +1,6 @@
 // ตอนของแต่ละเรื่อง (ตาราง chapters)
 const db = require('./client');
+const rowCache = require('./rowCache');
 const { currentOwner } = require('../services/owner');
 const { translatedTitleOf, normalizeTranslatedHeading } = require('../utils/chapters');
 const { parseHeading, formatSourceTitle, formatThaiTitle } = require('../utils/chapterTitle');
@@ -12,6 +13,23 @@ const LIST_COLUMNS = `id, series_id AS seriesId, position, number, title, title_
   (ai_translation IS NOT NULL OR (manual = 1 AND edited_translation IS NOT NULL)) AS hasTranslation, (edited_translation IS NOT NULL) AS hasEdit,
   manual, LENGTH(source_text) AS sourceLength, partial_count AS partialCount,
   (SELECT COUNT(*) FROM chapter_flags f WHERE f.chapter_id = chapters.id AND f.resolved_at IS NULL) AS flagCount`;
+
+// ---------- อ่านซ้ำไม่ดึงซ้ำ (Postgres เท่านั้น · ดู rowCache.js) ----------
+// แยกเป็น 3 ชุดเพราะเปลี่ยนไม่พร้อมกัน: รายการตอน (เล็ก เปลี่ยนบ่อย) · คำแปลที่แสดง · ต้นฉบับ (ใหญ่ ไม่เปลี่ยนหลังเพิ่มตอน)
+const VERSION = rowCache.rowVersion('chapters');
+const LIST_VERSION = `${VERSION} || '/' || (SELECT COUNT(*) FROM chapter_flags f WHERE f.chapter_id = chapters.id AND f.resolved_at IS NULL)::text`;
+const SHOWN = 'COALESCE(edited_translation, ai_translation)';
+const TRANSLATED = `AND ${SHOWN} IS NOT NULL`; // ข้อความยาวดึงเฉพาะตอนที่แปลแล้ว (ไม่มีหน้าไหนใช้ของตอนที่ยังไม่แปล)
+const storyRows = (kind, seriesId, version, columns, only = '') =>
+  rowCache.many({
+    key: `${kind}:${seriesId}`,
+    versions: `SELECT id, ${version} AS v, ROW_NUMBER() OVER (ORDER BY position, id) AS n FROM chapters WHERE series_id = ? AND deleted_at IS NULL ${only}`,
+    params: [seriesId],
+    rows: `SELECT ${columns}, ${version} AS v FROM chapters`,
+  });
+const listRows = (seriesId) => storyRows('list', seriesId, LIST_VERSION, `${LIST_COLUMNS}, (${SHOWN} IS NOT NULL) AS hasText`);
+const textById = async (seriesId) => new Map((await storyRows('text', seriesId, VERSION, `id, ${SHOWN} AS text`, TRANSLATED)).map((r) => [r.id, r.text]));
+const sourceById = async (seriesId) => new Map((await storyRows('source', seriesId, 'source_hash', 'id, source_text AS source', TRANSLATED)).map((r) => [r.id, r.source]));
 
 // name / nameTh = ชื่อตอนแบบไม่มี "Chapter N:" / "บทที่ N:" นำหน้า (ใช้ในช่องแก้ชื่อ)
 const nameOf = (title) => (title ? (parseHeading(title)?.name ?? title) : '');
@@ -70,7 +88,27 @@ function mergeWarning(sourceText, typedText, aiText) {
   return `${MERGE_FAILED}: จำนวนย่อหน้าไม่ตรงกัน (ต้นฉบับ ${count(sourceText)} · แปลเอง ${count(typedText)} · AI ${count(aiText)}) ระบบเก็บที่พิมพ์เองไว้ครบ`;
 }
 
+// จำผลนับไว้ตามรุ่นของแถว (ต้องอ่านข้อความเต็มสองฉบับต่อตอน)
+const countsSeen = new Map(); // id → { v, counts }
+async function countsOf(row) {
+  const seen = countsSeen.get(row.id);
+  if (seen?.v === row.v) return seen.counts;
+  const counts = await manualCounts(row.id);
+  if (countsSeen.size > 2000) countsSeen.clear();
+  countsSeen.set(row.id, { v: row.v, counts });
+  return counts;
+}
+
 async function listChapters(seriesId) {
+  if (rowCache.enabled()) {
+    const out = [];
+    for (const row of await listRows(seriesId)) {
+      const { v: _v, hasText: _hasText, ...columns } = row;
+      const c = toListItem(columns);
+      out.push(c.manual && c.hasEdit ? { ...c, manualCounts: { ...(await countsOf(row)) } } : c);
+    }
+    return out;
+  }
   const rows = (await db.all(`SELECT ${LIST_COLUMNS} FROM chapters WHERE series_id = ? AND deleted_at IS NULL ORDER BY position, id`, [seriesId])).map(toListItem);
   const out = [];
   for (const c of rows) out.push(c.manual && c.hasEdit ? { ...c, manualCounts: await manualCounts(c.id) } : c);
@@ -114,12 +152,20 @@ async function getChapter(id) {
   };
 }
 
-// ข้อความทุกตอนของเรื่อง (ค้น-แทนที่ / ส่งออก) เรียงตามลำดับตอน · text = ฉบับที่ใช้แสดง (แก้ ?? AI)
+// ข้อความทุกตอนที่แปลแล้วของเรื่อง (ค้น-แทนที่ / สำนวน / สำรวจตัวละคร) เรียงตามลำดับตอน · text = ฉบับที่ใช้แสดง (แก้ ?? AI)
 async function listTexts(seriesId) {
+  if (rowCache.enabled()) {
+    const rows = await listRows(seriesId);
+    const sources = await sourceById(seriesId);
+    const texts = await textById(seriesId);
+    return rows
+      .filter((r) => sources.has(r.id) && texts.has(r.id))
+      .map((r) => ({ id: r.id, position: r.position, title: r.title, titleTh: r.titleTh, sourceText: sources.get(r.id), text: texts.get(r.id), hasEdit: Boolean(r.hasEdit) }));
+  }
   const rows = await db.all(
     `SELECT id, position, title, title_th AS titleTh, source_text AS sourceText,
        COALESCE(edited_translation, ai_translation) AS text, (edited_translation IS NOT NULL) AS hasEdit
-     FROM chapters WHERE series_id = ? AND deleted_at IS NULL ORDER BY position, id`,
+     FROM chapters WHERE series_id = ? AND deleted_at IS NULL ${TRANSLATED} ORDER BY position, id`,
     [seriesId]
   );
   return rows.map((row) => ({ ...row, hasEdit: Boolean(row.hasEdit) }));
@@ -127,6 +173,12 @@ async function listTexts(seriesId) {
 
 // ดาวน์โหลด (เฟส 4.2): ข้อความที่แสดง + ชื่อตอน · เงื่อนไข hasTranslation ต้องตรงกับ LIST_COLUMNS
 async function listBook(seriesId) {
+  if (rowCache.enabled()) {
+    const rows = await listRows(seriesId);
+    const texts = await textById(seriesId);
+    return rows
+      .map((r) => ({ id: r.id, title: r.title, titleTh: r.titleTh, titleCustom: r.titleCustom, text: texts.get(r.id) ?? null, hasTranslation: Boolean(r.hasTranslation) }));
+  }
   const rows = await db.all(
     `SELECT id, title, title_th AS titleTh, title_custom AS titleCustom, COALESCE(edited_translation, ai_translation) AS text,
        (ai_translation IS NOT NULL OR (manual = 1 AND edited_translation IS NOT NULL)) AS hasTranslation
@@ -147,7 +199,12 @@ async function setCustomTitle(id, titleTh) {
 const inTransaction = (fn) => db.tx(fn);
 
 // กันสปอยล์: ต้นฉบับเฉพาะตอนที่มีคำแปลแล้ว (นับว่าตัวละคร/ศัพท์เจอในบทไหน)
-function listTranslatedSources(seriesId) {
+async function listTranslatedSources(seriesId) {
+  if (rowCache.enabled()) {
+    const rows = await listRows(seriesId);
+    const sources = await sourceById(seriesId);
+    return rows.filter((r) => r.hasText && sources.has(r.id)).map((r) => ({ id: r.id, number: r.number, sourceText: sources.get(r.id) }));
+  }
   return db.all(
     `SELECT id, number, source_text AS sourceText FROM chapters
      WHERE series_id = ? AND deleted_at IS NULL AND COALESCE(edited_translation, ai_translation) IS NOT NULL ORDER BY position, id`,
@@ -171,10 +228,6 @@ async function numberAt(id) {
 // บทล่าสุดที่แปลแล้ว (0 = ยังไม่มี)
 async function latestTranslated(seriesId) {
   return (await db.get('SELECT MAX(number) AS n FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND COALESCE(edited_translation, ai_translation) IS NOT NULL', [seriesId]))?.n ?? 0;
-}
-async function listTranslatedIds(seriesId) {
-  const rows = await db.all('SELECT id FROM chapters WHERE series_id = ? AND deleted_at IS NULL AND COALESCE(edited_translation, ai_translation) IS NOT NULL ORDER BY position, id', [seriesId]);
-  return rows.map((row) => row.id);
 }
 
 // ต้นฉบับทุกตอน
@@ -221,6 +274,16 @@ async function previousSummaryFor(id) {
 // hash ต้นฉบับของทุกตอนในเรื่อง (ใช้บอกว่าตอนไหนซ้ำก่อนบันทึก)
 async function listHashes(seriesId) {
   return (await db.all('SELECT source_hash AS hash FROM chapters WHERE series_id = ?', [seriesId])).map((r) => r.hash);
+}
+
+// ลายนิ้วมือของ "ตอนไหนแปลแล้ว ต้นฉบับอะไร เลขบทอะไร" · เปลี่ยน = ต้องคิดสถิติตัวละครใหม่ (Postgres คืนแค่ค่าเดียว ไม่ส่งทั้งรายการ)
+async function translatedStamp(seriesId) {
+  const where = `WHERE series_id = ? AND deleted_at IS NULL AND ${SHOWN} IS NOT NULL`;
+  if (rowCache.enabled()) {
+    const row = await db.get(`SELECT md5(string_agg(id::text || ':' || COALESCE(number::text, '') || ':' || source_hash, ',' ORDER BY position, id)) AS stamp FROM chapters ${where}`, [seriesId]);
+    return row.stamp ?? '';
+  }
+  return JSON.stringify(await db.all(`SELECT id, number, source_hash AS hash FROM chapters ${where} ORDER BY position, id`, [seriesId]));
 }
 
 // hash ของตอนในถังขยะ (ดูก่อนเพิ่มตอน: บอกว่าตอนนี้อยู่ในถัง กู้คืนแทนการเพิ่มใหม่)
@@ -592,13 +655,21 @@ async function queuedOwners() {
   return rows.map((r) => r.owner);
 }
 
+// ตอนที่รอในคิว (ไม่มีต้นฉบับ: ถามสถานะทุก 3 วิ และคิวยาวได้หลายร้อยตอน) · ต้นฉบับของตอนที่จะแปลดึงด้วย sourcesOf
 async function listQueued(seriesId) {
   const rows = await db.all(
-    `SELECT id, position, title, source_text AS sourceText, (partial_translation IS NOT NULL) AS hasPartial FROM chapters
+    `SELECT id, position, title, LENGTH(source_text) AS sourceLength, (partial_translation IS NOT NULL) AS hasPartial FROM chapters
      WHERE series_id = ? AND deleted_at IS NULL AND status = 'queued' ORDER BY position, id`,
     [seriesId]
   );
   return rows.map((row) => ({ ...row, hasPartial: Boolean(row.hasPartial) }));
+}
+
+// ต้นฉบับของตอนที่เลือก → Map(id → ข้อความ)
+async function sourcesOf(ids) {
+  if (!ids.length) return new Map();
+  const rows = await db.all(`SELECT id, source_text AS sourceText FROM chapters WHERE id IN (${ids.map(() => '?').join(', ')})`, ids);
+  return new Map(rows.map((r) => [r.id, r.sourceText]));
 }
 
 // เริ่มแปลตอนนี้ (กดแปลเอง): เอาออกจากคิว + เป็นกำลังแปล ในคำสั่งเดียว · กำลังแปลอยู่แล้ว = false (กดซ้อน/สองเครื่อง)
@@ -709,13 +780,13 @@ module.exports = {
   listBook,
   listSources,
   listTranslatedSources,
-  listTranslatedIds,
   numberAt,
   latestTranslated,
   listExtras,
   setCustomTitle,
   inTransaction,
   listHashes,
+  translatedStamp,
   listTrashHashes,
   listNumbers,
   startManual,
@@ -748,6 +819,7 @@ module.exports = {
   nextQueuedSeries,
   queuedOwners,
   listQueued,
+  sourcesOf,
   claimQueued,
   claimForTranslate,
   requeue,
