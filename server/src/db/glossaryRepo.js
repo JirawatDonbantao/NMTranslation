@@ -1,4 +1,5 @@
 const db = require('./client');
+const rowCache = require('./rowCache');
 const { currentOwner } = require('../services/owner');
 const { parseProfile, serializeProfile } = require('../services/characterProfile');
 const { parseRules, serializeRules } = require('../services/styleRules');
@@ -125,7 +126,10 @@ async function setCover(id, cover) {
 }
 
 async function getCover(id) {
-  const row = await db.get('SELECT cover AS data, cover_type AS type FROM series WHERE id = ? AND owner_id = ?', [id, currentOwner()]);
+  const from = 'FROM series WHERE id = ? AND owner_id = ?';
+  const params = [id, currentOwner()];
+  if (rowCache.enabled()) return rowCache.one({ key: `cover:${id}:${currentOwner()}`, version: `SELECT md5(cover) AS v ${from}`, row: `SELECT md5(cover) AS v, cover AS data, cover_type AS type ${from}`, params });
+  const row = await db.get(`SELECT cover AS data, cover_type AS type ${from}`, params);
   return row?.data ? row : null;
 }
 
@@ -136,6 +140,7 @@ async function setLastRead(id, chapterId, percent) {
 
 // ลบเรื่อง = ลบศัพท์ทั้งหมดของเรื่องนั้นด้วย (ON DELETE CASCADE)
 async function deleteSeries(id) {
+  rowCache.clear();
   return (await db.run('DELETE FROM series WHERE id = ?', [id])).changes > 0;
 }
 
@@ -149,7 +154,18 @@ const toEntry = (row) => {
 };
 
 // เรียงไม่สนตัวพิมพ์ (เดิม COLLATE NOCASE ของ SQLite) · เท่ากันแล้วเรียงตามตัวจริง ให้ผลเหมือนกันทั้งสองฐาน
+// Postgres: จำไว้ ดึงเฉพาะคำที่เปลี่ยน (ใช้ทุกครั้งที่เปิดตอน/แปล · rowCache.js) · toEntry คัดลอกแถวให้แล้ว
+const ENTRY_VERSION = `${rowCache.rowVersion('glossary_entries')} || '/' || COALESCE((SELECT updated_at FROM character_images i WHERE i.entry_id = glossary_entries.id)::text, '')`;
 async function listEntries(seriesId) {
+  if (rowCache.enabled()) {
+    const rows = await rowCache.many({
+      key: `glossary:${seriesId}`,
+      versions: `SELECT id, ${ENTRY_VERSION} AS v, ROW_NUMBER() OVER (ORDER BY LOWER(source), source) AS n FROM glossary_entries WHERE series_id = ?`,
+      params: [seriesId],
+      rows: `SELECT ${ENTRY_COLUMNS}, ${ENTRY_VERSION} AS v FROM glossary_entries`,
+    });
+    return rows.map(({ v: _v, ...row }) => toEntry(row));
+  }
   return (await db.all(`SELECT ${ENTRY_COLUMNS} FROM glossary_entries WHERE series_id = ? ORDER BY LOWER(source), source`, [seriesId])).map(toEntry);
 }
 
@@ -265,11 +281,12 @@ const putImage = (entryId, image) =>
       [entryId, image.data, image.type, Math.max(Date.now(), old + 1)]
     );
   });
-const getImage = async (entryId) =>
-  (await db.get(
-    'SELECT i.data, i.type FROM character_images i JOIN glossary_entries g ON g.id = i.entry_id JOIN series s ON s.id = g.series_id WHERE i.entry_id = ? AND s.owner_id = ?',
-    [entryId, currentOwner()]
-  )) ?? null;
+async function getImage(entryId) {
+  const from = 'FROM character_images i JOIN glossary_entries g ON g.id = i.entry_id JOIN series s ON s.id = g.series_id WHERE i.entry_id = ? AND s.owner_id = ?';
+  const params = [entryId, currentOwner()];
+  if (rowCache.enabled()) return rowCache.one({ key: `image:${entryId}:${currentOwner()}`, version: `SELECT md5(i.data) AS v ${from}`, row: `SELECT md5(i.data) AS v, i.data, i.type ${from}`, params });
+  return (await db.get(`SELECT i.data, i.type ${from}`, params)) ?? null;
+}
 async function setImage(entryId, image) {
   if (image) await putImage(entryId, image);
   else await db.run('DELETE FROM character_images WHERE entry_id = ?', [entryId]);

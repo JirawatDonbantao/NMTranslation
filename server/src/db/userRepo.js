@@ -4,6 +4,7 @@
 // - สร้าง/ใช้บัตร/เปิดบัญชีคืน อยู่ใน tx (Postgres ล็อกด้วย advisory lock) กันสองคนแย่งที่สุดท้าย
 const crypto = require('node:crypto');
 const db = require('./client');
+const rowCache = require('./rowCache');
 
 const INVITE_DAYS = 7;
 const MAX_MEMBERS = 10;
@@ -182,6 +183,7 @@ function purgeUser(id, now = Date.now()) {
   return db.tx(async () => {
     const user = await getUser(id);
     if (!user || !user.deleteAfter || user.deleteAfter > now || user.role === 'admin') return null;
+    rowCache.clear();
     await db.run('DELETE FROM series WHERE owner_id = ?', [id]);
     for (const table of ['translation_cache', 'api_usage', 'model_state']) await db.run(`DELETE FROM ${table} WHERE owner_id = ?`, [id]);
     await db.run('DELETE FROM user_keys WHERE user_id = ?', [id]);
