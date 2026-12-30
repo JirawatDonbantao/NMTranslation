@@ -4,6 +4,8 @@ process.env.GEMINI_API_KEY = 'offline-test-key';
 process.env.NMT_DISABLE_GEMINI = '1';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
 const { PassThrough } = require('node:stream');
 const PDFDocument = require('pdfkit');
 const { BODY, CONTENT, Typesetter, countUnknown, writeBookPdf } = require('../src/services/bookPdf');
@@ -56,4 +58,21 @@ test('ไฟล์ PDF: ปก + ขึ้นหน้าใหม่ทุก�
   assert.ok(all.pages >= 4);
   assert.equal((await make({ single: true })).pages, all.pages - 1);
   assert.equal((await make({ isCancelled: () => true })).pages, 1);
+});
+
+// เรื่องยาวเคยใช้หน่วยความจำ 1.7 GB (801 ตอน) เพราะ pdfkit จำผลวางอักษรของทุกบรรทัดจนจบเล่ม · server บนเว็บมี 512 MB
+test('เรื่องยาว: หน่วยความจำไม่โตตามจำนวนตอน', { timeout: 120_000 }, () => {
+  const script = `
+    const { Writable } = require('node:stream');
+    const { writeBookPdf } = require('./src/services/bookPdf');
+    const words = ['ผู้ใหญ่', 'ที่', 'ฝันร้าย', 'เดิน', 'ริมน้ำ', 'มองดู', 'ท้องฟ้า', 'เงียบ', 'อย่าง', 'ดาบ', 'เงา', 'ปีศาจ'];
+    let seed = 1;
+    const word = () => words[(seed = (seed * 48271) % 2147483647) % words.length];
+    const chapter = (n) => ({ id: n, heading: 'บทที่ ' + n, paragraphs: Array.from({ length: 60 }, () => Array.from({ length: 50 }, word).join('')) });
+    const book = { series: { name: 'เรื่อง' }, chapters: Array.from({ length: 150 }, (_, i) => chapter(i + 1)) };
+    writeBookPdf(book, { stream: new Writable({ write: (c, e, done) => done() }) }).then((r) => console.log('pages ' + r.pages));
+  `;
+  const run = spawnSync(process.execPath, ['--max-old-space-size=160', '-e', script], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr.split('\n').find((l) => l.includes('FATAL')) ?? run.stderr.slice(0, 500));
+  assert.match(run.stdout, /pages \d{3,}/);
 });
