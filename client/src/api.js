@@ -1,6 +1,7 @@
 // ที่อยู่ server กับฟังก์ชันเรียก API กลาง (คืน data หรือโยน Error ที่มีข้อความไทยจาก server)
 // ค่าเริ่มต้น /api = ผ่าน proxy ของ Vite (เปิดจากมือถือได้) · ตอน deploy ตั้ง VITE_API_BASE เป็นที่อยู่ server จริง
 import { accessToken, authEnabled } from './lib/auth'
+import { createWaker, looksAsleep } from './lib/wakeRetry'
 
 export const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
@@ -17,21 +18,28 @@ async function readError(response) {
 
 // server บนเว็บ (Render แผนฟรี) หลับเมื่อว่าง ~15 นาที คำขอแรกหลังตื่นรอ 30–60 วิ
 // คำขอไหนรอเกิน 4 วิ → ถาม /health · health ก็ช้า = server กำลังตื่น → แจ้งในหน้าเว็บ (event nmt:waking)
-let waking = false
-const setWaking = (value) => {
-  if (waking === value) return
-  waking = value
-  window.dispatchEvent(new CustomEvent('nmt:waking', { detail: value }))
+const wakingBy = new Set() // 'slow' = ตอบช้า · 'down' = ตัวกลางตอบแทน กำลังรอลองใหม่
+export const isWaking = () => wakingBy.size > 0
+const setWaking = (why, value) => {
+  const before = isWaking()
+  if (value) wakingBy.add(why)
+  else wakingBy.delete(why)
+  if (before !== isWaking()) window.dispatchEvent(new CustomEvent('nmt:waking', { detail: isWaking() }))
 }
-export const isWaking = () => waking
+const waker = createWaker({
+  probe: async () => (await fetch(`${API_BASE}/health`)).ok,
+  onChange: (value) => setWaking('down', value),
+})
+// ลองใหม่เองเฉพาะ GET (อ่านซ้ำไม่มีผลข้างเคียง) บนเว็บ และเครื่องต่อเน็ตอยู่ · คำขอแก้ข้อมูลไม่ส่งซ้ำ กันทำสองครั้ง
+const canRetry = (init) => authEnabled && (init.method ?? 'GET') === 'GET' && !init.signal?.aborted && navigator.onLine !== false
 function watchSlow() {
   const timer = setTimeout(() => {
-    const shown = setTimeout(() => setWaking(true), 2000)
+    const shown = setTimeout(() => setWaking('slow', true), 2000)
     fetch(`${API_BASE}/health`)
       .catch(() => {})
       .finally(() => {
         clearTimeout(shown)
-        setWaking(false)
+        setWaking('slow', false)
       })
   }, 4000)
   return () => clearTimeout(timer)
@@ -51,18 +59,29 @@ export const forgetCache = () => cache.clear()
 
 async function send(path, init = {}) {
   if (init.method && init.method !== 'GET') cache.clear()
-  const token = await accessToken()
-  const headers = token ? { ...init.headers, Authorization: `Bearer ${token}` } : init.headers
-  const done = watchSlow()
+  const attempt = async () => {
+    const token = await accessToken()
+    const headers = token ? { ...init.headers, Authorization: `Bearer ${token}` } : init.headers
+    const done = watchSlow()
+    try {
+      return await fetch(API_BASE + path, { ...init, headers })
+    } finally {
+      done()
+    }
+  }
   let response
   try {
-    response = await fetch(API_BASE + path, { ...init, headers })
+    response = await attempt().catch((error) => {
+      if (error.name === 'AbortError' || !canRetry(init)) throw error
+    })
+    if (looksAsleep(response) && canRetry(init)) {
+      await waker.wait()
+      response = await attempt()
+    }
   } catch (error) {
     if (error.name === 'AbortError') throw error
     // บนเว็บผู้ใช้เปิด server เองไม่ได้ → ให้ตรวจเน็ต · ในเครื่อง = ลืมเปิด server
     throw new Error(authEnabled ? 'เชื่อมต่อ server ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่' : 'เชื่อมต่อ server ไม่ได้ (เปิด server อยู่ไหม?)', { cause: error })
-  } finally {
-    done()
   }
   // หมดอายุ/ถูกระงับ/ยังไม่เป็นสมาชิก → ให้หน้าเว็บตรวจบัญชีใหม่
   if (response.status === 401 || response.status === 403) cache.clear()
